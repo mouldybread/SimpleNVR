@@ -13,8 +13,8 @@ import (
  "time"
 )
 
-// The ceiling is the highest filesystem-used percentage the owner accepts. It is a
-// setting only in this checkpoint; nothing reads it to delete anything yet.
+// The ceiling is the highest filesystem-used percentage the owner accepts. The prune
+// job (filesystem_prune.go) reads it; a successful change asks that job for a pass.
 const (
  defaultMaxFilesystemUsedPercent=80
  minMaxFilesystemUsedPercent=10
@@ -84,6 +84,9 @@ type filesystemCeilingDeps struct {
  setting *filesystemCeilingSetting
  read func(string) (filesystemUsage,error)
  save func() error
+ // onChange, when set, runs after a successful save so a changed ceiling can be
+ // acted on without waiting for the next scheduled pass.
+ onChange func()
 }
 
 func filesystemCeilingSnapshot(deps filesystemCeilingDeps) filesystemCeilingResponse {
@@ -124,6 +127,7 @@ func updateFilesystemCeiling(w http.ResponseWriter,r *http.Request,deps filesyst
   http.Error(w,"Failed to save filesystem usage ceiling",500)
   return
  }
+ if deps.onChange!=nil {deps.onChange()}
  writeFilesystemCeiling(w,deps)
 }
 
@@ -141,5 +145,5 @@ func serveFilesystemCeiling(w http.ResponseWriter,r *http.Request,deps filesyste
 }
 
 func filesystemCeilingHandler(w http.ResponseWriter,r *http.Request) {
- serveFilesystemCeiling(w,r,filesystemCeilingDeps{setting:recordingFilesystemCeiling,read:readFilesystemUsage,save:nvr.save})
+ serveFilesystemCeiling(w,r,filesystemCeilingDeps{setting:recordingFilesystemCeiling,read:readFilesystemUsage,save:nvr.save,onChange:recordingFilesystemPruner.requestPass})
 }

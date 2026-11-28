@@ -147,6 +147,7 @@ func main() {
  autoStartRecordings()
  gate.startBackgroundJob(func(ctx context.Context){cleanupRoutine(ctx,nvr)})
  gate.startBackgroundJob(recordingFilesystemUsage.Run)
+ gate.startBackgroundJob(recordingFilesystemPruner.Run)
  log.Println("SimpleNVR starting authenticated HTTPS server on :443...")
  serveErr:=runAuthenticatedServer(appCtx,nvr,gate,server,certPath,keyPath)
  cleanupCtx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
