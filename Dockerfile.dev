@@ -1,4 +1,4 @@
-FROM golang:1.23-alpine
+FROM golang:1.26-alpine
 
 # Install FFmpeg (Alpine package)
 RUN apk add --no-cache ffmpeg
