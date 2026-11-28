@@ -6,8 +6,6 @@ import (
  "log"
  "sync"
  "time"
-
- "golang.org/x/sys/unix"
 )
 
 // recordingsRoot is the one filesystem whose usage is measured. Every camera
@@ -44,25 +42,20 @@ func filesystemUsedPercent(blocks, free, available uint64) (float64, error) {
  return used * 100 / total, nil
 }
 
-// readFilesystemUsage opens the directory itself without following symlinks, so a
-// replaced or missing directory is an error rather than a different filesystem.
+// readFilesystemUsage derives usage from the shared raw reader, so a missing,
+// replaced or non-directory path is an error rather than a different filesystem.
 func readFilesystemUsage(dir string) (filesystemUsage, error) {
- fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+ stats, err := readRecordingFilesystemStats(dir)
  if err != nil {
   return filesystemUsage{}, errFilesystemUsage
  }
- defer unix.Close(fd)
- var stat unix.Statfs_t
- if err := unix.Fstatfs(fd, &stat); err != nil {
+ percent, err := filesystemUsedPercent(stats.Blocks, stats.Free, stats.Available)
+ if err != nil {
+  return filesystemUsage{}, err
+ }
+ available, err := availableStorageBytes(stats.Available, stats.BlockSize)
+ if err != nil {
   return filesystemUsage{}, errFilesystemUsage
- }
- percent, err := filesystemUsedPercent(uint64(stat.Blocks), uint64(stat.Bfree), uint64(stat.Bavail))
- if err != nil {
-  return filesystemUsage{}, err
- }
- available, err := availableStorageBytes(uint64(stat.Bavail), int64(stat.Bsize))
- if err != nil {
-  return filesystemUsage{}, err
  }
  return filesystemUsage{UsedPercent: percent, AvailableBytes: available, ObservedAt: time.Now().UTC()}, nil
 }
