@@ -1,7 +1,8 @@
-# Recording filesystem usage (issue #14, CP2)
+# Recording filesystem usage and ceiling (issue #14, CP2 and CP3)
 
-SimpleNVR measures how full the recordings filesystem is. This checkpoint only
-measures; it adds no setting, no display and no deletion.
+SimpleNVR measures how full the recordings filesystem is and stores the highest
+used percentage the owner accepts (the ceiling). These checkpoints only measure,
+store and display; they add no deletion.
 
 ## What is measured
 
@@ -30,14 +31,57 @@ a missing or replaced directory is an error rather than another filesystem.
 ## When it runs
 
 A background job started through the shutdown gate measures every 5 minutes. The
-first measurement is 5 minutes after startup, so usage is unknown until then.
-Shutdown cancels and joins the job before final persistence.
+first measurement is 5 minutes after startup, so the job's own value is unknown
+until then. Shutdown cancels and joins the job before final persistence.
+
+Opening camera settings does not use the job's value. It asks the server for a
+fresh reading, so the settings row is accurate even in the first 5 minutes.
 
 ## When measurement fails
 
 Usage becomes unknown (an earlier value is not kept), and a log line says that
 recording filesystem usage is unavailable. The log does not include the path.
 Later checkpoints must not delete anything while usage is unknown.
+
+## The ceiling setting (CP3)
+
+- **Stored as** the top-level key `max_filesystem_used_percent` in
+  `cameras.json`, beside `cameras`, `camera_order` and `events`.
+- **Default** is 80. A file without the key reads as 80. Every save writes the
+  value out explicitly, including when it is still the default.
+- **Valid values** are whole numbers from 10 to 95. A stored value outside that
+  range, or one that is not an integer (a string, fraction, exponent or null),
+  makes the configuration invalid: startup is refused, and saves are refused until
+  it is fixed, the same as invalid retention.
+- **Trigger level** is the ceiling minus 2 percentage points (78 for the default).
+  It is derived and never stored. Nothing uses it yet.
+
+## API
+
+`GET /api/storage/ceiling` returns:
+
+    {
+      "max_filesystem_used_percent": 80,
+      "filesystem_prune_trigger_percent": 78,
+      "filesystem_used_percent": 61.3,
+      "filesystem_observed_at": "2026-11-29T12:00:00Z"
+    }
+
+It takes a fresh reading on each request. If the reading fails, the last two
+fields are `null` and the status is still 200, so the ceiling stays visible.
+
+`POST /api/storage/ceiling` takes `{"max_filesystem_used_percent": <integer>}`,
+validates it, saves it, and returns the same body as GET. Anything invalid is
+refused with 400 and changes nothing. If the save fails, the previous value is
+restored and the response is a generic 500. Other methods get 405.
+
+The per-camera `/api/storage/status` endpoint is unchanged.
+
+## Settings display
+
+Camera settings has a "Filesystem Usage" row showing the used percentage (or
+"unknown"), the ceiling and the trigger level, with a number input and a Set
+Ceiling button. It refreshes each time settings open.
 
 ## Limits
 
