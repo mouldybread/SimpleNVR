@@ -111,7 +111,7 @@ async def stays(condition, what, seconds=3):
 
 async def get_ceiling(request, origin):
     response = await request.get(origin + "/api/storage/ceiling")
-    assert response.status == 200, response.status
+    assert response.status == 200, (response.status, (await response.text())[:300])
     return await response.json()
 
 
@@ -138,6 +138,12 @@ def log_count(container, pattern):
     return len(re.findall(pattern, container_log(container)))
 
 
+async def expect_ok(pending, what):
+    response = await pending.value
+    assert response.status == 200, (what, response.status, (await response.text())[:300])
+    return response
+
+
 async def main_phase(args, page, context, report):
     request, volume, checks = context.request, Volume(args.state), report["checks_passed"]
     protected = await asyncio.to_thread(volume.digests)
@@ -161,7 +167,7 @@ async def main_phase(args, page, context, report):
     await page.locator("#filesystem-ceiling-input").fill("90")
     async with page.expect_response(lambda r: urlsplit(r.url).path == "/api/storage/ceiling" and r.request.method == "POST") as pending:
         await page.locator("#filesystem-ceiling-button").click()
-    assert (await pending.value).status == 200
+    await expect_ok(pending, "saving the ceiling from the settings row")
     assert (await get_ceiling(request, args.origin))["max_filesystem_used_percent"] == 90
     await stays(lambda: volume.days_present(DAYS), "seeded days after a ceiling above usage")
     await page.reload(wait_until="load")
@@ -178,14 +184,12 @@ async def main_phase(args, page, context, report):
     await box.locator("#retention-id_a").fill("0")
     async with page.expect_response(lambda r: urlsplit(r.url).path == "/api/cameras/update-retention") as pending:
         await box.locator(".btn-update").click()
-    response = await pending.value
-    assert response.status == 200, response.status
+    response = await expect_ok(pending, "saving retention 0 for one camera")
     assert json.loads(response.request.post_data) == {"id": "id_a", "retention_days": 0}
     await page.locator("#modal-retention-all").fill("0")
     async with page.expect_response(lambda r: urlsplit(r.url).path == "/api/cameras/update-retention-all") as pending:
         await page.locator('#camera-settings-modal button:has-text("Set Retention")').click()
-    response = await pending.value
-    assert response.status == 200, response.status
+    response = await expect_ok(pending, "saving retention 0 for all cameras")
     assert json.loads(response.request.post_data) == {"retention_days": 0}
     cameras = (await asyncio.to_thread(volume.config))["cameras"]
     assert {c: cameras[c]["retention_days"] for c in cameras} == {"id_a": 0, "id_b": 0, "id_live": 0}, cameras

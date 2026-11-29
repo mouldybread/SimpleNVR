@@ -228,6 +228,25 @@ var mutationPaths = map[string]bool{
  "/api/events/clear-all":true, "/api/events/clear-camera":true,
 }
 
+// readWriteMutationPaths are mutation paths that also serve GET and HEAD reads. They
+// stay in mutationPaths, so the shutdown gate still tracks their POST, and cross-origin
+// protection and the session check still apply to every method.
+var readWriteMutationPaths = map[string]bool{}
+
+// methodPolicy says which methods a path accepts once the caller is authenticated.
+// Paths outside mutationPaths accept only GET and HEAD, mutation paths only POST, and
+// read-write mutation paths all three.
+func methodPolicy(path, method string) (allow string, ok bool) {
+ switch {
+ case readWriteMutationPaths[path]:
+  return "GET, HEAD, POST", method == http.MethodGet || method == http.MethodHead || method == http.MethodPost
+ case mutationPaths[path]:
+  return "POST", method == http.MethodPost
+ default:
+  return "GET, HEAD", method == http.MethodGet || method == http.MethodHead
+ }
+}
+
 func (a *authManager) Handler(next http.Handler) http.Handler {
  protected := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
   w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -247,10 +266,8 @@ func (a *authManager) Handler(next http.Handler) http.Handler {
   }
   if r.URL.Path == "/api/settings/session" { a.sessionSettingsHandler(w,r); return }
   if r.URL.Path == "/api/settings/restart" { a.restartHandler(w,r); return }
-  if mutationPaths[r.URL.Path] {
-   if r.Method != http.MethodPost { w.Header().Set("Allow","POST"); http.Error(w,"Method not allowed",http.StatusMethodNotAllowed); return }
-  } else if r.Method != http.MethodGet && r.Method != http.MethodHead {
-   w.Header().Set("Allow","GET, HEAD"); http.Error(w,"Method not allowed",http.StatusMethodNotAllowed); return
+  if allow, ok := methodPolicy(r.URL.Path, r.Method); !ok {
+   w.Header().Set("Allow",allow); http.Error(w,"Method not allowed",http.StatusMethodNotAllowed); return
   }
   if strings.HasPrefix(r.URL.Path,"/recordings/") { servePrivateRecording(w,r); return }
   clean := r.Clone(r.Context())
