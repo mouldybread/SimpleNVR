@@ -10,11 +10,18 @@ const cameraTemplate = fs.readFileSync(path.join(root, 'web', 'templates', 'came
 const HTML = '<div class="camera-box">Updated</div>';
 const INVALID = 'Please enter a whole number of days from 0 to 365 (0 = no age limit)';
 
-function makeEnv(respond, inputs) {
+function makeEnv(respond, inputs, modalInputs) {
+  const scoped = modalInputs || {};
   const elements = {};
   for (const id of Object.keys(inputs)) elements[id] = {id, value: inputs[id]};
   elements['camera-list'] = {innerHTML: 'original-main'};
-  elements['modal-camera-list'] = {innerHTML: 'original-modal'};
+  elements['modal-camera-list'] = {
+    innerHTML: 'original-modal',
+    querySelector(selector) {
+      const match = /^\[id="(.*)"\]$/.exec(selector);
+      return match ? (scoped[match[1]] || null) : null;
+    }
+  };
   const requests = [], successes = [], errors = [], heights = [];
   let baseCalls = 0;
   const window = {
@@ -101,6 +108,21 @@ async function failuresNeverAnnounceSuccess() {
   }
 }
 
+async function perCameraReadsTheSettingsListCopy() {
+  // The hidden section's input still shows 7; the settings dialog's copy was edited to 0.
+  const env = makeEnv(okResponse, {'retention-cam1': '7'}, {'retention-cam1': {id: 'retention-cam1', value: '0'}});
+  env.window.updateRetention('cam1');
+  await settle();
+  assert.equal(env.requests.length, 1);
+  assert.deepEqual(JSON.parse(env.requests[0].options.body), {id: 'cam1', retention_days: 0});
+  // An invalid value in the settings copy is refused even though the hidden copy is valid.
+  const refused = makeEnv(okResponse, {'retention-cam1': '7'}, {'retention-cam1': {id: 'retention-cam1', value: '999'}});
+  refused.window.updateRetention('cam1');
+  await settle();
+  assert.equal(refused.requests.length, 0);
+  assert.deepEqual(refused.errors, [INVALID]);
+}
+
 function openingSettingsAllowsZero() {
   const env = makeEnv(okResponse, {'modal-retention-all': '7'});
   env.elements['modal-retention-all'].min = '1';
@@ -130,6 +152,7 @@ const tests = [
   ['invalid input is never sent', invalidInputIsNeverSent],
   ['a missing input is never sent', missingInputIsNeverSent],
   ['failures never announce success', failuresNeverAnnounceSuccess],
+  ['per-camera update reads the settings dialog input, not the hidden duplicate', perCameraReadsTheSettingsListCopy],
   ['opening settings allows 0 in the bulk input', openingSettingsAllowsZero],
   ['script loads once, after cameras.js and modals.js', scriptLoadsOnceAfterCamerasAndModals],
   ['camera list input allows 0 and explains it', cameraListInputAllowsZero]

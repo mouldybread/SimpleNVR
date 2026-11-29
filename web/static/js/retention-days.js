@@ -20,6 +20,17 @@
         return days <= MAX_DAYS ? days : NaN;
     }
 
+    // The camera list is rendered twice with the same element ids: in a hidden section
+    // and in the settings dialog. getElementById returns the hidden copy, whose value is
+    // stale, so prefer the settings dialog's own input and fall back to the old lookup.
+    function retentionInput(cameraId) {
+        const list = document.getElementById('modal-camera-list');
+        const scoped = list && typeof list.querySelector === 'function'
+            ? list.querySelector('[id="retention-' + cameraId + '"]')
+            : null;
+        return scoped || document.getElementById('retention-' + cameraId);
+    }
+
     function showLists(html, both) {
         if (both) {
             const main = document.getElementById('camera-list');
@@ -51,7 +62,7 @@
     }
 
     window.updateRetention = function (cameraId) {
-        const input = document.getElementById('retention-' + cameraId);
+        const input = retentionInput(cameraId);
         const days = input ? parseDays(input.value) : NaN;
         if (Number.isNaN(days)) { notify('error', INVALID); return; }
         send('/api/cameras/update-retention', { id: cameraId, retention_days: days },
