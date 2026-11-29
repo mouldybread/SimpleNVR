@@ -56,6 +56,7 @@ type filesystemPruner struct {
  guardActive bool
  guardBaseline uint64
  notMet bool
+ notMetCeiling int
 }
 
 func newFilesystemPruner(n *NVR,ceiling *filesystemCeilingSetting,read func(string) (filesystemUsage,error),persist func() error) *filesystemPruner {
@@ -65,9 +66,9 @@ func newFilesystemPruner(n *NVR,ceiling *filesystemCeilingSetting,read func(stri
 var recordingFilesystemPruner=newFilesystemPruner(nvr,recordingFilesystemCeiling,readFilesystemUsage,func() error {return nvr.save()})
 
 // requestPass asks the running job for a pass soon, for example after the ceiling
-// changed. It never blocks and never deletes by itself.
+// changed. It never blocks and never deletes by itself. It does not re-arm the
+// ceiling-not-met message: that message is logged once per ceiling value.
 func (p *filesystemPruner) requestPass() {
- p.mu.Lock();p.notMet=false;p.mu.Unlock()
  select {case p.requests<-struct{}{}:default:}
 }
 
@@ -121,8 +122,11 @@ func (p *filesystemPruner) guardFor(ctx context.Context,t pruneTarget) func() er
 
 func (p *filesystemPruner) setNotMet(state bool) {p.mu.Lock();p.notMet=state;p.mu.Unlock()}
 
+// enterNotMet logs the ceiling-not-met state once for a given ceiling value. The same
+// ceiling stays silent; a different ceiling logs again; falling below the trigger or
+// pruning something clears the state through setNotMet.
 func (p *filesystemPruner) enterNotMet(used float64,ceiling int) {
- p.mu.Lock();already:=p.notMet;p.notMet=true;p.mu.Unlock()
+ p.mu.Lock();already:=p.notMet && p.notMetCeiling==ceiling;p.notMet=true;p.notMetCeiling=ceiling;p.mu.Unlock()
  if !already {log.Printf("Filesystem pruning cannot meet the ceiling: no prunable day remains (used %.1f%%, ceiling %d%%)",used,ceiling)}
 }
 
