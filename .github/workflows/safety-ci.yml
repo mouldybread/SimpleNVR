@@ -183,6 +183,49 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  prune_acceptance:
+    name: Filesystem pruning — real container acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKPOINT_SHA }}
+          persist-credentials: false
+      - name: Refresh Ubuntu package indexes
+        timeout-minutes: 5
+        run: bash .github/scripts/ci-media-apt.sh update
+      - name: Install media test tools
+        timeout-minutes: 8
+        run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
+      - name: Build the exact checkout runtime image
+        timeout-minutes: 8
+        run: docker build -t simplenvr-safety-test .
+      - name: Install pinned browser acceptance tooling
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/simplenvr-browser-venv"
+          . "$RUNNER_TEMP/simplenvr-browser-venv/bin/activate"
+          python -m pip install 'playwright==1.56.0'
+          python -m playwright install --with-deps chrome
+      - name: Real container ceiling pruning on a loopback ext4 volume, with Chrome
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/simplenvr-browser-venv/bin/activate"
+          GITHUB_SHA="$CHECKPOINT_SHA" bash tests/acceptance/filesystem-prune-acceptance.sh simplenvr-safety-test "$RUNNER_TEMP/simplenvr-prune-evidence"
+      - name: Retain pruning acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: filesystem-prune-acceptance-${{ env.CHECKPOINT_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/simplenvr-prune-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
   correspondence_resources:
     name: Ordered content — bounded synthetic resource measurements
     runs-on: ubuntu-24.04
@@ -263,18 +306,20 @@ jobs:
   verify:
     name: Required checks — all must pass
     if: always()
-    needs: [core, browser, correspondence_resources]
+    needs: [core, browser, prune_acceptance, correspondence_resources]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require core, both browser attempts and resource measurements
+      - name: Require core, both browser attempts, pruning acceptance and resource measurements
         env:
           CORE_RESULT: ${{ needs.core.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
+          PRUNE_RESULT: ${{ needs.prune_acceptance.result }}
           RESOURCE_RESULT: ${{ needs.correspondence_resources.result }}
         run: |
           set -euo pipefail
-          printf 'core=%s browser=%s resources=%s\n' "$CORE_RESULT" "$BROWSER_RESULT" "$RESOURCE_RESULT"
+          printf 'core=%s browser=%s prune=%s resources=%s\n' "$CORE_RESULT" "$BROWSER_RESULT" "$PRUNE_RESULT" "$RESOURCE_RESULT"
           test "$CORE_RESULT" = success
           test "$BROWSER_RESULT" = success
+          test "$PRUNE_RESULT" = success
           test "$RESOURCE_RESULT" = success
