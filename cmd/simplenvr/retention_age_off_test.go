@@ -132,23 +132,27 @@ func itoa(value int) string {
 func TestAgeOffAndCeilingEachActOnlyUnderTheirOwnRule(t *testing.T) {
  // Age cleanup acts on a camera with a limit and never on one without, whatever the
  // filesystem ceiling says; ceiling pruning acts on usage alone, whatever the age limit.
+ // Retention keeps names shorter than 15 characters, so the old recording needs a
+ // full stamped name to be due for age cleanup.
+ const oldFile="20000101_000000_old.mp4"
  f:=newPruneFixture(t,"limited","unlimited")
  f.n.cameras["limited"].RetentionDays=1
  f.n.cameras["unlimited"].RetentionDays=0
  f.fs.setUsed(10)
  oldDay:="20000101"
  for _,id:=range []string{"limited","unlimited"} {
-  f.file(id,oldDay+"/s.mp4")
+  f.file(id,oldDay+"/"+oldFile)
   f.file(id,"20300101/new.mp4")
  }
  // Below the trigger, ceiling pruning does nothing.
  f.p.runPass(context.Background())
- for _,id:=range []string{"limited","unlimited"} {f.mustExist(id,oldDay+"/s.mp4")}
+ for _,id:=range []string{"limited","unlimited"} {f.mustExist(id,oldDay+"/"+oldFile)}
  // Age cleanup removes only the limited camera's expired day.
  ticks:=make(chan time.Time,1);ticks<-time.Now();close(ticks)
  runCleanupTicks(context.Background(),f.n,ticks)
  f.mustBeGone("limited",oldDay)
- f.mustExist("unlimited",oldDay+"/s.mp4")
+ f.mustExist("unlimited",oldDay+"/"+oldFile)
+ f.mustExist("limited","20300101/new.mp4")
  // At the trigger, ceiling pruning removes the unlimited camera's oldest day.
  f.fs.setUsed(85)
  f.p.runPass(context.Background())
