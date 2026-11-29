@@ -19,9 +19,13 @@ func cleanupEventsForWithSave(ctx context.Context,n *NVR,persist func() error) {
  if ctx.Err()!=nil {n.mu.Unlock();return}
  retentionMap:=make(map[string]time.Duration)
  invalidRetention:=make(map[string]bool)
+ ageOff:=make(map[string]bool)
  for _,cam:=range n.cameras {
   retention,err:=cameraRetentionDuration(cam.RetentionDays)
   if err!=nil {invalidRetention[cam.Name]=true;log.Printf("Skipping invalid retention policy for camera %s",cam.ID);continue}
+  // Retention 0 means no age limit. Events lack camera IDs, so any camera with that
+  // name and no age limit keeps the name's events from expiring by age.
+  if cam.RetentionDays==0 {ageOff[cam.Name]=true;continue}
   // Events lack camera IDs. Do not choose a shorter policy based on map
   // iteration order when several registered cameras share the same name.
   if retention>retentionMap[cam.Name] {retentionMap[cam.Name]=retention}
@@ -34,6 +38,7 @@ func cleanupEventsForWithSave(ctx context.Context,n *NVR,persist func() error) {
   // An invalid policy is not equivalent to a missing camera. Preserve its
   // events, including ambiguous names shared with another camera.
   if invalidRetention[event.CameraName] {validEvents=append(validEvents,event);continue}
+  if ageOff[event.CameraName] {validEvents=append(validEvents,event);continue}
   retention,exists:=retentionMap[event.CameraName]
   if !exists || event.StartTime.Before(now.Add(-retention)) {deletedCount++;continue}
   validEvents=append(validEvents,event)

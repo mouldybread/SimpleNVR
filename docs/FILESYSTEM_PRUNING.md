@@ -78,4 +78,8 @@ be removed, its event records are kept.
 - Change `SIMPLENVR_MIN_FREE_BYTES` handling.
 - Estimate days remaining or preview what will be deleted.
 
-Retention days still applies separately; making it an optional maximum age is CP5.
+## Retention days
+
+Age-based retention is separate: each camera's `retention_days` is an optional maximum
+age, where 0 means no age limit (see [RETENTION_MAX_AGE.md](RETENTION_MAX_AGE.md)).
+Whichever rule reaches a recording first removes it.

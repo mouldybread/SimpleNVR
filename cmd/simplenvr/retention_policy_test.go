@@ -14,9 +14,10 @@ import (
 )
 
 func TestCameraRetentionConversionIsBounded(t *testing.T) {
- for _,item:=range []struct{days,want int}{{0,7},{1,1},{7,7},{365,365}} {
+ // 0 is valid and means no age limit; it converts to a zero duration, never to a default.
+ for _,item:=range []struct{days,want int}{{0,0},{1,1},{7,7},{365,365}} {
   duration,err:=cameraRetentionDuration(item.days)
-  if err!=nil || duration!=time.Duration(item.want)*24*time.Hour || duration<=0 {t.Fatalf("retention %d: %v %v",item.days,duration,err)}
+  if err!=nil || duration!=time.Duration(item.want)*24*time.Hour {t.Fatalf("retention %d: %v %v",item.days,duration,err)}
  }
  for _,days:=range []int{-1,366,106752,200000,int(^uint(0)>>1)} {
   duration,err:=cameraRetentionDuration(days)
@@ -28,7 +29,7 @@ func TestRetentionAPIRejectsInvalidValuesBeforeMutation(t *testing.T) {
  old:=nvr
  nvr=&NVR{cameras:map[string]*Camera{"a":{ID:"a",RetentionDays:7},"b":{ID:"b",RetentionDays:14}}}
  t.Cleanup(func(){nvr=old})
- for _,days:=range []int{-1,0,366,106752,int(^uint(0)>>1)} {
+ for _,days:=range []int{-1,366,106752,int(^uint(0)>>1)} {
   raw,err:=json.Marshal(map[string]interface{}{"id":"a","retention_days":days});if err!=nil {t.Fatal(err)}
   for _,handler:=range []http.HandlerFunc{updateRetentionHandler,updateRetentionAllHandler} {
    w:=httptest.NewRecorder();handler(w,httptest.NewRequest("POST","/retention",bytes.NewReader(raw)))

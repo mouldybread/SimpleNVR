@@ -2,6 +2,7 @@ package main
 
 import (
  "encoding/json"
+ "errors"
  "fmt"
  "net/http"
 )
@@ -22,11 +23,26 @@ func deleteAllCamerasHandler(w http.ResponseWriter,r *http.Request) {
  camerasHandler(w,r)
 }
 
+var (
+ errRetentionRequestInvalid=errors.New("Invalid request")
+ errRetentionDaysRequired=errors.New("retention_days is required")
+ errRetentionDaysRange=errors.New("Retention days must be between 0 and 365")
+)
+
+// decodeRetentionRequest requires retention_days, so a body that omits it cannot be
+// read as 0 and silently turn age cleanup off. 0 (no age limit) must be sent explicitly.
+func decodeRetentionRequest(r *http.Request) (string,int,error) {
+ var data struct {ID string `json:"id"`;RetentionDays *int `json:"retention_days"`}
+ if err:=json.NewDecoder(r.Body).Decode(&data);err!=nil {return "",0,errRetentionRequestInvalid}
+ if data.RetentionDays==nil {return "",0,errRetentionDaysRequired}
+ if *data.RetentionDays<0 || *data.RetentionDays>maxCameraRetentionDays {return "",0,errRetentionDaysRange}
+ return data.ID,*data.RetentionDays,nil
+}
+
 func updateRetentionHandler(w http.ResponseWriter,r *http.Request) {
- var data struct {ID string `json:"id"`;RetentionDays int `json:"retention_days"`}
- if err:=json.NewDecoder(r.Body).Decode(&data);err!=nil {http.Error(w,"Invalid request",400);return}
- if data.RetentionDays<1 || data.RetentionDays>maxCameraRetentionDays {http.Error(w,"Retention days must be between 1 and 365",400);return}
- if err:=setCameraRetention(nvr,data.ID,data.RetentionDays);err!=nil {
+ id,days,err:=decodeRetentionRequest(r)
+ if err!=nil {http.Error(w,err.Error(),400);return}
+ if err:=setCameraRetention(nvr,id,days);err!=nil {
   status:=400;if err==errCameraMissing {status=404}
   http.Error(w,err.Error(),status);return
  }
@@ -34,10 +50,9 @@ func updateRetentionHandler(w http.ResponseWriter,r *http.Request) {
 }
 
 func updateRetentionAllHandler(w http.ResponseWriter,r *http.Request) {
- var data struct {RetentionDays int `json:"retention_days"`}
- if err:=json.NewDecoder(r.Body).Decode(&data);err!=nil {http.Error(w,"Invalid request",400);return}
- if data.RetentionDays<1 || data.RetentionDays>maxCameraRetentionDays {http.Error(w,"Retention days must be between 1 and 365",400);return}
- if err:=setAllCameraRetention(nvr,data.RetentionDays);err!=nil {http.Error(w,err.Error(),400);return}
+ _,days,err:=decodeRetentionRequest(r)
+ if err!=nil {http.Error(w,err.Error(),400);return}
+ if err:=setAllCameraRetention(nvr,days);err!=nil {http.Error(w,err.Error(),400);return}
  finishCameraUpdate(w,r)
 }
 
@@ -95,7 +110,7 @@ func camerasHandler(w http.ResponseWriter,r *http.Request) {
  for _,id:=range nvr.cameraOrder {
   cam:=nvr.cameras[id]
   if cam==nil {continue}
-  days:=cam.RetentionDays;if days==0 {days=7}
+  days:=cam.RetentionDays
   mode:="Continuous";if cam.RecordingMode==ModeEventBased {mode="Event Based"} else if cam.RecordingMode==ModeNoRecording {mode="No Recording"}
   health:=continuousRecordingNotice{}
   if cam.IsRecording && cam.RecordingMode==ModeContinuous {health=snapshotContinuousHealth(cam)}
