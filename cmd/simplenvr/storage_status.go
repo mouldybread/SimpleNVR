@@ -50,15 +50,31 @@ func availableStorageBytes(blocks uint64,size int64) (uint64,error) {
  return blocks*uint64(size),nil
 }
 
-func readRecordingStorageCapacity(dir string) (*recordingStorageCapacity,error) {
+// recordingFilesystemStats are the raw counts the kernel reports for the filesystem
+// holding one directory. Every capacity or usage figure is derived from these.
+type recordingFilesystemStats struct {
+ Blocks,Free,Available uint64
+ BlockSize int64
+ Files,FreeInodes uint64
+}
+
+// readRecordingFilesystemStats opens the directory itself without following symlinks
+// and reads its filesystem with Fstatfs, so a missing, replaced or non-directory
+// path is an error rather than another filesystem.
+func readRecordingFilesystemStats(dir string) (recordingFilesystemStats,error) {
  fd,err:=unix.Open(dir,unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC,0)
- if err!=nil {return nil,errStorageUnavailable}
+ if err!=nil {return recordingFilesystemStats{},errStorageUnavailable}
  defer unix.Close(fd)
  var stat unix.Statfs_t
- if err:=unix.Fstatfs(fd,&stat);err!=nil {return nil,errStorageUnavailable}
- available,err:=availableStorageBytes(uint64(stat.Bavail),int64(stat.Bsize));if err!=nil {return nil,err}
+ if err:=unix.Fstatfs(fd,&stat);err!=nil {return recordingFilesystemStats{},errStorageUnavailable}
+ return recordingFilesystemStats{Blocks:uint64(stat.Blocks),Free:uint64(stat.Bfree),Available:uint64(stat.Bavail),BlockSize:int64(stat.Bsize),Files:uint64(stat.Files),FreeInodes:uint64(stat.Ffree)},nil
+}
+
+func readRecordingStorageCapacity(dir string) (*recordingStorageCapacity,error) {
+ stats,err:=readRecordingFilesystemStats(dir);if err!=nil {return nil,err}
+ available,err:=availableStorageBytes(stats.Available,stats.BlockSize);if err!=nil {return nil,err}
  capacity:=&recordingStorageCapacity{AvailableBytes:available}
- if stat.Files>0 {free:=uint64(stat.Ffree);capacity.FreeInodes=&free}
+ if stats.Files>0 {free:=stats.FreeInodes;capacity.FreeInodes=&free}
  return capacity,nil
 }
 

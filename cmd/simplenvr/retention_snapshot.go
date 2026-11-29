@@ -13,7 +13,7 @@ import (
 var retentionPolicyMu sync.RWMutex
 
 func setCameraRetention(n *NVR,id string,days int) error {
- if days<1 || days>maxCameraRetentionDays {return errCameraRetention}
+ if days<0 || days>maxCameraRetentionDays {return errCameraRetention}
  retentionPolicyMu.Lock();defer retentionPolicyMu.Unlock()
  n.mu.Lock();defer n.mu.Unlock()
  cam:=n.cameras[id];if cam==nil {return errCameraMissing}
@@ -22,7 +22,7 @@ func setCameraRetention(n *NVR,id string,days int) error {
 }
 
 func setAllCameraRetention(n *NVR,days int) error {
- if days<1 || days>maxCameraRetentionDays {return errCameraRetention}
+ if days<0 || days>maxCameraRetentionDays {return errCameraRetention}
  retentionPolicyMu.Lock();defer retentionPolicyMu.Unlock()
  n.mu.Lock();defer n.mu.Unlock()
  for _,cam:=range n.cameras {if cam!=nil {cam.RetentionDays=days}}
@@ -37,11 +37,12 @@ type retentionCleanupSnapshot struct {
  duration time.Duration
 }
 
+// A camera with retention 0 has no age limit, so it is never a cleanup target.
 func snapshotRetentionCleanup(n *NVR) []retentionCleanupSnapshot {
  n.mu.RLock();defer n.mu.RUnlock()
  targets:=make([]retentionCleanupSnapshot,0,len(n.cameras))
  for id,cam:=range n.cameras {
-  if cam==nil {continue}
+  if cam==nil || cam.RetentionDays==0 {continue}
   duration,err:=cameraRetentionDuration(cam.RetentionDays);if err!=nil {continue}
   targets=append(targets,retentionCleanupSnapshot{id,cam,cam.RecordDir,cam.RetentionDays,duration})
  }

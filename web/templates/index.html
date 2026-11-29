@@ -63,7 +63,7 @@
                 <div class="config-subsection">
                     <h3>Bulk Operations</h3>
                     <div class="bulk-ops">
-                        <div class="form-group"><label for="retention-all">Retention period (days):</label><input type="number" id="retention-all" min="1" max="365" value="7"><button onclick="setAllRetention()" class="btn">Set Retention</button></div>
+                        <div class="form-group"><label for="retention-all">Retention period (days):</label><input type="number" id="retention-all" min="0" max="365" value="7" title="0 = no age limit"><button onclick="setAllRetention()" class="btn">Set Retention</button></div>
                         <button onclick="openDeleteAllCamerasModal()" class="btn btn-danger">Remove All Cameras</button>
                         <button onclick="openDeleteAllRecordingsModal()" class="btn btn-danger">Delete All Recordings</button>
                         <button onclick="openClearEventsModal()" class="btn btn-danger">Clear All Events</button>
@@ -110,6 +110,8 @@
     <script src="/static/js/core.js"></script>
     <script src="/static/js/cameras.js"></script>
     <script src="/static/js/modals.js"></script>
+    <script src="/static/js/filesystem-ceiling.js"></script>
+    <script src="/static/js/retention-days.js"></script>
     <script src="/static/js/events.js"></script>
     <script src="/static/js/timeline-geometry.js"></script>
     <script src="/static/js/playback-state.js"></script>

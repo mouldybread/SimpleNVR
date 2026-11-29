@@ -40,6 +40,10 @@ func deletePublishedLeasedWithUnlink(ctx context.Context,lease *mediaMutationLea
 // is removed only by an atomic empty-directory rmdir after its files were deleted,
 // so a late entry keeps the folder. There is no recursive sweep. A retention-only
 // work policy may skip newer-day contents; generic/delete-all callers pass none.
+// A work policy may also scope the pass to one day (onlyDay) and tolerate failures of
+// single candidates (continueOnEntryError); then Failures counts those candidates and
+// the pass still returns a nil error. Directory identity and guard failures always
+// end the pass.
 func deletePublishedLeasedWithWork(ctx context.Context,lease *mediaMutationLease,dir string,selectFile func(string,time.Time) bool,guard func() error,unlink func(int,string,int) error,work *publishedDeletionWork) (result publishedDeleteResult,resultErr error) {
  if work==nil {work=newPublishedDeletionWork()}
  defer func(){if resultErr!=nil {result.Failures=1}}()
@@ -92,6 +96,7 @@ func deletePublishedLeasedWithWork(ctx context.Context,lease *mediaMutationLease
     if listed.Mode&unix.S_IFMT!=unix.S_IFDIR {continue}
     work.Stats.DayFolders++
     if work.Stats.DayFolders>maxStampedScanDays {return result,errPublishedDeletionRefused}
+    if work.onlyDay!="" && name!=work.onlyDay {work.Stats.DaysSkipped++;continue}
     if work.cutoff!=nil && classifyRetentionDay(name,*work.cutoff)==retentionRetainedDay {work.Stats.DaysSkipped++;continue}
     file,err:=openCameraDeleteDirectory(int(root.Fd()),name);if err!=nil {return result,err}
     work.Stats.DaysOpened++
@@ -100,7 +105,7 @@ func deletePublishedLeasedWithWork(ctx context.Context,lease *mediaMutationLease
     if day.id.Dev!=listed.Dev || day.id.Ino!=listed.Ino {return result,errPublishedDeletionRefused}
     continue
    }
-   if filepath.Ext(name)!=".mp4" {continue}
+   if work.onlyDay!="" || filepath.Ext(name)!=".mp4" {continue}
    if err:=rootCheck();err!=nil {return result,err}
    entry:=publishedDeletionEntry{name:name}
    if err:=work.statat(int(root.Fd()),name,&entry.stat,unix.AT_SYMLINK_NOFOLLOW);err!=nil {return result,err}
@@ -134,19 +139,36 @@ func deletePublishedLeasedWithWork(ctx context.Context,lease *mediaMutationLease
   return plan[i].name<plan[j].name
  })
  dirFD:=func(entry publishedDeletionEntry) int {if entry.day==nil {return int(root.Fd())};return int(entry.day.file.Fd())}
- validate:=func(entry publishedDeletionEntry) error {
-  if entry.day==nil {if err:=rootCheck();err!=nil {return err}} else {if err:=dayCheck(entry.day);err!=nil {return err}}
+ // abort is a directory, identity or guard failure and always ends the pass.
+ // entryErr concerns this one candidate only.
+ validate:=func(entry publishedDeletionEntry) (abort error,entryErr error) {
+  if entry.day==nil {if err:=rootCheck();err!=nil {return err,nil}} else {if err:=dayCheck(entry.day);err!=nil {return err,nil}}
   var current unix.Stat_t
-  if err:=work.statat(dirFD(entry),entry.name,&current,unix.AT_SYMLINK_NOFOLLOW);err!=nil {return err}
-  if !sameCameraDeleteEntry(&entry.stat,&current) {return errPublishedDeletionRefused}
+  if err:=work.statat(dirFD(entry),entry.name,&current,unix.AT_SYMLINK_NOFOLLOW);err!=nil {return nil,err}
+  if !sameCameraDeleteEntry(&entry.stat,&current) {return nil,errPublishedDeletionRefused}
+  return nil,nil
+ }
+ // Without continueOnEntryError any candidate failure ends the pass (fail fast).
+ tolerate:=func(err error) error {
+  if !work.continueOnEntryError {return err}
+  work.Stats.EntryFailures++
   return nil
  }
  // Complete preflight before the first unlink, then recheck each candidate.
  // Trusted directory ownership remains required: stat/unlink is not atomic.
- for _,entry:=range plan {if err:=validate(entry);err!=nil {return result,err}}
+ kept:=make([]publishedDeletionEntry,0,len(plan))
  for _,entry:=range plan {
-  if err:=validate(entry);err!=nil {return result,err}
-  if err:=work.remove(unlink,dirFD(entry),entry.name,0);err!=nil {return result,err}
+  abort,entryErr:=validate(entry)
+  if abort!=nil {return result,abort}
+  if entryErr!=nil {if err:=tolerate(entryErr);err!=nil {return result,err};continue}
+  kept=append(kept,entry)
+ }
+ plan=kept
+ for _,entry:=range plan {
+  abort,entryErr:=validate(entry)
+  if abort!=nil {return result,abort}
+  if entryErr==nil {entryErr=work.remove(unlink,dirFD(entry),entry.name,0)}
+  if entryErr!=nil {if err:=tolerate(entryErr);err!=nil {return result,err};continue}
   result.Count++;result.Bytes+=entry.stat.Size
   if entry.day!=nil {entry.day.deleted++}
  }
@@ -155,7 +177,10 @@ func deletePublishedLeasedWithWork(ctx context.Context,lease *mediaMutationLease
  for _,day:=range days {
   if day.deleted==0 {continue}
   if err:=dayCheck(day);err!=nil {return result,err}
-  if err:=work.remove(unlink,int(root.Fd()),day.name,unix.AT_REMOVEDIR);err!=nil && !errors.Is(err,unix.ENOTEMPTY) && !errors.Is(err,unix.EEXIST) {return result,err}
+  if err:=work.remove(unlink,int(root.Fd()),day.name,unix.AT_REMOVEDIR);err!=nil && !errors.Is(err,unix.ENOTEMPTY) && !errors.Is(err,unix.EEXIST) {
+   if tolerated:=tolerate(err);tolerated!=nil {return result,tolerated}
+  }
  }
+ result.Failures+=work.Stats.EntryFailures
  return result,nil
 }

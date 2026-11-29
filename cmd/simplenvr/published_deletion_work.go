@@ -12,14 +12,22 @@ import (
 // EntriesProcessed includes the overflow entry that triggers refusal. MetadataCalls
 // includes directory guards and identity checks as well as candidate metadata.
 // Mutation successes count syscalls, not durable completion (sync can still fail).
+// EntryFailures counts candidates tolerated by continueOnEntryError.
 type publishedDeletionStats struct {
  RootReads,DayReads,EntriesRead,EntriesProcessed int
  DayFolders,DaysOpened,DaysSkipped int
  MetadataCalls,UnlinkAttempts,Unlinks,RmdirAttempts,Rmdirs,SyncAttempts int
+ EntryFailures int
 }
 type publishedDeletionWork struct {
  Stats publishedDeletionStats
  cutoff *time.Time
+ // onlyDay, when set, limits a pass to that one stamped day folder: other days and
+ // files directly in the camera directory are never candidates.
+ onlyDay string
+ // continueOnEntryError lets a pass keep going after one candidate cannot be
+ // validated or unlinked. Directory identity and guard failures still end the pass.
+ continueOnEntryError bool
  readHook func(*os.File,int)([]string,error)
  statHook func(int,*unix.Stat_t) error
  statatHook func(int,string,*unix.Stat_t,int) error

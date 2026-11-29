@@ -48,6 +48,7 @@ func decodeState(raw []byte) (persistedState, error) {
   }
   if cam.RecordingMode == ModeNoRecording { cam.IsRecording = false }
  }
+ if _, err := storedFilesystemCeiling(raw); err != nil { return s, fmt.Errorf("invalid filesystem usage ceiling: %w", err) }
  seen := make(map[string]bool)
  order := make([]string, 0, len(s.Cameras))
  for _, id := range s.CameraOrder {
@@ -73,7 +74,7 @@ func (n *NVR) saveAtWithWriter(path string,write func(string,[]byte)error) error
  persistenceMu.Lock()
  defer persistenceMu.Unlock()
  n.mu.RLock()
- raw, err := json.MarshalIndent(persistedState{n.cameras, n.cameraOrder, n.events}, "", "  ")
+ raw, err := json.MarshalIndent(persistedDocument{persistedState{n.cameras, n.cameraOrder, n.events}, recordingFilesystemCeiling.get()}, "", "  ")
  n.mu.RUnlock()
  if err != nil { return err }
  raw = append(raw, '\n')
@@ -106,8 +107,10 @@ func (n *NVR) loadAt(path string) error {
  if err != nil { return err }
  s, err := decodeState(raw)
  if err != nil { return fmt.Errorf("invalid configuration %s; backup if present: %s.bak: %w", path, path, err) }
+ ceiling, _ := storedFilesystemCeiling(raw)
  n.mu.Lock()
  n.cameras, n.cameraOrder, n.events = s.Cameras, s.CameraOrder, s.Events
  n.mu.Unlock()
+ recordingFilesystemCeiling.set(ceiling)
  return nil
 }

@@ -17,8 +17,8 @@
         </div>
         <div class="camera-retention">
             <label>Keep recordings for:</label>
-            <input type="number" id="retention-{{ .ID }}" value="{{ .RetentionDisplay }}" min="1">
-            <span>days</span>
+            <input type="number" id="retention-{{ .ID }}" value="{{ .RetentionDisplay }}" min="0" max="365">
+            <span>days (0 = no age limit)</span>
             <button onclick="updateRetention('{{ .ID }}')" class="btn-update">Update</button>
         </div>
     </div>
