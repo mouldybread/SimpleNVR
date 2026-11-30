@@ -1,9 +1,12 @@
 package main
 
 import (
+ "bytes"
  "context"
  "errors"
  "fmt"
+ "html/template"
+ "mime/multipart"
  "net/http"
  "net/http/httptest"
  "net/url"
@@ -171,6 +174,55 @@ func TestManualCameraRegistrationHTTPBoundary(t *testing.T) {
   if ok!=tc.success || w.Code!=tc.want || strings.Contains(w.Body.String(),"private persistence details") {t.Fatal("HTTP registration boundary",ok,w.Code,w.Body.String())}
   want:=0;if tc.success || tc.phase=="save" || tc.phase=="save-canceled" {want=1}
   if saves!=want || len(n.cameras)!=want {t.Fatal("rejected request changed registry or saved",saves,len(n.cameras))}
+ })}
+}
+
+func multipartCameraBody(t *testing.T,fields ...string)(string,string) {
+ t.Helper()
+ var body bytes.Buffer;mw:=multipart.NewWriter(&body)
+ for i:=0;i+1<len(fields);i+=2 {if err:=mw.WriteField(fields[i],fields[i+1]);err!=nil {t.Fatal(err)}}
+ if err:=mw.Close();err!=nil {t.Fatal(err)}
+ return mw.FormDataContentType(),body.String()
+}
+
+// Browsers send the Add Camera form as FormData, i.e. multipart/form-data (#25).
+func TestManualCameraRegistrationAcceptsMultipartAndURLEncoded(t *testing.T) {
+ const urlencoded="application/x-www-form-urlencoded"
+ mpType,mpBody:=multipartCameraBody(t,"camera-name","front","rtsp-url","rtsp://camera/live")
+ noNameType,noName:=multipartCameraBody(t,"rtsp-url","rtsp://camera/live")
+ noURLType,noURL:=multipartCameraBody(t,"camera-name","front")
+ _,huge:=multipartCameraBody(t,"camera-name","front","rtsp-url","rtsp://camera/live","padding",strings.Repeat("x",addCameraRequestLimit))
+ cases:=[]struct{name,contentType,body string;want int}{
+  {"multipart",mpType,mpBody,200},
+  {"urlencoded",urlencoded,"camera-name=front&rtsp-url=rtsp%3A%2F%2Fcamera%2Flive",200},
+  {"multipart-missing-name",noNameType,noName,400},
+  {"multipart-missing-url",noURLType,noURL,400},
+  {"multipart-truncated",mpType,mpBody[:len(mpBody)/2],400},
+  {"multipart-wrong-boundary","multipart/form-data; boundary=not-the-boundary",mpBody,400},
+  {"multipart-no-boundary","multipart/form-data",mpBody,400},
+  {"multipart-oversized",mpType,huge,400},
+  {"urlencoded-oversized",urlencoded,"camera-name=front&rtsp-url=rtsp%3A%2F%2Fcamera%2Flive&padding="+strings.Repeat("x",addCameraRequestLimit),400},
+ }
+ for _,tc:=range cases {t.Run(tc.name,func(t *testing.T){
+  n:=registrationFixture();root:=t.TempDir()
+  parsed,err:=template.ParseFiles("web/templates/cameras.html");if err!=nil {t.Fatal(err)}
+  oldNVR,oldTemplates:=nvr,templates;nvr,templates=n,parsed
+  t.Cleanup(func(){nvr,templates=oldNVR,oldTemplates})
+  r:=httptest.NewRequest("POST","/api/cameras/add",strings.NewReader(tc.body));r.Header.Set("Content-Type",tc.contentType)
+  w:=httptest.NewRecorder();saves:=0
+  // Mirrors addCameraHandler: render the camera list only after registration.
+  if serveAddCameraAt(w,r,n,root,cameraRegistrationOps{os.Mkdir,registrationIDs()},func()error{saves++;return nil}) {camerasHandler(w,r)}
+  if w.Code!=tc.want {t.Fatal("status",w.Code,strings.TrimSpace(w.Body.String()))}
+  if tc.want!=200 {
+   if saves!=0 || len(n.cameras)!=0 {t.Fatal("rejected request changed registry or saved",saves,len(n.cameras))}
+   if entries,_:=os.ReadDir(root);len(entries)!=0 {t.Fatal("rejected request created a directory")}
+   if strings.HasPrefix(tc.name,"multipart-missing") && strings.TrimSpace(w.Body.String())!="Name and RTSP URL required" {t.Fatal(w.Body.String())}
+   return
+  }
+  cam:=n.cameras["id_registration_1"]
+  if saves!=1 || len(n.cameras)!=1 || cam==nil || cam.Name!="front" || cam.RTSPUrl!="rtsp://camera/live" {t.Fatal("camera not registered from form fields",saves,len(n.cameras),cam)}
+  if info,err:=os.Stat(cam.RecordDir);err!=nil || !info.IsDir() {t.Fatal("camera directory not created",err)}
+  if body:=w.Body.String();!strings.Contains(body,"front") || !strings.Contains(body,"rtsp://camera/live") || strings.Contains(strings.ToLower(body),"<html") {t.Fatal("response is not the camera list fragment",body)}
  })}
 }
 

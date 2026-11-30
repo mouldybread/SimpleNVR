@@ -3,6 +3,7 @@ package main
 import (
  "context"
  "errors"
+ "mime"
  "net/http"
  "os"
  "path/filepath"
@@ -12,6 +13,9 @@ import (
 
 var errCameraRegistration=errors.New("camera registration refused or directory creation failed")
 var errCameraRegistrationPersistence=errors.New("camera registration changed but could not be persisted")
+
+// A name and RTSP URL fit easily; FormData adds only small multipart framing.
+const addCameraRequestLimit=16<<10
 
 type cameraRegistrationOps struct {
  mkdir func(string,os.FileMode) error
@@ -81,10 +85,17 @@ func registerCameraSources(ctx context.Context,n *NVR,root string,sources []scan
 func serveAddCameraAt(w http.ResponseWriter,r *http.Request,n *NVR,root string,ops cameraRegistrationOps,persist func()error) bool {
  if r.Method!=http.MethodPost {w.Header().Set("Allow","POST");http.Error(w,"Method not allowed",405);return false}
  if persist==nil {http.Error(w,"Camera registration persistence unavailable",500);return false}
- if err:=r.ParseForm();err!=nil {http.Error(w,"Invalid camera request",400);return false}
+ // Browser FormData is multipart/form-data, which ParseForm does not read (#25).
+ r.Body=http.MaxBytesReader(w,r.Body,addCameraRequestLimit)
+ var err error
+ if mediaType,_,_:=mime.ParseMediaType(r.Header.Get("Content-Type"));mediaType=="multipart/form-data" {
+  err=r.ParseMultipartForm(addCameraRequestLimit)
+  if r.MultipartForm!=nil {defer r.MultipartForm.RemoveAll()}
+ } else {err=r.ParseForm()}
+ if err!=nil {http.Error(w,"Invalid camera request",400);return false}
  name,source:=r.FormValue("camera-name"),r.FormValue("rtsp-url")
  if name=="" || source=="" {http.Error(w,"Name and RTSP URL required",400);return false}
- err:=registerCameraSources(r.Context(),n,root,[]scannedStream{{Name:name,RTSPURL:source}},false,ops,persist)
+ err=registerCameraSources(r.Context(),n,root,[]scannedStream{{Name:name,RTSPURL:source}},false,ops,persist)
  if err==nil {return true}
  switch {
  case errors.Is(err,errCameraRegistrationPersistence):http.Error(w,"Camera state changed but could not be persisted",500)
