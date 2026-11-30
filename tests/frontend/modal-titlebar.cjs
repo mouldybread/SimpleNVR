@@ -23,7 +23,6 @@ function stylesheetIsLinkedOnceAfterTheMainOne() {
 function cssPutsTheCloseButtonTopRightLevelWithTheTitle() {
   assert.match(css, /\.modal-content > \.close \{[^}]*position: absolute;[^}]*right: 20px;/);
   assert.match(css, /\.modal-content > \.close \+ h2 \{[^}]*padding-right: 40px;/);
-  assert.match(css, /\.modal-content > \.close \+ div \{[^}]*padding-right: 40px;/);
 }
 
 function everyStaticModalHasTheCloseButtonThenTheTitle() {
@@ -37,8 +36,18 @@ function everyStaticModalHasTheCloseButtonThenTheTitle() {
 function scriptBuiltModalsHaveTheCloseButtonThenTheTitle() {
   assert.equal((modals.match(new RegExp(CLOSE_THEN_TITLE.source, 'g')) || []).length, 3, 'live feed, recording mode and cameras dialogs');
   assert.ok(modals.includes('<h2>\u{1F4F9} Cameras</h2>'), 'the Cameras dialog has a title');
-  assert.match(events, /<span class="close" id="close-events-modal">&times;<\/span>\s*<div style="display: flex; align-items: center/, 'the Event Log title row follows the close button');
   assert.match(session, /content\.appendChild\(close\);\s*content\.appendChild\(sessionSettingsNode\('h2'/);
+}
+
+function eventLogHasTheTitleAboveItsFilters() {
+  assert.match(events, /<span class="close" id="close-events-modal">&times;<\/span>\s*<h2>\u{1F4CB} Event Log<\/h2>/u, 'the close button is followed by the plain title');
+  const title = events.indexOf('Event Log</h2>');
+  const filters = events.indexOf('id="events-filter-camera"');
+  const refresh = events.indexOf('id="refresh-events-btn"');
+  assert.ok(title > 0 && filters > title && refresh > filters, 'title, then the drop downs, then the buttons');
+  const row = events.slice(events.lastIndexOf('<div', filters), refresh);
+  assert.ok(!row.includes('<h2'), 'the title is not inside the filter row');
+  assert.match(events, /<div style="flex: 1;"><\/div>\s*<button id="clear-filters-btn"/, 'a spacer keeps the buttons on the right');
 }
 
 class El {
@@ -81,6 +90,7 @@ const tests = [
   ['css puts the close button top right, level with the title', cssPutsTheCloseButtonTopRightLevelWithTheTitle],
   ['every static modal has the close button then the title', everyStaticModalHasTheCloseButtonThenTheTitle],
   ['script-built modals have the close button then the title', scriptBuiltModalsHaveTheCloseButtonThenTheTitle],
+  ['Event Log has the title above its filters', eventLogHasTheTitleAboveItsFilters],
   ['MQTT Enabled checkbox is green and footer buttons match', mqttCheckboxIsGreenAndFooterButtonsMatch]
 ];
 
