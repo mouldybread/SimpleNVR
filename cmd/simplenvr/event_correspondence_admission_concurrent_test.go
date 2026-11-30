@@ -40,7 +40,11 @@ func TestCorrAdmissionConcurrentContentionMatrix(t *testing.T) {
     hook:=func(boundary int){
      if boundary!=phase {return}
      close(reached)
-     select {case <-release:case <-ctx.Done():}
+     // Wait only for release. cancel() closes ctx.Done before it cancels the
+     // derived admission and run contexts, so waking on ctx.Done could let the
+     // owner pass its next ctx.Err check uncancelled. Every exit path calls
+     // cancel() and then open(), so release always arrives after propagation.
+     <-release
     }
     report,err:=gate.inspect(ctx,lease,evidence,factory,hook)
     completed<-result{report,err}
