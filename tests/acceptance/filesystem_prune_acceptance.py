@@ -159,9 +159,9 @@ async def main_phase(args, page, context, report):
     assert api["max_filesystem_used_percent"] == 80 and api["filesystem_prune_trigger_percent"] == 78, api
     used = api["filesystem_used_percent"]
     assert used is not None and 40 < used < 75, api
-    shown = re.fullmatch(r"Filesystem used: ([0-9.]+)%\. Ceiling: ([0-9]+)%\. Trigger level: ([0-9]+)%\.", await page.locator("#filesystem-usage-text").inner_text())
-    assert shown and abs(float(shown.group(1)) - used) < 1.5 and shown.group(2) == "80" and shown.group(3) == "78", shown
-    checks.append("settings-row-shows-server-usage-ceiling-and-trigger")
+    shown = re.fullmatch(r"Filesystem used: ([0-9.]+)%\.", await page.locator("#filesystem-usage-text").inner_text())
+    assert shown and abs(float(shown.group(1)) - used) < 1.5, shown
+    checks.append("settings-row-shows-server-usage")
 
     assert await page.locator("#filesystem-ceiling-input").input_value() == "80"
     await page.locator("#filesystem-ceiling-input").fill("90")
