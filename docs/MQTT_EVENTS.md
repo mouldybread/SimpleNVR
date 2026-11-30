@@ -2,17 +2,37 @@
 
 MQTT is an extra intake for the existing event system. Each message becomes the same request as `POST /api/events/trigger` and is handled by `triggerEventHandlerWithState`: camera lookup, storage admission, prebuffer pinning, recovery checkpoints and event metadata are unchanged. Recording layout, media URLs and storage policy (#13, #14) are untouched.
 
+SimpleNVR is a subscriber only. It does not publish Home Assistant MQTT discovery messages, so nothing appears in Home Assistant by itself; Home Assistant (or any other client) publishes to SimpleNVR.
+
+## Quick start
+
+1. Open the 📡 **MQTT Settings** button in the top bar.
+2. Tick **Enabled**, enter the broker address (for example `tcp://192.168.1.10:1883` or `ssl://broker.example:8883`), add a username and password if the broker needs them, and press **Save**.
+3. The connection line shows **Connected to the broker.** after a moment. It checks once, 3 seconds after saving; **Refresh status** checks again.
+4. Publish to `camera/<camera name>/event`, using the camera name exactly as SimpleNVR shows it:
+
+```sh
+mosquitto_pub -h BROKER -t 'camera/Front Door/event' -m 'ON'
+mosquitto_pub -h BROKER -t 'camera/Front Door/event' -m '{"label":"Person Detected","duration_seconds":45}'
+```
+
+In Home Assistant, use the `mqtt.publish` action with the same topic and payload.
+
 ## Settings
 
-`GET`/`POST /api/mqtt/settings` (behind the normal login). Stored in `/recordings/mqtt.json`, mode 0600, because it holds the broker password. The API never returns the password (`password_set` only). A POST with an empty password keeps the stored one; send `"clear_password":true` to remove it.
+The modal and `GET`/`POST /api/mqtt/settings` (behind the normal login) edit the same settings. Saving applies at once: SimpleNVR disconnects, then reconnects with the new values. No restart is needed.
+
+Settings are stored in `/recordings/mqtt.json`, mode 0600, because the file holds the broker password. The API never returns the password (`password_set` only). In the modal the password box is never filled in: leave it empty to keep the saved password, type a new one to replace it, or tick **Clear saved password** to remove it. A POST with an empty password keeps the stored one; send `"clear_password":true` to remove it.
 
 | Field | Meaning |
 |---|---|
 | `enabled` | Connect to the broker |
 | `broker` | `tcp://host:1883` or `ssl://host:8883` (also `tls`, `mqtt`, `mqtts`); no credentials in the URL |
-| `username`, `password` | Optional broker credentials |
-| `topic_prefix` | Default `camera`; no wildcards, no leading/trailing `/`, no `$` prefix |
+| `username`, `password` | Optional broker credentials (each at most 256 characters) |
+| `topic_prefix` | Default `camera`; no wildcards, no leading/trailing `/`, no `$` prefix, at most 128 characters |
 | `default_duration_seconds` | Post-trigger duration when the payload has none (1 to 3600, default 30) |
+
+A broker is required only while MQTT is enabled. If `mqtt.json` exists but cannot be read or is invalid, MQTT stays off, the reason is logged at startup, and the modal shows the defaults; saving from the modal replaces the file.
 
 ## Topic and payload
 
@@ -20,17 +40,26 @@ Subscription: `<topic_prefix>/+/event`, QoS 1. The middle level is the camera **
 
 Payloads (max 4096 bytes):
 
-- `ON`, `true`, `1`, `detected`, `triggered`: event labelled `MQTT event`.
+- `ON`, `true`, `1`, `detected`, `trigger`, `triggered` (any case): event labelled `MQTT event`.
 - `OFF`, `false`, `0`, `clear`, `idle`, `none`, or empty: ignored.
 - Any other plain text: used as the label (max 128 characters).
-- JSON: `{"label":"Person Detected","duration_seconds":45,"state":"ON"}`. All fields are optional; `state` of OFF is ignored.
+- JSON: `{"label":"Person Detected","duration_seconds":45,"state":"ON"}`. All fields are optional; a `state` of OFF (or one of the other ignored words) is ignored. A `duration_seconds` outside 1 to 3600 is rejected and logged.
 
-The trigger timestamp is the time the message is received by SimpleNVR; payload timestamps are not used. Retained messages are ignored so a reconnect cannot replay old triggers.
+The trigger timestamp is the time SimpleNVR receives the message; payload timestamps are not used. Retained messages are ignored so a reconnect cannot replay old triggers.
+
+## What a message does
+
+- On a camera that is recording in event-based mode, the event queues a clip: the 30 s pre-record buffer plus the post-trigger duration. On any other camera the event is logged without a clip.
+- Pre-recording is the fixed 30 s ring buffer; it is not configurable. Each event that queues a clip records how much of that window was available (`lead_in`); see `docs/EVENT_LEAD_IN.md`.
+- A repeat trigger while a clip is open is logged as its own event and can queue one follow-on clip; it does not lengthen the open clip. See `docs/EVENT_FOLLOW_ON.md`.
+- Events appear on the timeline and in the Event Log. Labels without their own icon show a bell. Markers that are close together share one marker with a count; the tooltip shows camera, label, trigger time, duration and lead-in.
+- At most 2 captures are active per camera. Triggers that cannot be admitted get 429 and are logged.
 
 ## Limits
 
-- Pre-recording is the fixed 30 s ring buffer; it is not configurable.
-- Repeated triggers currently each start their own clip (at most 2 concurrent captures per camera; further triggers get 429 and are logged). Extending an open clip is not implemented yet.
-- Requested versus captured lead-in is not yet recorded.
-- Connection starts about 10 s after process start so camera configuration loads first. Messages that fail (unknown camera, busy, storage) are logged, not retried.
-- TLS uses the system trust store; custom CAs and client certificates are not supported yet.
+- Messages that fail (unknown camera, ambiguous name, busy, storage, bad payload) are logged and not retried. The log line includes the topic and the HTTP-style status.
+- The connection uses a clean session. Messages published while SimpleNVR is disconnected are not delivered afterwards. The client reconnects automatically and retries the first connection every 10 seconds.
+- MQTT starts after camera configuration is loaded and startup recovery has finished, so early messages are not matched against an empty camera list.
+- `tcp://` sends the password unencrypted. Use `ssl://` on untrusted networks.
+- TLS uses the system trust store. Custom CAs, self-signed broker certificates and client certificates are not supported yet.
+- Several SimpleNVR instances on one broker and prefix would all react to the same message.
