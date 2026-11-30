@@ -29,19 +29,17 @@ function createEventsModal() {
     <div id="events-modal" class="modal">
       <div class="modal-content" style="width: 90vw !important; max-width: 1200px !important; height: 85vh !important; max-height: 85vh !important; padding: 20px; display: flex; flex-direction: column;">
         <span class="close" id="close-events-modal">&times;</span>
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #333;">
-          <h2 style="margin: 0; flex-shrink: 0;">📋 Event Log</h2>
-          <div style="display: flex; gap: 10px; align-items: center; flex: 1;">
-            <select id="events-filter-camera" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Cameras</option></select>
-            <select id="events-filter-type" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Types</option></select>
-            <input type="date" id="events-filter-date" style="width: 155px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
-            <select id="events-per-page" style="width: 110px; height: 29px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
-              <option value="10" selected>10 events</option><option value="25">25 events</option><option value="50">50 events</option><option value="100">100 events</option><option value="all">All events</option>
-            </select>
-            <div style="flex: 1;"></div>
-            <button id="clear-filters-btn" class="btn btn-small" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Clear</button>
-            <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">🔄 Refresh</button>
-          </div>
+        <h2>📋 Event Log</h2>
+        <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #333;">
+          <select id="events-filter-camera" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Cameras</option></select>
+          <select id="events-filter-type" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Types</option></select>
+          <input type="date" id="events-filter-date" style="width: 155px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
+          <select id="events-per-page" style="width: 110px; height: 29px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
+            <option value="10" selected>10 events</option><option value="25">25 events</option><option value="50">50 events</option><option value="100">100 events</option><option value="all">All events</option>
+          </select>
+          <div style="flex: 1;"></div>
+          <button id="clear-filters-btn" class="btn btn-small" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Clear</button>
+          <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">🔄 Refresh</button>
         </div>
         <div id="events-info" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 10px; background: #1a1a1a; border-radius: 4px;">
           <div id="events-count" style="color: #888; font-size: 14px;"></div><div id="events-pagination-info" style="color: #888; font-size: 14px;"></div>
