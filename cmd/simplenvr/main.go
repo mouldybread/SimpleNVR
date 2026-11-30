@@ -64,6 +64,7 @@ type Event struct {
  StartTime time.Time `json:"start_time"`
  Duration int `json:"duration_seconds"`
  CreatedAt time.Time `json:"created_at"`
+ LeadIn *EventLeadIn `json:"lead_in,omitempty"`
 }
 
 type NVR struct {

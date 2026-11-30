@@ -46,10 +46,12 @@ func triggerEventHandlerWithState(w http.ResponseWriter,r *http.Request,n *NVR,p
    // Metadata-only logging intentionally bypasses capture admission policies.
    if storageErr=checkRecordingStorage(cam.RecordDir);storageErr!=nil {return}
    if storageErr=checkEventStagingAdmission(r.Context(),cam.RecordDir);storageErr!=nil {return}
-   if err:=bm.TriggerEvent(event);err!=nil {
-    switch {case errors.Is(err,errEventBusy):status=429;case errors.Is(err,errEventStopped):status=503;default:status=500}
+   leadIn,triggerErr:=bm.TriggerEventWithLeadIn(event)
+   if triggerErr!=nil {
+    switch {case errors.Is(triggerErr,errEventBusy):status=429;case errors.Is(triggerErr,errEventStopped):status=503;default:status=500}
     return
    }
+   event.LeadIn=leadIn
    queued=true
   }
   n.mu.Lock();n.events=append(n.events,event);n.mu.Unlock()
@@ -61,7 +63,7 @@ func triggerEventHandlerWithState(w http.ResponseWriter,r *http.Request,n *NVR,p
  }
  if err:=persist();err!=nil {http.Error(w,"Event state changed but metadata could not be persisted",500);return}
  w.Header().Set("Content-Type","application/json")
- json.NewEncoder(w).Encode(map[string]interface{}{"success":true,"event_id":event.ID,"recording_queued":queued,"message":"Event logged; queued captures are asynchronous and not yet confirmed saved"})
+ json.NewEncoder(w).Encode(map[string]interface{}{"success":true,"event_id":event.ID,"recording_queued":queued,"lead_in":event.LeadIn,"message":"Event logged; queued captures are asynchronous and not yet confirmed saved"})
 }
 
 func listEventsHandler(w http.ResponseWriter,r *http.Request) {
