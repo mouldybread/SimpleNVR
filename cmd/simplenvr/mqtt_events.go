@@ -177,6 +177,7 @@ func (m *mqttManager) apply(s MQTTSettings) {
  client:=mqtt.NewClient(opts)
  client.Connect() // retries in the background; state is reported by GET
  m.client=client
+ go m.watchConnect(client,s.Broker)
 }
 
 // handleMessage is the broker-independent part of the subscription callback.
