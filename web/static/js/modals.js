@@ -288,6 +288,7 @@ function createCameraSettingsModal() {
         <div id="camera-settings-modal" class="modal">
             <div class="modal-content" style="width: 90vw !important; max-width: 1200px !important; height: 90vh !important; max-height: 90vh !important; padding: 20px; overflow-y: auto;">
                 <span class="close" onclick="closeCameraSettings()">&times;</span>
+                <h2>📹 Cameras</h2>
                 
                 <div class="config-subsection">
                     <h3>🔗 Go2RTC Integration</h3>
