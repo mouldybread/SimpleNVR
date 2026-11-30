@@ -107,9 +107,36 @@ function appendEventTooltipDetails(parent,event) {
   details.appendChild(eventTextElement('div',eventLeadInText(event)));
   parent.appendChild(details);
 }
+// Where a tooltip of this size goes for a pointer at (x,y): below and right of the pointer when it
+// fits, above or left of it when it would leave the viewport, and never outside a margin of 8 px.
+function eventTooltipPosition(x,y,width,height,viewWidth,viewHeight) {
+  const margin=8,gap=10,shownHeight=Math.min(height,viewHeight-2*margin);
+  let left=x+gap,top=y+gap;
+  if (left+width>viewWidth-margin) left=x-gap-width;
+  if (top+shownHeight>viewHeight-margin) top=y-gap-shownHeight;
+  left=Math.max(margin,Math.min(left,viewWidth-margin-width));
+  top=Math.max(margin,Math.min(top,viewHeight-margin-shownHeight));
+  return {left,top,maxHeight:viewHeight-2*margin};
+}
+function eventTooltipViewport() {
+  const view=typeof window==='object' && window?window:{};
+  const root=typeof document==='object' && document && document.documentElement?document.documentElement:{};
+  return {width:view.innerWidth||root.clientWidth||0,height:view.innerHeight||root.clientHeight||0};
+}
+// Measures the tooltip at the top left corner, where it has the most room, then moves it. Without a
+// measurable size or viewport it stays where it was first put.
+function placeEventTooltip(tooltip,x,y) {
+  if (typeof tooltip.getBoundingClientRect!=='function') return;
+  const view=eventTooltipViewport(); if (!(view.width>0) || !(view.height>0)) return;
+  tooltip.style.left='0px'; tooltip.style.top='0px';
+  const rect=tooltip.getBoundingClientRect();
+  if (!rect || !(rect.width>0) || !(rect.height>0)) {tooltip.style.left=(x+10)+'px'; tooltip.style.top=(y+10)+'px'; return;}
+  const place=eventTooltipPosition(x,y,rect.width,rect.height,view.width,view.height);
+  tooltip.style.left=place.left+'px'; tooltip.style.top=place.top+'px';
+}
 function showEventTooltip(event,x,y) {
   hideEventTooltip(); const tooltip=document.createElement('div'); tooltip.id='event-tooltip';
-  tooltip.style.cssText='position:fixed;background:rgba(0,0,0,0.9);color:#fff;padding:8px 12px;border-radius:6px;font-size:12px;z-index:10000;pointer-events:none;max-width:320px;box-shadow:0 2px 8px rgba(0,0,0,0.3);';
+  tooltip.style.cssText='position:fixed;background:rgba(0,0,0,0.9);color:#fff;padding:8px 12px;border-radius:6px;font-size:12px;z-index:10000;pointer-events:none;max-width:320px;max-height:calc(100vh - 16px);overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.3);';
   tooltip.style.left=(x+10)+'px'; tooltip.style.top=(y+10)+'px';
   const group=Array.isArray(event._cluster) && event._cluster.length>1?event._cluster:null;
   if (!group) {
@@ -122,5 +149,6 @@ function showEventTooltip(event,x,y) {
     tooltip.appendChild(eventTextElement('div','Click to view the earliest recording','font-size:10px;color:#888;margin-top:4px;font-style:italic;'));
   }
   document.body.appendChild(tooltip); eventTooltip=tooltip;
+  placeEventTooltip(tooltip,x,y);
 }
 function hideEventTooltip() { if (eventTooltip) { eventTooltip.remove(); eventTooltip=null; } }
