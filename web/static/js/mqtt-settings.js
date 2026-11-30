@@ -29,7 +29,9 @@ function mqttSetText(id, text) {
 function mqttInput(type, properties = {}) {
     const input = document.createElement('input');
     input.type = type;
-    if (type !== 'checkbox') input.style.cssText = 'width: 100%; box-sizing: border-box; margin: 0; padding: 8px;';
+    input.style.cssText = type === 'checkbox'
+        ? 'accent-color: #4CAF50; cursor: pointer;'
+        : 'width: 100%; box-sizing: border-box; margin: 0; padding: 8px;';
     Object.keys(properties).forEach(key => { input[key] = properties[key]; });
     return input;
 }
@@ -147,10 +149,12 @@ function createMQTTSettingsModal() {
 
     const footer = mqttNode('div', '', 'display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 10px; margin-top: 6px; border-top: 1px solid #333;');
     footer.id = 'mqtt-settings-footer';
-    const save = mqttNode('button', 'Save', 'margin: 0;');
+    // Both footer buttons share one size so they line up; only the border colour differs.
+    const footerButton = 'margin: 0; padding: 8px 16px; font-size: 14px; line-height: 1.2; box-sizing: border-box; ';
+    const save = mqttNode('button', 'Save', footerButton + 'border: 1px solid transparent;');
     save.id = 'mqtt-settings-save'; save.type = 'button'; save.className = 'btn btn-primary';
     save.addEventListener('click', saveMQTTSettings);
-    const refresh = mqttNode('button', 'Refresh status', 'margin: 0;');
+    const refresh = mqttNode('button', 'Refresh status', footerButton + 'border: 1px solid #555;');
     refresh.id = 'mqtt-settings-refresh'; refresh.type = 'button'; refresh.className = 'btn btn-small';
     refresh.addEventListener('click', () => { readMQTTSettings(false, false, 'Status refreshed.'); });
     footer.appendChild(save); footer.appendChild(refresh);
