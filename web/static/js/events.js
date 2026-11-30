@@ -161,9 +161,30 @@ function eventTextElement(tag, text, css = '') {
   node.textContent = String(text ?? ''); node.style.cssText = css;
   return node;
 }
-function eventIconText(label, fallback = '?') {
+// Known labels keep their own icon; any other label (MQTT labels are free text) gets the bell.
+function eventIconText(label, fallback = '🔔') {
   if (typeof EVENT_ICONS !== 'undefined' && Object.prototype.hasOwnProperty.call(EVENT_ICONS, label) && typeof EVENT_ICONS[label] === 'string') return EVENT_ICONS[label];
   return fallback;
+}
+function eventSecondsText(value) { return String(Math.round(value * 10) / 10); }
+// Declared lead-in only; never a measured duration. Anything absent or implausible is "not recorded".
+function eventLeadInText(event) {
+  const unrecorded = 'Lead-in: not recorded';
+  const lead = event && typeof event === 'object' ? event.lead_in : null;
+  if (!lead || typeof lead !== 'object') return unrecorded;
+  const requested = lead.requested_seconds, declared = lead.declared_seconds, status = lead.status;
+  const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  if (!finite(requested) || requested <= 0 || !finite(declared) || declared > requested) return unrecorded;
+  if (status === 'none') return declared === 0 ? `Lead-in: none declared of ${eventSecondsText(requested)} s requested` : unrecorded;
+  if ((status !== 'full' && status !== 'partial') || declared <= 0) return unrecorded;
+  return `Lead-in: ${eventSecondsText(declared)} s declared of ${eventSecondsText(requested)} s requested (${status})`;
+}
+// Trigger time with date and the local time zone abbreviation (distinguishes the repeated DST hour).
+function eventTriggerTimeText(startTime) {
+  if (typeof startTime !== 'string' || !startTime.trim()) return 'unknown time';
+  const date = new Date(startTime);
+  if (!Number.isFinite(date.getTime())) return 'unknown time';
+  return date.toLocaleString(undefined, {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'});
 }
 function renderEventsList(events) {
   const listDiv = document.getElementById('events-list');
@@ -181,7 +202,7 @@ function renderEventsList(events) {
     const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:space-between;align-items:start;gap:15px;';
     const details = document.createElement('div'); details.style.flex = '1';
     const heading = document.createElement('div'); heading.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:8px;';
-    heading.appendChild(eventTextElement('div', eventIconText(event.label, '⚡'), 'font-size:20px;line-height:1;'));
+    heading.appendChild(eventTextElement('div', eventIconText(event.label), 'font-size:20px;line-height:1;'));
     heading.appendChild(eventTextElement('div', event.label || 'Event', 'font-size:16px;font-weight:bold;color:#4CAF50;'));
     heading.appendChild(eventTextElement('div', event.id, 'font-size:11px;color:#666;background:#1a1a1a;padding:3px 8px;border-radius:3px;'));
     details.appendChild(heading);

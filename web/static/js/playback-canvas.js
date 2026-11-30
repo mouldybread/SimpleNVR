@@ -9,6 +9,26 @@ function timelinePointer(canvas,event) {
   if (!(rect.width>0) || !(rect.height>0)) return null;
   return {fraction:Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width)),x:(event.clientX-rect.left)*canvas.width/rect.width,y:(event.clientY-rect.top)*canvas.height/rect.height};
 }
+const EVENT_CLUSTER_PX=12;
+// Events in the viewport, grouped by horizontal distance from the first event of each group.
+// Each event keeps its own position fields and a reference to its group (sorted by time).
+function timelineEventClusters(events,viewport,width) {
+  const visible=[];
+  events.forEach(event=>{
+    delete event._canvasX;delete event._canvasY;delete event._cluster;
+    const time=Date.parse(event.start_time);
+    if (!Number.isFinite(time) || time<viewport.start || time>=viewport.end) return;
+    visible.push({event,time,x:TimelineGeometry.fractionAt(time,viewport)*width});
+  });
+  visible.sort((a,b)=>a.time-b.time);
+  const clusters=[];
+  visible.forEach(item=>{
+    const last=clusters.length?clusters[clusters.length-1]:null;
+    if (last && item.x-last.x<EVENT_CLUSTER_PX) last.events.push(item.event);
+    else clusters.push({x:item.x,events:[item.event]});
+  });
+  return clusters;
+}
 function renderTimeline() {
   const canvas=document.getElementById('timeline-canvas'); if (!canvas) return;
   const ctx=canvas.getContext('2d'),width=canvas.width=canvas.offsetWidth,height=canvas.height=85,viewport=timelineViewport();
@@ -28,15 +48,16 @@ function renderTimeline() {
     }
   }
   ticks(steps[1],false);ticks(steps[0],true);
-  timelineEvents.forEach(event=>{
-    delete event._canvasX;delete event._canvasY;
-    const time=Date.parse(event.start_time);
-    if (!Number.isFinite(time) || time<viewport.start || time>=viewport.end) return;
-    const x=TimelineGeometry.fractionAt(time,viewport)*width,y=23;
+  timelineEventClusters(timelineEvents,viewport,width).forEach(cluster=>{
+    const x=cluster.x,y=23,first=cluster.events[0],count=cluster.events.length;
     ctx.strokeStyle='rgba(76, 175, 80, 0.3)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,30);ctx.lineTo(x,height);ctx.stroke();
     ctx.fillStyle='#4CAF50';ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fill();
-    ctx.font='10px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.fillText(eventIconText(event.label),x,y);
-    event._canvasX=x;event._canvasY=y;event._radius=6;
+    ctx.font='10px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.fillText(eventIconText(first.label),x,y);
+    if (count>1) {
+      ctx.fillStyle='#f44336';ctx.beginPath();ctx.arc(x+7,y-7,6,0,Math.PI*2);ctx.fill();
+      ctx.font='bold 9px Arial';ctx.fillStyle='#fff';ctx.fillText(count>99?'99+':String(count),x+7,y-7);
+    }
+    cluster.events.forEach(event=>{event._canvasX=x;event._canvasY=y;event._radius=6;event._cluster=cluster.events;});
   });
   const cameras=[...new Set(timelineSegments.map(segment=>segment.camera_id))],blockHeight=(height-32)/Math.max(cameras.length,1);
   cameras.forEach((id,index)=>timelineSegments.filter(segment=>segment.camera_id===id).forEach(segment=>{
@@ -64,7 +85,11 @@ function setupTimelineControls() {
   function hit(pointer) {return timelineEvents.find(event=>Number.isFinite(event._canvasX) && Number.isFinite(event._canvasY) && Math.hypot(pointer.x-event._canvasX,pointer.y-event._canvasY)<=event._radius+5);}
   canvas.addEventListener('click',e=>{
     const pointer=timelinePointer(canvas,e);if (!pointer) return;const event=hit(pointer);
-    if (event) {navigateToEvent(event.camera_name,event.start_time);return;}
+    if (event) {
+      // A marker that stands for several events opens the earliest one.
+      const target=Array.isArray(event._cluster) && event._cluster.length?event._cluster[0]:event;
+      navigateToEvent(target.camera_name,target.start_time);return;
+    }
     const viewport=timelineViewport();seekToTime(new Date(Math.min(viewport.dayEnd-1,TimelineGeometry.timeAt(pointer.fraction,viewport))));
   });
   canvas.addEventListener('mousemove',e=>{
@@ -73,14 +98,29 @@ function setupTimelineControls() {
   });
   canvas.addEventListener('mouseleave',hideEventTooltip);
 }
+function appendEventTooltipDetails(parent,event) {
+  parent.appendChild(eventTextElement('div',`${eventIconText(event.label)} ${event.label ?? ''}`,'font-weight:bold;color:#4CAF50;margin-bottom:4px;'));
+  const details=document.createElement('div'); details.style.cssText='font-size:11px;color:#ccc;';
+  details.appendChild(eventTextElement('div',`📹 ${event.camera_name ?? ''}`));
+  details.appendChild(eventTextElement('div',`🕐 ${eventTriggerTimeText(event.start_time)}`));
+  details.appendChild(eventTextElement('div',`⏱️ ${event.duration_seconds || event.duration || 0}s`));
+  details.appendChild(eventTextElement('div',eventLeadInText(event)));
+  parent.appendChild(details);
+}
 function showEventTooltip(event,x,y) {
   hideEventTooltip(); const tooltip=document.createElement('div'); tooltip.id='event-tooltip';
-  tooltip.style.cssText='position:fixed;background:rgba(0,0,0,0.9);color:#fff;padding:8px 12px;border-radius:6px;font-size:12px;z-index:10000;pointer-events:none;max-width:250px;box-shadow:0 2px 8px rgba(0,0,0,0.3);';
+  tooltip.style.cssText='position:fixed;background:rgba(0,0,0,0.9);color:#fff;padding:8px 12px;border-radius:6px;font-size:12px;z-index:10000;pointer-events:none;max-width:320px;box-shadow:0 2px 8px rgba(0,0,0,0.3);';
   tooltip.style.left=(x+10)+'px'; tooltip.style.top=(y+10)+'px';
-  tooltip.appendChild(eventTextElement('div',`${eventIconText(event.label)} ${event.label ?? ''}`,'font-weight:bold;color:#4CAF50;margin-bottom:4px;'));
-  const details=document.createElement('div'); details.style.cssText='font-size:11px;color:#ccc;';
-  details.appendChild(eventTextElement('div',`📹 ${event.camera_name ?? ''}`)); details.appendChild(eventTextElement('div',`🕐 ${new Date(event.start_time).toLocaleTimeString()}`)); details.appendChild(eventTextElement('div',`⏱️ ${event.duration_seconds || event.duration}s`));
-  tooltip.appendChild(details); tooltip.appendChild(eventTextElement('div','Click to view recording','font-size:10px;color:#888;margin-top:4px;font-style:italic;'));
+  const group=Array.isArray(event._cluster) && event._cluster.length>1?event._cluster:null;
+  if (!group) {
+    appendEventTooltipDetails(tooltip,event);
+    tooltip.appendChild(eventTextElement('div','Click to view recording','font-size:10px;color:#888;margin-top:4px;font-style:italic;'));
+  } else {
+    tooltip.appendChild(eventTextElement('div',`${group.length} events close together`,'font-weight:bold;color:#4CAF50;margin-bottom:6px;'));
+    group.slice(0,5).forEach(member=>{const item=document.createElement('div');item.style.cssText='margin-bottom:6px;';appendEventTooltipDetails(item,member);tooltip.appendChild(item);});
+    if (group.length>5) tooltip.appendChild(eventTextElement('div',`+${group.length-5} more`,'font-size:11px;color:#ccc;'));
+    tooltip.appendChild(eventTextElement('div','Click to view the earliest recording','font-size:10px;color:#888;margin-top:4px;font-style:italic;'));
+  }
   document.body.appendChild(tooltip); eventTooltip=tooltip;
 }
 function hideEventTooltip() { if (eventTooltip) { eventTooltip.remove(); eventTooltip=null; } }
