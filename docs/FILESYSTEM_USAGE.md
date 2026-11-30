@@ -34,8 +34,9 @@ A background job started through the shutdown gate measures every 5 minutes. The
 first measurement is 5 minutes after startup, so the job's own value is unknown
 until then. Shutdown cancels and joins the job before final persistence.
 
-Opening camera settings does not use the job's value. It asks the server for a
-fresh reading, so the settings row is accurate even in the first 5 minutes.
+Opening the Cameras dialog (the camera button in the dashboard header) does not
+use the job's value. It asks the server for a fresh reading, so the usage row is
+accurate even in the first 5 minutes.
 
 ## When measurement fails
 
@@ -79,9 +80,11 @@ The per-camera `/api/storage/status` endpoint is unchanged.
 
 ## Settings display
 
-Camera settings has a "Filesystem Usage" row showing the used percentage (or
-"unknown"), the ceiling and the trigger level, with a number input and a Set
-Ceiling button. It refreshes each time settings open.
+The Cameras dialog has a "Filesystem Usage" row. It has a number input holding the
+ceiling with a Set Ceiling button, a note that the percentage covers the whole
+recordings filesystem, and, last, a line showing the used percentage (or
+"unknown"). The trigger level is not shown; the API still returns it. The row
+refreshes each time the dialog opens.
 
 ## Limits
 
