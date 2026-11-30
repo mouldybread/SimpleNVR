@@ -16,8 +16,10 @@ function scheduleVideoTask(fn,delay,generation) {
 function setPlaybackButton() {
   const button=document.getElementById('play-pause');
   if (button) {
-    button.textContent=isPlaying?'Pause':'Play';
-    button.setAttribute?.('aria-label',isPlaying?'Pause recordings':'Play recordings');
+    const label=isPlaying?'Pause recordings':'Play recordings';
+    button.textContent=isPlaying?'\u23F8\uFE0F':'\u25B6\uFE0F';
+    button.setAttribute?.('aria-label',label);
+    button.setAttribute?.('title',label);
   }
 }
 function stopMediaPlayback(message,video) {
