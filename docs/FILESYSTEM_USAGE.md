@@ -80,11 +80,11 @@ The per-camera `/api/storage/status` endpoint is unchanged.
 
 ## Settings display
 
-The Cameras dialog has a "Filesystem Usage" row. It has a number input holding the
-ceiling with a Set Ceiling button, a note that the percentage covers the whole
-recordings filesystem, and, last, a line showing the used percentage (or
-"unknown"). The trigger level is not shown; the API still returns it. The row
-refreshes each time the dialog opens.
+The Cameras dialog has a "Filesystem Usage" row. Its first line holds the number
+input with the ceiling and the Set Ceiling button, followed on the same line by the
+used percentage (or "unknown"). Under it is a note that the percentage covers the
+whole recordings filesystem. The trigger level is not shown; the API still returns
+it. The row refreshes each time the dialog opens.
 
 ## Limits
 
