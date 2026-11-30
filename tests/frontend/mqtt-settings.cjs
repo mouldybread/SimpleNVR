@@ -86,6 +86,24 @@ async function openLoadsSettingsAndNeverShowsAPassword() {
   assert.equal(env.body.children.filter(child => child.id === 'mqtt-settings-modal').length, 1, 'reopening must not duplicate the modal');
 }
 
+async function layoutIsCompactWithButtonsAlwaysVisible() {
+  const env = makeEnv(() => reply(saved));
+  await env.open();
+  const all = [];
+  (function walk(node) { all.push(node); node.children.forEach(walk); })(env.el('mqtt-settings-modal'));
+  assert.equal(all.filter(node => node.textContent.includes('(optional)')).length, 1, 'optional is said once');
+  assert.equal(all.filter(node => node.tagName === 'input' && node.type === 'checkbox').length, 1, 'only Enabled is a checkbox');
+  assert.equal(env.el('mqtt-settings-clear-password').tagName, 'button');
+  assert.equal(env.el('mqtt-settings-username').parentNode.parentNode, env.el('mqtt-settings-password').parentNode.parentNode, 'username and password share a row');
+  assert.equal(env.el('mqtt-settings-topic-prefix').parentNode.parentNode, env.el('mqtt-settings-duration').parentNode.parentNode, 'prefix and length share a row');
+  const footer = env.el('mqtt-settings-footer');
+  assert.equal(env.el('mqtt-settings-save').parentNode, footer); assert.equal(env.el('mqtt-settings-refresh').parentNode, footer);
+  const inside = (node, ancestor) => { for (let n = node; n; n = n.parentNode) if (n === ancestor) return true; return false; };
+  assert.ok(!inside(footer, env.el('mqtt-settings-body')), 'the buttons stay outside the scrolling body');
+  const style = env.el('mqtt-settings-modal').children[0].style.cssText;
+  assert.ok(style.includes('box-sizing: border-box')); assert.ok(style.includes('max-height'));
+}
+
 async function topicHintFollowsThePrefix() {
   const env = makeEnv(() => reply(saved));
   await env.open();
@@ -124,6 +142,7 @@ async function failedLoadsAreShownPlainly() {
     await env.open();
     assert.equal(env.status(), expected);
     assert.equal(env.requests.length, 1, 'no retries');
+    assert.equal(env.el('mqtt-settings-clear-password').disabled, true, 'nothing to clear until settings load');
   }
 }
 
@@ -150,21 +169,52 @@ async function typedPasswordIsSentOnceAndEmptied() {
   assert.ok(!JSON.stringify(env.body, (key, value) => key === 'parentNode' || key === 'classList' ? undefined : value).includes('new-secret'), 'the password must not appear anywhere in the page');
 }
 
-async function clearPasswordIsExplicit() {
+async function clearPasswordIsATwoClickButton() {
   const env = makeEnv(serve({...saved, password_set: false}));
   await env.open();
-  env.el('mqtt-settings-clear-password').checked = true;
-  await env.click('mqtt-settings-save');
-  assert.deepEqual([env.lastBody().password, env.lastBody().clear_password], ['', true]);
-  assert.equal(env.el('mqtt-settings-password-state').textContent, 'No password is saved.');
-  assert.equal(env.el('mqtt-settings-clear-password').checked, false);
+  const button = env.el('mqtt-settings-clear-password');
+  assert.equal(button.textContent, 'Clear saved password'); assert.equal(button.disabled, false);
+  env.el('mqtt-settings-broker').value = 'tcp://unsaved:1883';
   env.el('mqtt-settings-password').value = 'typed';
-  env.el('mqtt-settings-clear-password').checked = true;
-  const before = env.posts().length;
-  await env.click('mqtt-settings-save');
-  assert.equal(env.posts().length, before, 'typing a password and clearing it at once is refused');
-  assert.equal(env.status(), 'Enter a new password or tick Clear saved password, not both.');
-  assert.equal(env.el('mqtt-settings-password').value, 'typed', 'a refused form keeps what was typed');
+  await env.click('mqtt-settings-clear-password');
+  assert.equal(env.posts().length, 0, 'the first click only arms the button');
+  assert.equal(button.textContent, 'Click again to confirm'); assert.ok(button.classes.has('confirm'));
+  await env.click('mqtt-settings-clear-password');
+  assert.equal(env.posts().length, 1);
+  assert.deepEqual(env.lastBody(), {enabled: true, broker: saved.broker, username: 'nvr', password: '', topic_prefix: 'camera', default_duration_seconds: 30, clear_password: true}, 'it sends the saved values, not the unsaved edit');
+  assert.equal(env.el('mqtt-settings-password').value, '', 'a typed password is dropped');
+  assert.equal(env.el('mqtt-settings-broker').value, 'tcp://unsaved:1883', 'unsaved edits are kept');
+  assert.equal(env.el('mqtt-settings-password-state').textContent, 'No password is saved.');
+  assert.equal(env.status(), 'Password cleared. Checking the connection...');
+  assert.equal(button.disabled, true); assert.equal(button.textContent, 'Clear saved password'); assert.ok(!button.classes.has('confirm'));
+}
+
+async function armedButtonExpiresAndNeedsASavedPassword() {
+  const env = makeEnv(serve(saved));
+  await env.open();
+  const button = env.el('mqtt-settings-clear-password');
+  await env.click('mqtt-settings-clear-password');
+  assert.equal(button.textContent, 'Click again to confirm');
+  env.runTimers(3000);
+  assert.equal(button.textContent, 'Clear saved password'); assert.ok(!button.classes.has('confirm'));
+  await env.click('mqtt-settings-clear-password');
+  assert.equal(env.posts().length, 0, 'after expiry the next click arms again');
+  const none = makeEnv(serve(saved, {...saved, password_set: false}));
+  await none.open();
+  assert.equal(none.el('mqtt-settings-clear-password').disabled, true);
+  await none.click('mqtt-settings-clear-password'); await none.click('mqtt-settings-clear-password');
+  assert.equal(none.posts().length, 0, 'nothing to clear');
+}
+
+async function failedClearKeepsTheSavedState() {
+  const env = makeEnv((url, options) => isPost(options) ? reply('', {status: 500}) : reply(saved));
+  await env.open();
+  await env.click('mqtt-settings-clear-password'); await env.click('mqtt-settings-clear-password');
+  assert.equal(env.posts().length, 1);
+  assert.equal(env.status(), 'Not cleared: HTTP 500');
+  assert.equal(env.el('mqtt-settings-password-state').textContent, 'A password is saved. Leave the box empty to keep it.');
+  assert.equal(env.el('mqtt-settings-clear-password').disabled, false);
+  assert.equal(env.el('mqtt-settings-save').disabled, false);
 }
 
 async function invalidInputIsNeverSent() {
@@ -231,8 +281,10 @@ async function pendingSaveBlocksASecondRequest() {
   env.el('mqtt-settings-save').listeners.click();
   await settle();
   assert.equal(env.posts().length, 1); assert.equal(env.el('mqtt-settings-save').disabled, true);
+  assert.equal(env.el('mqtt-settings-clear-password').disabled, true, 'clear waits for the pending save');
   release(); await settle();
   assert.equal(env.posts().length, 1); assert.equal(env.el('mqtt-settings-save').disabled, false);
+  assert.equal(env.el('mqtt-settings-clear-password').disabled, false);
 }
 
 async function connectingIsRecheckedOnceAfterASave() {
@@ -250,19 +302,23 @@ async function connectingIsRecheckedOnceAfterASave() {
   assert.equal(env.timers.size, 0, 'only one re-check');
 }
 
-async function closingCancelsTheRecheckAndEmptiesTheSecrets() {
+async function closingCancelsTimersAndEmptiesTheSecrets() {
   const env = makeEnv(serve({...saved, connected: false}));
   await env.open();
   await env.click('mqtt-settings-save');
   assert.equal(env.timers.size, 1);
-  env.el('mqtt-settings-password').value = 'typed'; env.el('mqtt-settings-clear-password').checked = true;
+  env.el('mqtt-settings-password').value = 'typed';
+  await env.click('mqtt-settings-clear-password');
+  assert.equal(env.timers.size, 2, 'the armed button has its own timer');
   env.context.closeMQTTSettings();
   assert.equal(env.timers.size, 0);
-  assert.equal(env.el('mqtt-settings-password').value, ''); assert.equal(env.el('mqtt-settings-clear-password').checked, false);
+  assert.equal(env.el('mqtt-settings-password').value, '');
+  assert.equal(env.el('mqtt-settings-clear-password').textContent, 'Clear saved password');
   assert.equal(env.el('mqtt-settings-modal').style.display, 'none'); assert.ok(!env.el('mqtt-settings-modal').classes.has('active'));
   const reads = env.requests.length;
   env.runTimers(3000); await settle();
   assert.equal(env.requests.length, reads, 'no request after close');
+  assert.equal(env.posts().length, 1, 'closing never sends a clear');
 }
 
 async function refreshUpdatesOnlyTheConnectionLine() {
@@ -329,17 +385,20 @@ function scriptBuildsDomWithoutHtmlStrings() {
 
 const tests = [
   ['open loads settings and never shows a password', openLoadsSettingsAndNeverShowsAPassword],
+  ['layout is compact with the buttons always visible', layoutIsCompactWithButtonsAlwaysVisible],
   ['topic hint follows the prefix', topicHintFollowsThePrefix],
   ['connection line matches the state', connectionLineMatchesTheState],
   ['failed loads are shown plainly', failedLoadsAreShownPlainly],
   ['blank password keeps the saved one', blankPasswordKeepsTheSavedOne],
   ['typed password is sent once and emptied', typedPasswordIsSentOnceAndEmptied],
-  ['clearing the password is explicit', clearPasswordIsExplicit],
+  ['clear password is a two-click button', clearPasswordIsATwoClickButton],
+  ['armed button expires and needs a saved password', armedButtonExpiresAndNeedsASavedPassword],
+  ['failed clear keeps the saved state', failedClearKeepsTheSavedState],
   ['invalid input is never sent', invalidInputIsNeverSent],
   ['failed saves show the server text and empty the password', failedSavesShowTheServerTextAndEmptyThePassword],
   ['pending save blocks a second request', pendingSaveBlocksASecondRequest],
   ['connecting is re-checked once after a save', connectingIsRecheckedOnceAfterASave],
-  ['closing cancels the re-check and empties the secrets', closingCancelsTheRecheckAndEmptiesTheSecrets],
+  ['closing cancels timers and empties the secrets', closingCancelsTimersAndEmptiesTheSecrets],
   ['refresh updates only the connection line', refreshUpdatesOnlyTheConnectionLine],
   ['stale replies are ignored', staleRepliesAreIgnored],
   ['a save finishing after close changes nothing', aSaveFinishingAfterCloseChangesNothing],
