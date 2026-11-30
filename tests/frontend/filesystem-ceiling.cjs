@@ -8,7 +8,7 @@ const script = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'filesyste
 const indexHtml = fs.readFileSync(path.join(root, 'web', 'templates', 'index.html'), 'utf8');
 const ENDPOINT = '/api/storage/ceiling';
 const SECTION = 'filesystem-ceiling-section';
-const LOADED_TEXT = 'Filesystem used: 61.3%. Ceiling: 80%. Trigger level: 78%.';
+const LOADED_TEXT = 'Filesystem used: 61.3%.';
 const body80 = {
   max_filesystem_used_percent: 80,
   filesystem_prune_trigger_percent: 78,
@@ -125,11 +125,20 @@ async function openAddsOneRowAndRefreshes() {
   assert.deepEqual(env.successes, []);
 }
 
+async function usageLineIsPlainAndComesLast() {
+  const env = makeEnv(() => jsonResponse(body80));
+  env.window.openCameraSettings();
+  await settle();
+  const section = env.body.find(SECTION);
+  assert.deepEqual(section.children.map(child => child.id || child.tagName), ['h3', 'div', 'p', 'filesystem-usage-text'], 'heading, ceiling input, note, then the usage line');
+  assert.doesNotMatch(usageText(env), /Ceiling|Trigger/i, 'the ceiling is in the input and the trigger level is not shown');
+}
+
 async function unknownUsageIsShownPlainly() {
   const env = makeEnv(() => jsonResponse(Object.assign({}, body80, {filesystem_used_percent: null, filesystem_observed_at: null})));
   env.window.openCameraSettings();
   await settle();
-  assert.equal(usageText(env), 'Filesystem used: unknown. Ceiling: 80%. Trigger level: 78%.');
+  assert.equal(usageText(env), 'Filesystem used: unknown.');
 }
 
 async function failedLoadsAreShownPlainly() {
@@ -163,8 +172,8 @@ async function validSaveSendsOneRequestAndShowsStoredValue() {
   assert.equal(post.options.method, 'POST');
   assert.equal(post.options.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(post.options.body), {max_filesystem_used_percent: 90});
-  assert.equal(usageText(env), 'Filesystem used: 61.3%. Ceiling: 90%. Trigger level: 88%.');
-  assert.equal(input(env).value, '90');
+  assert.equal(usageText(env), LOADED_TEXT);
+  assert.equal(input(env).value, '90', 'the input shows the stored ceiling');
   assert.deepEqual(env.successes, ['Filesystem usage ceiling updated']);
   assert.deepEqual(env.errors, []);
   assert.equal(button(env).disabled, false);
@@ -242,12 +251,22 @@ function scriptLoadsOnceAfterModals() {
   assert.equal(tags.filter(tag => tag === '/static/js/filesystem-ceiling.js').length, 1);
 }
 
+function cameraButtonIsLabelledCameras() {
+  const found = indexHtml.match(/<button[^>]*onclick="openCameraSettings\(\);"[^>]*>[^<]*<\/button>/);
+  assert.ok(found, 'the camera button exists');
+  assert.ok(found[0].includes('title="Cameras"'), 'it is titled Cameras');
+  assert.ok(found[0].includes('\u{1F4F9}'), 'it uses the camera icon');
+  assert.ok(!indexHtml.includes('\u2699'), 'the gear icon is gone');
+  assert.equal((indexHtml.match(/openCameraSettings\(\)/g) || []).length, 1);
+}
+
 function scriptBuildsDomWithoutHtmlStrings() {
   assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|eval\(/);
 }
 
 const tests = [
   ['open adds one row and refreshes usage', openAddsOneRowAndRefreshes],
+  ['usage line is plain and comes last', usageLineIsPlainAndComesLast],
   ['unknown usage is shown plainly', unknownUsageIsShownPlainly],
   ['failed loads are shown plainly', failedLoadsAreShownPlainly],
   ['valid save sends one request and shows the stored value', validSaveSendsOneRequestAndShowsStoredValue],
@@ -255,6 +274,7 @@ const tests = [
   ['failed save never announces success', failedSaveNeverAnnouncesSuccess],
   ['pending save blocks a second request', pendingSaveBlocksASecondRequest],
   ['script loads once, after modals.js', scriptLoadsOnceAfterModals],
+  ['camera button is labelled Cameras with the camera icon', cameraButtonIsLabelledCameras],
   ['script builds DOM without HTML strings', scriptBuildsDomWithoutHtmlStrings]
 ];
 
