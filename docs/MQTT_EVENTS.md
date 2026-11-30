@@ -55,11 +55,15 @@ The trigger timestamp is the time SimpleNVR receives the message; payload timest
 - Events appear on the timeline and in the Event Log. Labels without their own icon show a bell. Markers that are close together share one marker with a count; the tooltip shows camera, label, trigger time, duration and lead-in.
 - At most 2 captures are active per camera. Triggers that cannot be admitted get 429 and are logged.
 
+## Troubleshooting a connection
+
+While MQTT is enabled but not connected, SimpleNVR logs `MQTT not connected to <broker>: <reason>` 15 s after settings are applied and then once a minute. The reason comes from SimpleNVR's own TCP/TLS check against the broker, using the same system trust store: for example `x509: certificate signed by unknown authority`, a hostname mismatch, `connection refused` or a timeout. If that check succeeds, the line says so and the broker may be rejecting the username, password or client; check the broker's own log, because a rejected login is not visible from SimpleNVR's check. Read the lines with `docker logs`.
+
 ## Limits
 
 - Messages that fail (unknown camera, ambiguous name, busy, storage, bad payload) are logged and not retried. The log line includes the topic and the HTTP-style status.
 - The connection uses a clean session. Messages published while SimpleNVR is disconnected are not delivered afterwards. The client reconnects automatically and retries the first connection every 10 seconds.
 - MQTT starts after camera configuration is loaded and startup recovery has finished, so early messages are not matched against an empty camera list.
 - `tcp://` sends the password unencrypted. Use `ssl://` on untrusted networks.
-- TLS uses the system trust store. Custom CAs, self-signed broker certificates and client certificates are not supported yet.
+- TLS uses the system trust store, which SimpleNVR reads when it starts. A CA added to the system store (for example with `update-ca-certificates` inside the container) is used only after SimpleNVR restarts; for a container, `docker restart` is enough but the CA must be added again if the container is recreated. Custom CAs set in the GUI, self-signed broker certificates that are not in the system store, and client certificates are not supported yet.
 - Several SimpleNVR instances on one broker and prefix would all react to the same message.
