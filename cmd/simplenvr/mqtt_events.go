@@ -12,10 +12,8 @@ import (
  "net/http/httptest"
  "net/url"
  "os"
- "os/signal"
  "strings"
  "sync"
- "syscall"
  "time"
 
  mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -24,12 +22,12 @@ import (
 // MQTT is an additional intake for the existing event system. Messages become
 // the request POST /api/events/trigger accepts and run through
 // triggerEventHandlerWithState; nothing about capture or metadata is duplicated.
+// main.go registers the settings route and runs mqttEvents.Run as a background job.
 
 const (
  mqttConfigFile="/recordings/mqtt.json"
  mqttDefaultLabel="MQTT event"
  mqttMaxPayload=4096
- mqttStartupDelay=10*time.Second
  mqttDisconnectMillis=250
 )
 
@@ -115,15 +113,6 @@ type mqttManager struct {
 
 var mqttEvents=&mqttManager{path:mqttConfigFile,settings:defaultMQTTSettings()}
 
-func init() {
- http.HandleFunc("/api/mqtt/settings",mqttEvents.serveSettings)
- go func(){
-  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
-  select {case <-ctx.Done():return;case <-time.After(mqttStartupDelay):} // let camera configuration load first
-  mqttEvents.Run(ctx)
- }()
-}
-
 func (m *mqttManager) load() error {
  raw,err:=os.ReadFile(m.path)
  if os.IsNotExist(err) {return nil}
@@ -148,6 +137,8 @@ func (m *mqttManager) save(s MQTTSettings) error {
  return os.Rename(tmp,m.path)
 }
 
+// Run is a gate background job: it connects with the saved settings and
+// disconnects when ctx ends (server shutdown).
 func (m *mqttManager) Run(ctx context.Context) {
  if err:=m.load();err!=nil {
   log.Printf("MQTT settings unavailable; MQTT events disabled: %v",err)
@@ -175,11 +166,8 @@ func (m *mqttManager) apply(s MQTTSettings) {
   SetConnectRetry(true).SetConnectRetryInterval(10*time.Second)
  opts.SetOnConnectHandler(func(c mqtt.Client){
   token:=c.Subscribe(filter,1,func(_ mqtt.Client,msg mqtt.Message){
-   if msg.Retained() {return} // retained state must not replay old triggers
-   name,ok:=mqttEventCamera(msg.Topic(),s.TopicPrefix)
-   if !ok {return}
-   status,err:=m.trigger(nvr,nvr.save,name,msg.Payload(),s.DefaultDurationSeconds,time.Now())
-   if err!=nil {log.Printf("MQTT event for camera %q rejected (status %d): %v",name,status,err)}
+   status,err:=m.handleMessage(nvr,nvr.save,s,msg.Topic(),msg.Retained(),msg.Payload(),time.Now())
+   if err!=nil {log.Printf("MQTT event on %q rejected (status %d): %v",msg.Topic(),status,err)}
   })
   go func(){
    if token.Wait() && token.Error()!=nil {log.Printf("MQTT subscribe to %s failed: %v",filter,token.Error())} else {log.Printf("MQTT subscribed to %s",filter)}
@@ -189,6 +177,16 @@ func (m *mqttManager) apply(s MQTTSettings) {
  client:=mqtt.NewClient(opts)
  client.Connect() // retries in the background; state is reported by GET
  m.client=client
+}
+
+// handleMessage is the broker-independent part of the subscription callback.
+// Status 0 with a nil error means the message was intentionally ignored:
+// retained state must not replay old triggers, and other topics are not ours.
+func (m *mqttManager) handleMessage(n *NVR,persist func() error,s MQTTSettings,topic string,retained bool,payload []byte,now time.Time) (int,error) {
+ if retained {return 0,nil}
+ name,ok:=mqttEventCamera(topic,s.TopicPrefix)
+ if !ok {return 0,nil}
+ return m.trigger(n,persist,name,payload,s.DefaultDurationSeconds,now)
 }
 
 // trigger reuses the existing handler in-process. Status 0 means the payload was
