@@ -173,14 +173,15 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     const raw = environment(() => { calls++; return Promise.resolve(response(500, '{"error":"open /var/lib/nvr/SECRET.mp4: permission denied"}')); });
     await raw.run('startExportDownloads()');
     const status = raw.jobs()[0].status.textContent;
-    assert.equal(raw.jobs()[0].state, 'failed'); assert.match(status, /HTTP 500/); assert.match(status, /no automatic retry/);
+    assert.equal(raw.jobs()[0].state, 'failed'); assert.equal(status, 'Export request failed (HTTP 500).', 'a definite HTTP answer shows only the plain reason');
     assert.ok(!status.includes('SECRET') && !status.includes('/var/lib')); assert.equal(calls, 1);
     const oversized = environment(() => Promise.resolve(response(202, view('a', 'queued', {message: 'x'.repeat(9000)}))));
     await oversized.run('startExportDownloads()');
     assert.equal(oversized.jobs()[0].state, 'failed'); assert.equal(oversized.requests.length, 1, 'uncertain create is not retried');
+    assert.match(oversized.jobs()[0].status.textContent, /Creation may be unknown/, 'an unreadable create response leaves creation unknown');
     const redirected = environment(() => Promise.reject(new TypeError('Failed to fetch')));
     await redirected.run('startExportDownloads()');
-    assert.equal(redirected.jobs()[0].state, 'failed'); assert.equal(redirected.requests.length, 1);
+    assert.equal(redirected.jobs()[0].state, 'failed'); assert.equal(redirected.requests.length, 1); assert.match(redirected.jobs()[0].status.textContent, /Creation may be unknown/);
   }
 
   // 7. HTML in camera names stays text.

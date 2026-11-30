@@ -4,6 +4,7 @@ function seekToTime(time) {
   pendingEventNavigation=null; cancelPlaybackTasks();
   if (isUpdatingGrid) { pendingSeekTime=milliseconds; return true; }
   lastSeekTime=milliseconds; currentTimePosition=milliseconds;
+  if (typeof exportRangeFromSeek==='function') exportRangeFromSeek();
   const generation=seekGeneration;
   seekTimeoutId=setTimeout(() => { seekTimeoutId=null; if (generation===seekGeneration) performSeek(new Date(milliseconds),generation); },100);
   return true;

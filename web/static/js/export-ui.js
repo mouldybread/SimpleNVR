@@ -4,7 +4,7 @@
 //
 // One export is queued per camera currently selected for playback. Users leave a
 // camera out by deselecting it in the playback camera selector.
-let exportUiBatch = null, exportInitialRange = null, exportMode = 'copy', exportPanelOpen = false;
+let exportUiBatch = null, exportInitialRange = null, exportMode = 'copy', exportPanelOpen = false, exportUiUnavailable = false;
 const EXPORT_RANGE_STEPS = [1000, 10000, 60000, 600000];
 const EXPORT_JOB_POLL_MS = 1500, EXPORT_JOB_REQUEST_MS = 45000, EXPORT_JOB_WAIT_MS = 7200000;
 const EXPORT_CONTROL_LIMIT = 8192, EXPORT_LIST_LIMIT = 65536, EXPORT_LIST_MAX_JOBS = 64, EXPORT_MAX_CAMERAS = 8;
@@ -140,7 +140,7 @@ function updateDownloadTimeDisplay() {
     const element = document.getElementById(id); if (element) element.disabled = busy;
   }
   for (const mode of ['copy', 'accurate']) document.getElementById(`export-mode-${mode}`)?.setAttribute('aria-pressed', String(exportMode === mode));
-  const submit = document.getElementById('export-start-btn'); if (submit) submit.disabled = busy;
+  const submit = document.getElementById('export-start-btn'); if (submit) submit.disabled = busy || exportUiUnavailable;
   refreshExportCameraGuidance();
   renderExportRangeOverlay();
 }
@@ -242,6 +242,16 @@ function openExportPanel() {
   updateDownloadTimeDisplay();
   void refreshExportQueue();
 }
+// Called by seekToTime after a timeline selection. While the panel is open with no range
+// yet, the selected point gets the same default range opening the panel would give it.
+// An existing range and a running export are never changed.
+function exportRangeFromSeek() {
+  if (!exportPanelOpen || exportUiBusy() || downloadStartTime || downloadEndTime || !Number.isFinite(currentTimePosition)) return false;
+  exportInitialRange = {start: currentTimePosition - 600000, end: currentTimePosition + 600000};
+  downloadStartTime = new Date(exportInitialRange.start); downloadEndTime = new Date(exportInitialRange.end);
+  updateDownloadTimeDisplay();
+  return true;
+}
 function closeExportPanel() {
   const panel = document.getElementById('export-panel');
   exportPanelOpen = false; if (panel) panel.hidden = true;
@@ -300,7 +310,8 @@ async function exportUiRequest(path, body, limit = EXPORT_CONTROL_LIMIT) {
     if (response.status === 204) return {status: 204};
     const text = await exportUiRead(response, controller.signal, limit);
     const isJSON = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase() === 'application/json';
-    if (response.status !== 200 && response.status !== 202) throw Error(exportUiHTTPMessage(response));
+    // A definite HTTP answer; httpStatus tells failures apart from lost or unreadable responses.
+    if (response.status !== 200 && response.status !== 202) throw Object.assign(Error(exportUiHTTPMessage(response)), {httpStatus: response.status});
     if (!isJSON) throw Error('Expected export JSON, not video or a login page');
     try { return {status: response.status, value: JSON.parse(text)}; } catch (_) { throw Error('Invalid export JSON'); }
   } finally { clearTimeout(timer); }
@@ -424,7 +435,9 @@ async function exportUiCreate(j) {
 }
 function exportUiFailed(j, error) {
   if (j.reason === 'canceled' && j.serverId) { void exportUiCancel(j); return; }
-  exportUiFinish(j, 'failed', `${error.message} ${j.serverId ? 'Use the button below to cancel the server job, or wait for it to expire.' : 'Creation may be unknown if the response was lost; there is no automatic retry.'}`);
+  // Only a lost, timed-out or unreadable response leaves creation unknown; an HTTP refusal created nothing.
+  const note = j.serverId ? 'Use the button below to cancel the server job, or wait for it to expire.' : Number.isInteger(error?.httpStatus) ? '' : 'Creation may be unknown if the response was lost; there is no automatic retry.';
+  exportUiFinish(j, 'failed', note ? `${error.message} ${note}` : error.message);
   j.cancel.disabled = !j.serverId;
   if (j.serverId) j.cancel.textContent = 'Cancel server job';
 }
@@ -557,6 +570,7 @@ function exportUiRenderQueue(jobs) {
   if (invalid) rows.push(exportUiNode('p', `${invalid} invalid queue ${invalid === 1 ? 'entry was' : 'entries were'} hidden.`));
   list.replaceChildren(...rows);
 }
+function exportUiSetUnavailable(value) { if (exportUiUnavailable !== value) { exportUiUnavailable = value; updateDownloadTimeDisplay(); } }
 // Reads the session queue once. Concurrent calls coalesce into at most one follow-up read.
 function refreshExportQueue() {
   if (exportUiQueueRefreshing) { exportUiQueuePending = true; return exportUiQueueRefreshing; }
@@ -568,8 +582,13 @@ function refreshExportQueue() {
           const result = await exportUiRequest('/api/exports/list', undefined, EXPORT_LIST_LIMIT);
           if (result.status !== 200 || !Array.isArray(result.value?.jobs)) throw Error('Invalid export queue response');
           exportUiRenderQueue(result.value.jobs);
+          exportUiSetUnavailable(false);
         } catch (error) {
-          document.getElementById('export-queue-list')?.replaceChildren(exportUiNode('p', `Queue unavailable: ${error.message}`));
+          // The queue read answers 503 when prepared exports are disabled or stopping.
+          const unavailable = error?.httpStatus === 503, rows = [exportUiNode('p', `Queue unavailable: ${error.message}`)];
+          if (unavailable) rows.push(exportUiNode('p', 'Queueing is disabled because the server reports prepared exports are unavailable. Press Refresh after fixing it.'));
+          document.getElementById('export-queue-list')?.replaceChildren(...rows);
+          exportUiSetUnavailable(unavailable);
         }
       } while (exportUiQueuePending);
     } finally { exportUiQueueRefreshing = null; }
