@@ -64,6 +64,7 @@ type Event struct {
  StartTime time.Time `json:"start_time"`
  Duration int `json:"duration_seconds"`
  CreatedAt time.Time `json:"created_at"`
+ LeadIn *EventLeadIn `json:"lead_in,omitempty"`
 }
 
 type NVR struct {
@@ -138,6 +139,7 @@ func main() {
  http.HandleFunc("/api/events/list",listEventsHandler)
  http.HandleFunc("/api/events/clear-all",clearAllEventsHandler)
  http.HandleFunc("/api/events/clear-camera",clearCameraEventsHandler)
+ http.HandleFunc("/api/mqtt/settings",mqttEvents.serveSettings)
  http.HandleFunc("/api/recordings/cleanup-orphaned",cleanupOrphanedRecordingsHandler)
  http.Handle("/static/",http.StripPrefix("/static/",http.FileServer(http.Dir("web/static"))))
  http.HandleFunc("/",indexHandler)
@@ -148,6 +150,7 @@ func main() {
  gate.startBackgroundJob(func(ctx context.Context){cleanupRoutine(ctx,nvr)})
  gate.startBackgroundJob(recordingFilesystemUsage.Run)
  gate.startBackgroundJob(recordingFilesystemPruner.Run)
+ gate.startBackgroundJob(mqttEvents.Run)
  log.Println("SimpleNVR starting authenticated HTTPS server on :443...")
  serveErr:=runAuthenticatedServer(appCtx,nvr,gate,server,certPath,keyPath)
  cleanupCtx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()

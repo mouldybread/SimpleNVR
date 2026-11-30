@@ -27,6 +27,7 @@ func triggerEventHandlerWithState(w http.ResponseWriter,r *http.Request,n *NVR,p
  if err!=nil {http.Error(w,"Invalid RFC3339 start_time",400);return}
  event:=Event{ID:generateID("event",time.Now()),CameraName:req.CameraName,Label:req.Label,StartTime:start.UTC(),Duration:req.DurationSeconds,CreatedAt:time.Now().UTC()}
  queued:=false
+ followOn:=""
  status:=0
  var storageErr error
  func(){
@@ -46,11 +47,18 @@ func triggerEventHandlerWithState(w http.ResponseWriter,r *http.Request,n *NVR,p
    // Metadata-only logging intentionally bypasses capture admission policies.
    if storageErr=checkRecordingStorage(cam.RecordDir);storageErr!=nil {return}
    if storageErr=checkEventStagingAdmission(r.Context(),cam.RecordDir);storageErr!=nil {return}
-   if err:=bm.TriggerEvent(event);err!=nil {
-    switch {case errors.Is(err,errEventBusy):status=429;case errors.Is(err,errEventStopped):status=503;default:status=500}
+   // While a capture is open a repeat is only logged; it may queue one follow-on clip.
+   leadIn,disposition,triggerErr:=bm.TriggerEventOrFollowOn(event)
+   if triggerErr!=nil {
+    switch {case errors.Is(triggerErr,errEventBusy):status=429;case errors.Is(triggerErr,errEventStopped):status=503;default:status=500}
     return
    }
-   queued=true
+   event.LeadIn=leadIn
+   switch disposition {
+   case dispQueued:queued=true
+   case dispFollowPending:followOn="pending"
+   case dispFollowDropped:followOn="dropped"
+   }
   }
   n.mu.Lock();n.events=append(n.events,event);n.mu.Unlock()
  }()
@@ -61,7 +69,9 @@ func triggerEventHandlerWithState(w http.ResponseWriter,r *http.Request,n *NVR,p
  }
  if err:=persist();err!=nil {http.Error(w,"Event state changed but metadata could not be persisted",500);return}
  w.Header().Set("Content-Type","application/json")
- json.NewEncoder(w).Encode(map[string]interface{}{"success":true,"event_id":event.ID,"recording_queued":queued,"message":"Event logged; queued captures are asynchronous and not yet confirmed saved"})
+ response:=map[string]interface{}{"success":true,"event_id":event.ID,"recording_queued":queued,"lead_in":event.LeadIn,"message":"Event logged; queued captures are asynchronous and not yet confirmed saved"}
+ if followOn!="" {response["follow_on"]=followOn}
+ json.NewEncoder(w).Encode(response)
 }
 
 func listEventsHandler(w http.ResponseWriter,r *http.Request) {

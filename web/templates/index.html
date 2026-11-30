@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SimpleNVR</title>
     <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/modal-titlebar.css">
 </head>
 <body>
     <div class="container">
@@ -28,8 +29,9 @@
                     </div>
                 </div>
                 <button onclick="openEventsModal()" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="View Events">📋</button>
-                <button onclick="openCameraSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Camera Settings">⚙️</button>
+                <button onclick="openCameraSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Cameras" aria-label="Cameras">📹</button>
                 <button onclick="openSessionSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Session Settings">🔒</button>
+                <button type="button" onclick="openMQTTSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="MQTT Settings" aria-label="MQTT Settings">📡</button>
             </div>
             <div class="section-content" id="playback-content"><div id="fullscreen-wrapper"><div id="video-grid" class="video-grid"></div><div class="timeline-container"><canvas id="timeline-canvas"></canvas><div id="timeline-range-overlay" class="timeline-range-overlay" hidden></div></div></div>
                 <div id="export-panel" class="export-panel" role="region" aria-labelledby="export-panel-title" hidden>
@@ -125,5 +127,6 @@
     <script src="/static/js/recordings.js"></script>
     <script src="/static/js/toast.js"></script>
     <script src="/static/js/session-settings.js"></script>
+    <script src="/static/js/mqtt-settings.js"></script>
 </body>
 </html>

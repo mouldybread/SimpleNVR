@@ -40,7 +40,7 @@ The idle timeout must be between 1 minute and 24 hours, and the maximum session 
 
 ## Record and play back
 
-- In Camera Settings, add an RTSP URL or import streams from go2rtc. Choose continuous recording, event-based recording with a prebuffer, or no recording. Adding a camera does not start recording.
+- In the Cameras dialog (the 📹 button in the dashboard header), add an RTSP URL or import streams from go2rtc. Choose continuous recording, event-based recording with a prebuffer, or no recording. Adding a camera does not start recording.
 - Live preview requires go2rtc on the host in the camera's RTSP URL, with its HTTP API on port `1984`. The camera name must be unique and match the go2rtc stream name. Direct-camera preview and custom go2rtc HTTP ports are not supported.
 - Use the timeline to find recordings and events. Playback does not automatically skip gaps. Use Export range to export video; see below.
 - Known continuous-recording failures appear as "Recording failed" or "Recording failed — retrying", with the recording setting and reason shown separately. "Recording enabled" is a setting, not proof that footage is being captured.
@@ -74,6 +74,10 @@ docker compose run --rm simplenvr auth rotate-event-token
 ```
 
 Store the token in Home Assistant secrets. Send it as `Authorization: Bearer TOKEN` in a `POST` to `/api/events/trigger`. The token does not grant dashboard or recording access. Use HTTPS with a certificate Home Assistant trusts. If Home Assistant runs on another host, the localhost-only example above is not reachable from it; use a trusted reverse proxy or a restricted network listener.
+
+### Events over MQTT
+
+SimpleNVR can also subscribe to an MQTT broker, so an automation can publish a message instead of calling the HTTP API. Click the 📡 button in the dashboard header, tick Enabled, enter the broker address (add a username and password if the broker needs them) and Save; changes apply at once and no restart is needed. Then publish `ON`, or a JSON body such as `{"label":"Person Detected","duration_seconds":45}`, to `camera/<camera name>/event`, using the camera name exactly as SimpleNVR shows it. Use an `ssl://` broker address outside a trusted network, because `tcp://` sends the password unencrypted. See [MQTT event triggers](docs/MQTT_EVENTS.md) for topics, payloads and limits.
 
 ## Before using real recordings
 

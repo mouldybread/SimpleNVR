@@ -29,19 +29,17 @@ function createEventsModal() {
     <div id="events-modal" class="modal">
       <div class="modal-content" style="width: 90vw !important; max-width: 1200px !important; height: 85vh !important; max-height: 85vh !important; padding: 20px; display: flex; flex-direction: column;">
         <span class="close" id="close-events-modal">&times;</span>
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #333;">
-          <h2 style="margin: 0; flex-shrink: 0;">📋 Event Log</h2>
-          <div style="display: flex; gap: 10px; align-items: center; flex: 1;">
-            <select id="events-filter-camera" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Cameras</option></select>
-            <select id="events-filter-type" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Types</option></select>
-            <input type="date" id="events-filter-date" style="width: 155px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
-            <select id="events-per-page" style="width: 110px; height: 29px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
-              <option value="10" selected>10 events</option><option value="25">25 events</option><option value="50">50 events</option><option value="100">100 events</option><option value="all">All events</option>
-            </select>
-            <div style="flex: 1;"></div>
-            <button id="clear-filters-btn" class="btn btn-small" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Clear</button>
-            <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">🔄 Refresh</button>
-          </div>
+        <h2>📋 Event Log</h2>
+        <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #333;">
+          <select id="events-filter-camera" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Cameras</option></select>
+          <select id="events-filter-type" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Types</option></select>
+          <input type="date" id="events-filter-date" style="width: 155px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
+          <select id="events-per-page" style="width: 110px; height: 29px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
+            <option value="10" selected>10 events</option><option value="25">25 events</option><option value="50">50 events</option><option value="100">100 events</option><option value="all">All events</option>
+          </select>
+          <div style="flex: 1;"></div>
+          <button id="clear-filters-btn" class="btn btn-small" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Clear</button>
+          <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">🔄 Refresh</button>
         </div>
         <div id="events-info" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 10px; background: #1a1a1a; border-radius: 4px;">
           <div id="events-count" style="color: #888; font-size: 14px;"></div><div id="events-pagination-info" style="color: #888; font-size: 14px;"></div>
@@ -161,9 +159,32 @@ function eventTextElement(tag, text, css = '') {
   node.textContent = String(text ?? ''); node.style.cssText = css;
   return node;
 }
-function eventIconText(label, fallback = '?') {
+// Known labels keep their own icon; any other label (MQTT labels are free text) gets the bell.
+function eventIconText(label, fallback = '🔔') {
   if (typeof EVENT_ICONS !== 'undefined' && Object.prototype.hasOwnProperty.call(EVENT_ICONS, label) && typeof EVENT_ICONS[label] === 'string') return EVENT_ICONS[label];
   return fallback;
+}
+function eventSecondsText(value) { return String(Math.round(value * 10) / 10); }
+// Declared lead-in only; never a measured duration. Anything absent or implausible is "not recorded".
+function eventLeadInText(event) {
+  const unrecorded = 'Lead-in: not recorded';
+  const lead = event && typeof event === 'object' ? event.lead_in : null;
+  if (!lead || typeof lead !== 'object') return unrecorded;
+  const requested = lead.requested_seconds, declared = lead.declared_seconds, status = lead.status;
+  const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  if (!finite(requested) || requested <= 0 || !finite(declared) || declared > requested) return unrecorded;
+  if (status === 'none') return declared === 0 ? `Lead-in: none declared of ${eventSecondsText(requested)} s requested` : unrecorded;
+  if ((status !== 'full' && status !== 'partial') || declared <= 0) return unrecorded;
+  return `Lead-in: ${eventSecondsText(declared)} s declared of ${eventSecondsText(requested)} s requested (${status})`;
+}
+// Trigger time with date and the local time zone abbreviation (distinguishes the repeated DST hour).
+// Only ISO 8601 timestamps are accepted: the server sends RFC 3339, and the browser's legacy date
+// parser would otherwise turn arbitrary text into a plausible-looking date.
+function eventTriggerTimeText(startTime) {
+  if (typeof startTime !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(startTime)) return 'unknown time';
+  const date = new Date(startTime);
+  if (!Number.isFinite(date.getTime())) return 'unknown time';
+  return date.toLocaleString(undefined, {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'});
 }
 function renderEventsList(events) {
   const listDiv = document.getElementById('events-list');
@@ -181,7 +202,7 @@ function renderEventsList(events) {
     const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:space-between;align-items:start;gap:15px;';
     const details = document.createElement('div'); details.style.flex = '1';
     const heading = document.createElement('div'); heading.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:8px;';
-    heading.appendChild(eventTextElement('div', eventIconText(event.label, '⚡'), 'font-size:20px;line-height:1;'));
+    heading.appendChild(eventTextElement('div', eventIconText(event.label), 'font-size:20px;line-height:1;'));
     heading.appendChild(eventTextElement('div', event.label || 'Event', 'font-size:16px;font-weight:bold;color:#4CAF50;'));
     heading.appendChild(eventTextElement('div', event.id, 'font-size:11px;color:#666;background:#1a1a1a;padding:3px 8px;border-radius:3px;'));
     details.appendChild(heading);

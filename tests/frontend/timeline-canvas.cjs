@@ -52,6 +52,27 @@ hover(event);assert.equal(canvas.style.cursor,'pointer');assert.equal(body.child
 hover(event);assert.equal(body.children.length,1,'repeat hover replaces the previous tooltip');
 listeners.mousemove({clientX:rect.left,clientY:rect.top+rect.height});assert.equal(canvas.style.cursor,'default');assert.equal(body.children.length,0);
 hover(event);assert.equal(body.children.length,1);listeners.mouseleave();assert.equal(body.children.length,0);assert.equal(run('eventTooltip'),null);
+{
+ // Markers closer than 12 px share one drawn marker; click opens the earliest event of the group.
+ run(`currentDate=new Date(2026,10,10);timelineZoomLevel=1;timelineOffset=0;timelineSegments=[];`);
+ const view=run('timelineViewport()'),msPerPx=(view.dayEnd-view.dayStart)/canvas.width,base=view.dayStart+10*3600000;
+ const make=(id,label,px)=>({id,label,camera_name:'Cam '+id,start_time:new Date(base+px*msPerPx).toISOString(),duration_seconds:5});
+ const a=make('a','Motion Detected',0),b=make('b','Custom',3),c=make('c','Custom',11.5),d=make('d','Custom',12.5),e=make('e','Custom',40);
+ run(`timelineEvents=${JSON.stringify([c,a,e,b,d])};`);
+ labels.length=0;context.renderTimeline();
+ const find=id=>run(`timelineEvents.find(event=>event.id==='${id}')`);
+ const group=id=>JSON.parse(run(`JSON.stringify(timelineEvents.find(event=>event.id==='${id}')._cluster.map(event=>event.id))`));
+ assert.deepEqual(group('c'),['a','b','c']);assert.deepEqual(group('a'),['a','b','c']);assert.deepEqual(group('d'),['d']);assert.deepEqual(group('e'),['e']);
+ assert.equal(find('a')._canvasX,find('c')._canvasX);assert.ok(find('d')._canvasX>find('a')._canvasX+11.9);
+ assert.ok(labels.includes('3'));assert.equal(labels.includes('2'),false);
+ assert.ok(labels.includes('👁️'),'the first event of a group supplies the icon');
+ const opened=[];context.navigateToEvent=(name,time)=>opened.push([name,time]);
+ const target=find('c');click(target._canvasX/canvas.width,target._canvasY);
+ assert.deepEqual(opened.at(-1),[a.camera_name,a.start_time]);
+ hover(target);assert.equal(body.children.length,1);assert.ok(body.textContent.includes('3 events close together'));
+ listeners.mouseleave();assert.equal(body.children.length,0);
+ const lone=find('e');click(lone._canvasX/canvas.width,lone._canvasY);assert.deepEqual(opened.at(-1),[e.camera_name,e.start_time]);
+}
 rect.width=0;const count=seeks.length;click(0.5);assert.equal(seeks.length,count);
 const page=fs.readFileSync('web/templates/index.html','utf8'),scripts=[...page.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match=>match[1]);
 assert.equal(scripts.filter(src=>src==='/static/js/timeline-geometry.js').length,1);assert.ok(scripts.indexOf('/static/js/timeline-geometry.js')<scripts.indexOf('/static/js/playback-state.js'));

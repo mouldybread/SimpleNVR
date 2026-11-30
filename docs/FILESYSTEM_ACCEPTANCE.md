@@ -9,8 +9,8 @@ runs on a real ZFS volume.
 real 64 MiB ext4 volume (a loopback mount), with headless Chrome and the real HTTP API.
 Only the camera capture input is a file fixture. `filesystem_prune_acceptance.py` checks:
 
-- The Filesystem Usage row shows the server's used %, ceiling and trigger level; a valid
-  ceiling saves and survives a reload; an invalid one sends nothing.
+- The Filesystem Usage row shows the server's used %, and its input shows the saved
+  ceiling; a valid ceiling saves and survives a reload; an invalid one sends nothing.
 - Retention `0` is saved through the real UI (per camera and for all cameras) and persists.
 - A ceiling above usage deletes nothing.
 - Lowering the ceiling prunes the oldest day with `.mp4` files from each camera, one day
@@ -45,7 +45,7 @@ deleted footage is not recoverable. Do not point this at your real recordings.**
    dummy files are fine. Note which files are evidence you expect to survive.
 3. Take a snapshot: `zfs snapshot pool/simplenvr-test@before`.
 4. Record `df -h` and `zfs list -o name,used,avail,refer` for the dataset.
-5. Start the instance. Open camera settings and compare the Filesystem Usage row with `df`.
+5. Start the instance. Open the Cameras dialog and compare the Filesystem Usage row with `df`.
 6. Set the ceiling a few points below the current usage. Read the instance log for each
    pass (`docker logs <name>`). Because a snapshot holds the deleted blocks, expect
    `Filesystem pruning paused: deleting did not raise available space by at least 1 MiB`

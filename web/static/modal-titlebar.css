@@ -1,0 +1,18 @@
+/* Shared modal title bar: the title sits on the left and the close button on the right, level with it.
+   This matches the MQTT settings modal. It only touches a close button that is a direct child of
+   .modal-content, so modals that build their own header are not affected. */
+.modal-content > .close {
+    position: absolute;
+    top: 21px;
+    right: 20px;
+    z-index: 1;
+    cursor: pointer;
+    font-size: 26px;
+    line-height: 1;
+    padding: 0 4px;
+}
+
+.modal-content > .close + h2 {
+    margin: 0 0 12px 0;
+    padding-right: 40px;
+}

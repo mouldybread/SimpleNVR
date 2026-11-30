@@ -1,4 +1,4 @@
-// Filesystem usage ceiling row for camera settings (issue #14, CP3).
+// Filesystem usage ceiling row for the Cameras dialog (issue #14, CP3).
 // Adds a section to the camera settings modal without changing modals.js.
 (function () {
     'use strict';
@@ -28,6 +28,7 @@
             (data.filesystem_used_percent === null || isPercent(data.filesystem_used_percent));
     }
 
+    // The ceiling is shown in the input; the trigger level is not shown at all.
     function render(data, syncInput) {
         const text = document.getElementById('filesystem-usage-text');
         const input = document.getElementById('filesystem-ceiling-input');
@@ -35,9 +36,7 @@
         const used = data.filesystem_used_percent === null
             ? 'unknown'
             : data.filesystem_used_percent.toFixed(1) + '%';
-        text.textContent = 'Filesystem used: ' + used + '. Ceiling: ' +
-            data.max_filesystem_used_percent + '%. Trigger level: ' +
-            data.filesystem_prune_trigger_percent + '%.';
+        text.textContent = 'Filesystem used: ' + used + '.';
         if (syncInput) input.value = String(data.max_filesystem_used_percent);
     }
 
@@ -98,6 +97,7 @@
             });
     }
 
+    // Order: heading, then one line (ceiling input, Set Ceiling button, the used percentage), then the note.
     function buildSection() {
         const section = document.createElement('div');
         section.className = 'config-subsection';
@@ -106,12 +106,8 @@
         const heading = document.createElement('h3');
         heading.textContent = 'Filesystem Usage';
 
-        const usage = document.createElement('p');
-        usage.id = 'filesystem-usage-text';
-        usage.textContent = 'Checking filesystem usage...';
-
         const row = document.createElement('div');
-        row.style.cssText = 'display: flex; align-items: center; gap: 10px;';
+        row.style.cssText = 'display: flex; align-items: center; gap: 10px; flex-wrap: wrap;';
 
         const label = document.createElement('label');
         label.htmlFor = 'filesystem-ceiling-input';
@@ -134,12 +130,17 @@
         button.textContent = 'Set Ceiling';
         button.addEventListener('click', saveCeiling);
 
+        const usage = document.createElement('span');
+        usage.id = 'filesystem-usage-text';
+        usage.style.cssText = 'margin-left: 8px; white-space: nowrap;';
+        usage.textContent = 'Checking filesystem usage...';
+
         const note = document.createElement('p');
         note.style.cssText = 'margin: 8px 0 0 0; color: #ccc;';
         note.textContent = 'This percentage covers the whole recordings filesystem, including data that is not SimpleNVR media.';
 
-        row.append(label, input, button);
-        section.append(heading, usage, row, note);
+        row.append(label, input, button, usage);
+        section.append(heading, row, note);
         return section;
     }
 
