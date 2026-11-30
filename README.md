@@ -42,7 +42,7 @@ The idle timeout must be between 1 minute and 24 hours, and the maximum session 
 
 - In the Cameras dialog (the 📹 button in the dashboard header), add an RTSP URL or import streams from go2rtc. Choose continuous recording, event-based recording with a prebuffer, or no recording. Adding a camera does not start recording.
 - Live preview requires go2rtc on the host in the camera's RTSP URL, with its HTTP API on port `1984`. The camera name must be unique and match the go2rtc stream name. Direct-camera preview and custom go2rtc HTTP ports are not supported.
-- Use the timeline to find recordings and events. Playback does not automatically skip gaps. Use Export range to export video; see below.
+- Use the timeline to find recordings and events. Playback does not automatically skip gaps. Use the 📤 Export range button in the dashboard header, next to the 📋 Events button, to export video; see below.
 - Known continuous-recording failures appear as "Recording failed" or "Recording failed — retrying", with the recording setting and reason shown separately. "Recording enabled" is a setting, not proof that footage is being captured.
 - Removing a camera can delete its published recordings. Removal is refused, with an error and the camera left registered and stopped, when the camera's folder holds anything SimpleNVR does not recognise as published recordings or empty staging folders, for example leftover capture files or event staging that is not empty. If removal fails or the result is unclear, refresh and check the camera and its recordings before retrying.
 
@@ -56,7 +56,7 @@ The idle timeout must be between 1 minute and 24 hours, and the maximum session 
 
 ## Export video
 
-Select the cameras to export in the Cameras selector, move the playhead to the time you want, and click Export range in the playback toolbar. An export always covers every camera currently selected for playback (up to 8); deselect a camera to leave it out. Set the start and end by dragging the two handles over the timeline or with the Earlier and Later buttons, then choose a mode with the Copy / Accurate toggle:
+Select the cameras to export in the Cameras selector, move the playhead to the time you want, and click the 📤 Export range button in the dashboard header (next to the 📋 Events button). An export always covers every camera currently selected for playback (up to 8); deselect a camera to leave it out. Set the start and end by dragging the two handles over the timeline or with the Earlier and Later buttons, then choose a mode with the Copy / Accurate toggle:
 
 - Copy (default) preserves the encoded media without re-encoding. A single complete recording is copied byte for byte; compatible complete recordings can be joined without re-encoding. For part of a recording, SimpleNVR extends the range outward to the nearest safe cut (at most 30 seconds at each end) without asking, and shows the saved range once the job is created. Audio packet boundaries can reach slightly past the video range. If no safe cut is available within 30 seconds, or the video cannot be copied safely, the export is refused and you can choose Accurate instead. An unsupported copy is refused, never silently converted to Accurate.
 - Accurate re-encodes supported video and audio to cut within frame and packet limits at the selected times. It is not lossless and can require more processing.
