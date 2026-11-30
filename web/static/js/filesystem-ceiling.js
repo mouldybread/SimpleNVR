@@ -97,7 +97,7 @@
             });
     }
 
-    // Order: heading, ceiling input, note, then the used-percentage line last.
+    // Order: heading, then one line (ceiling input, Set Ceiling button, the used percentage), then the note.
     function buildSection() {
         const section = document.createElement('div');
         section.className = 'config-subsection';
@@ -107,7 +107,7 @@
         heading.textContent = 'Filesystem Usage';
 
         const row = document.createElement('div');
-        row.style.cssText = 'display: flex; align-items: center; gap: 10px;';
+        row.style.cssText = 'display: flex; align-items: center; gap: 10px; flex-wrap: wrap;';
 
         const label = document.createElement('label');
         label.htmlFor = 'filesystem-ceiling-input';
@@ -130,17 +130,17 @@
         button.textContent = 'Set Ceiling';
         button.addEventListener('click', saveCeiling);
 
+        const usage = document.createElement('span');
+        usage.id = 'filesystem-usage-text';
+        usage.style.cssText = 'margin-left: 8px; white-space: nowrap;';
+        usage.textContent = 'Checking filesystem usage...';
+
         const note = document.createElement('p');
         note.style.cssText = 'margin: 8px 0 0 0; color: #ccc;';
         note.textContent = 'This percentage covers the whole recordings filesystem, including data that is not SimpleNVR media.';
 
-        const usage = document.createElement('p');
-        usage.id = 'filesystem-usage-text';
-        usage.style.cssText = 'margin: 8px 0 0 0;';
-        usage.textContent = 'Checking filesystem usage...';
-
-        row.append(label, input, button);
-        section.append(heading, row, note, usage);
+        row.append(label, input, button, usage);
+        section.append(heading, row, note);
         return section;
     }
 

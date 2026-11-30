@@ -125,12 +125,14 @@ async function openAddsOneRowAndRefreshes() {
   assert.deepEqual(env.successes, []);
 }
 
-async function usageLineIsPlainAndComesLast() {
+async function usageSharesTheCeilingLine() {
   const env = makeEnv(() => jsonResponse(body80));
   env.window.openCameraSettings();
   await settle();
   const section = env.body.find(SECTION);
-  assert.deepEqual(section.children.map(child => child.id || child.tagName), ['h3', 'div', 'p', 'filesystem-usage-text'], 'heading, ceiling input, note, then the usage line');
+  assert.deepEqual(section.children.map(child => child.id || child.tagName), ['h3', 'div', 'p'], 'heading, one line, then the note');
+  const line = section.children[1];
+  assert.deepEqual(line.children.map(child => child.id || child.tagName), ['label', 'filesystem-ceiling-input', 'filesystem-ceiling-button', 'filesystem-usage-text'], 'the used percentage comes after the Set Ceiling button on the same line');
   assert.doesNotMatch(usageText(env), /Ceiling|Trigger/i, 'the ceiling is in the input and the trigger level is not shown');
 }
 
@@ -266,7 +268,7 @@ function scriptBuildsDomWithoutHtmlStrings() {
 
 const tests = [
   ['open adds one row and refreshes usage', openAddsOneRowAndRefreshes],
-  ['usage line is plain and comes last', usageLineIsPlainAndComesLast],
+  ['usage shares the ceiling line, after the button', usageSharesTheCeilingLine],
   ['unknown usage is shown plainly', unknownUsageIsShownPlainly],
   ['failed loads are shown plainly', failedLoadsAreShownPlainly],
   ['valid save sends one request and shows the stored value', validSaveSendsOneRequestAndShowsStoredValue],
