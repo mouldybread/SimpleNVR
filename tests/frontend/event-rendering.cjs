@@ -74,8 +74,9 @@ assert.equal(context.eventLeadInText(lead(30,0,'partial')),unrecorded);
 for (const status of ['',undefined,null,'Partial','unknown',payload,{},['full']]) assert.equal(context.eventLeadInText(lead(30,25,status)),unrecorded);
 
 // Trigger time: date, time and zone abbreviation; hostile or non-string input is "unknown time".
+const zoneName = iso => new Intl.DateTimeFormat(undefined,{timeZoneName:'short'}).formatToParts(new Date(iso)).find(part => part.type === 'timeZoneName').value;
 const triggerText = context.eventTriggerTimeText(normal.start_time);
-assert.ok(/UTC/.test(triggerText)); assert.ok(triggerText.includes('2026'));
+assert.ok(triggerText.includes(zoneName(normal.start_time)),triggerText); assert.ok(triggerText.includes('2026'));
 for (const bad of [timestamp,'',' ',null,undefined,12345,{},'not-a-date']) assert.equal(context.eventTriggerTimeText(bad),'unknown time');
 
 // Tooltip details: camera, label, trigger time and the lead-in line.
