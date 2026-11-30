@@ -63,14 +63,22 @@ func leadInFromJob(job *bufferEvent) *EventLeadIn {
 
 // TriggerEventWithLeadIn is TriggerEvent plus the lead-in of the pinned prebuffer.
 // Keep the admission rules identical to TriggerEvent (still used by existing callers and tests).
+// It does not track open captures; production triggers use TriggerEventOrFollowOn.
 func (bm *BufferManager) TriggerEventWithLeadIn(event Event) (*EventLeadIn,error) {
  bm.queueMu.Lock();defer bm.queueMu.Unlock()
+ return bm.admitLocked(event,false)
+}
+
+// admitLocked requires queueMu. With track set the job counts as the open capture
+// until its capture finishes or it is released.
+func (bm *BufferManager) admitLocked(event Event,track bool) (*EventLeadIn,error) {
  if bm.stopping || bm.ctx.Err()!=nil {return nil,errEventStopped}
  if event.ID=="" || event.Duration<1 || event.Duration>maxEventSeconds {return nil,errEventInvalid}
  select {case bm.slots<-struct{}{}:default:return nil,errEventBusy}
  job,err:=bm.pinBuffer(event)
  if err!=nil {<-bm.slots;return nil,fmt.Errorf("pin completed prebuffer: %w",err)}
  leadIn:=leadInFromJob(job) // before the job is handed to a worker
+ if track {bm.markOpen(job,event.Duration)}
  select {
  case bm.eventChan<-job:return leadIn,nil
  case <-bm.ctx.Done():job.keepStaging=true;bm.releaseJob(job);return nil,errEventStopped

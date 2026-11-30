@@ -22,7 +22,7 @@ const (bufferDuration=30*time.Second; segmentSize=5*time.Second; eventWorkers=2;
 var (errEventStopped=errors.New("event recorder stopping or unavailable");errEventBusy=errors.New("event recorder at capacity");errEventInvalid=errors.New("invalid event capture request"))
 
 type BufferSegment struct {StartTime time.Time; EndTime time.Time; FilePath string}
-type bufferEvent struct {event Event;preFiles []string;preStart time.Time;dir string;keepStaging bool;recovery *eventRecoveryManifest;recoveryFailed bool;recoveryWriter func(string,[]byte) error;inventory *ownedStagingInventory;recoveryBorrow *eventRecoveryBorrow;execution *eventExecutionProvenance}
+type bufferEvent struct {event Event;preFiles []string;preStart time.Time;dir string;keepStaging bool;recovery *eventRecoveryManifest;recoveryFailed bool;recoveryWriter func(string,[]byte) error;inventory *ownedStagingInventory;recoveryBorrow *eventRecoveryBorrow;execution *eventExecutionProvenance;openHeld bool}
 type BufferManager struct {
  camera *Camera
  buffer []BufferSegment
@@ -34,6 +34,10 @@ type BufferManager struct {
  stopping bool
  eventChan chan *bufferEvent
  slots chan struct{}
+ followMu sync.Mutex // guards the three fields below; lock order is queueMu then followMu
+ openCaptures int
+ openDuration int
+ pending *followRequest
 }
 
 func newBufferManager(ctx context.Context,cam *Camera) *BufferManager {
@@ -94,7 +98,8 @@ func (bm *BufferManager) TriggerEvent(event Event) error {
 
 func (bm *BufferManager) pinBuffer(event Event) (*bufferEvent,error) {return bm.pinOwnedBuffer(event)}
 
-func (bm *BufferManager) releaseJob(job *bufferEvent) {bm.releaseOwnedJob(job)}
+// closeOpen first: a job that never finished its capture drops any pending follow-on.
+func (bm *BufferManager) releaseJob(job *bufferEvent) {bm.closeOpen(job,false);bm.releaseOwnedJob(job)}
 
 func (bm *BufferManager) segmentBuffer() {
  dir:=filepath.Join(bm.camera.RecordDir,"buffer")
@@ -197,6 +202,8 @@ func (bm *BufferManager) handleEvent(job *bufferEvent) {
  file:=bm.recordEventDuration(job)
  if file=="" {return}
  if bm.ctx.Err()!=nil {job.keepStaging=true;return}
+ // The capture finished: a pending follow-on pins its own prebuffer now, before assembly.
+ bm.promoteFollowOn(job)
  if final:=bm.concatenateEventRecording(job,file);final!="" {log.Printf("Event output published for camera %s event %s; publication does not certify complete capture",bm.camera.ID,job.event.ID)}
 }
 
