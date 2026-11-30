@@ -22,7 +22,7 @@ In Home Assistant, use the `mqtt.publish` action with the same topic and payload
 
 The modal and `GET`/`POST /api/mqtt/settings` (behind the normal login) edit the same settings. Saving applies at once: SimpleNVR disconnects, then reconnects with the new values. No restart is needed.
 
-Settings are stored in `/recordings/mqtt.json`, mode 0600, because the file holds the broker password. The API never returns the password (`password_set` only). In the modal the password box is never filled in: leave it empty to keep the saved password, type a new one to replace it, or tick **Clear saved password** to remove it. A POST with an empty password keeps the stored one; send `"clear_password":true` to remove it.
+Settings are stored in `/recordings/mqtt.json`, mode 0600, because the file holds the broker password. The API never returns the password (`password_set` only). In the modal the password box is never filled in: leave it empty to keep the saved password, type a new one to replace it, or use **Clear saved password** (click twice to confirm) to remove it. A POST with an empty password keeps the stored one; send `"clear_password":true` to remove it.
 
 | Field | Meaning |
 |---|---|
@@ -49,8 +49,8 @@ The trigger timestamp is the time SimpleNVR receives the message; payload timest
 
 ## What a message does
 
-- On a camera that is recording in event-based mode, the event queues a clip: the 30 s pre-record buffer plus the post-trigger duration. On any other camera the event is logged without a clip.
-- Pre-recording is the fixed 30 s ring buffer; it is not configurable. Each event that queues a clip records how much of that window was available (`lead_in`); see `docs/EVENT_LEAD_IN.md`.
+- On a camera that is recording in event-based mode, the event queues a clip: the pre-recording window plus the post-trigger duration. On any other camera the event is logged without a clip.
+- Pre-recording uses a fixed 30 s window; it is not configurable. The buffer is made of 5 s segments and only finished segments count, so the footage before an event is typically 25 to 30 s, and a `partial` lead-in is normal. Each event that queues a clip records how much of the window was available (`lead_in`); see `docs/EVENT_LEAD_IN.md`.
 - A repeat trigger while a clip is open is logged as its own event and can queue one follow-on clip; it does not lengthen the open clip. See `docs/EVENT_FOLLOW_ON.md`.
 - Events appear on the timeline and in the Event Log. Labels without their own icon show a bell. Markers that are close together share one marker with a count; the tooltip shows camera, label, trigger time, duration and lead-in.
 - At most 2 captures are active per camera. Triggers that cannot be admitted get 429 and are logged.

@@ -15,6 +15,10 @@ Events that queued a capture carry an optional `lead_in` object in `cameras.json
 
 Events logged without a capture (camera not recording in event mode) have no `lead_in`. Files written before this field existed load unchanged.
 
+## What to expect
+
+A typical lead-in is about 25 to 30 s, and `partial` is the normal status. The ring is made of 5 s segments that are indexed when they finish, so the segment still being written when the trigger arrives is not part of the window. `full` happens only when a trigger lands just after a segment closes. In a test with an idle test-pattern camera, two events declared 24.5 s and 25.4 s of the 30 s requested, both `partial`.
+
 ## Limits
 
 - **Declared, not measured.** Segment times come from segment file names and the segmenter's CSV, as elsewhere in event evidence. They are not checked against media timestamps, so `declared_seconds` is what the buffer index claims, not a verified duration of video.
