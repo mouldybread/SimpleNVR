@@ -180,8 +180,10 @@ function eventLeadInText(event) {
   return `Lead-in: ${eventSecondsText(declared)} s declared of ${eventSecondsText(requested)} s requested (${status})`;
 }
 // Trigger time with date and the local time zone abbreviation (distinguishes the repeated DST hour).
+// Only ISO 8601 timestamps are accepted: the server sends RFC 3339, and the browser's legacy date
+// parser would otherwise turn arbitrary text into a plausible-looking date.
 function eventTriggerTimeText(startTime) {
-  if (typeof startTime !== 'string' || !startTime.trim()) return 'unknown time';
+  if (typeof startTime !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(startTime)) return 'unknown time';
   const date = new Date(startTime);
   if (!Number.isFinite(date.getTime())) return 'unknown time';
   return date.toLocaleString(undefined, {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'});
