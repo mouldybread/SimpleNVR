@@ -77,7 +77,7 @@ function muteIcons(){
 function muteButtonResetsWhenTheGridIsRebuilt(){
  for(const cameras of ['[]',"['a']"]){
   const h=harness(),m=h.buttons['mute-all-btn'];
-  h.buttons['video-grid']={innerHTML:'',style:{}};
+  h.buttons['video-grid']={innerHTML:'',style:{},appendChild(n){return n;}};
   h.document.createElement=()=>({style:{},children:[],className:'',textContent:'',innerHTML:'',appendChild(n){this.children.push(n);return n;}});
   if(h.run('typeof cameraColorMap')==='undefined')h.c.cameraColorMap={};
   h.run("currentDate=new Date(2026,10,10);allCameras=[{id:'a',name:'A'}];selectedCameras="+cameras+";videoPlayers=[]");
