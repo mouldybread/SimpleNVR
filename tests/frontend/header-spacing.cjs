@@ -8,7 +8,7 @@ const inline=re=>{const m=html.match(re);assert.ok(m,String(re));return m[1];};
 const px=(text,re)=>{const m=text.match(re);assert.ok(m,String(re));return Number(m[1]);};
 
 function boxPaddings(){
- assert.ok(inline(/<div class="section-header" style="([^"]*)"/).includes('padding: 5px 20px;'));
+ assert.ok(inline(/<div class="section-header" style="([^"]*)"/).includes('padding: 15px 20px 5px;'));
  assert.ok(inline(/<div class="timeline-controls" style="([^"]*)"/).includes('padding: 8px 15px;'));
  assert.ok(inline(/<div class="header-transport-box" style="([^"]*)"/).includes('padding: 5px 15px;'));
 }
@@ -20,7 +20,12 @@ function controlsHaveNoVerticalMargin(){
 
 function gapsAroundTheViewportAreEqual(){
  const viewportToTimeline=px(style,/#video-grid\s*\{[^}]*margin-bottom:\s*(\d+)px/);
- const headerBottom=px(inline(/<div class="section-header" style="([^"]*)"/),/padding:\s*(\d+)px \d+px;/);
+ const padding=inline(/<div class="section-header" style="([^"]*)"/).match(/padding:\s*(\d+)px\s+\d+px\s+(\d+)px;/);
+ assert.ok(padding,'header padding is top, sides, bottom');
+ const headerTop=Number(padding[1]),headerBottom=Number(padding[2]);
+ const sectionTop=px(style,/\.section\s*\{[^}]*padding:\s*(\d+)px/);
+ const headerMarginTop=px(style,/\.section-header\s*\{[^}]*margin:\s*(-?\d+)px/);
+ assert.equal(sectionTop+headerMarginTop+headerTop,viewportToTimeline,'above the top bar equals viewport to timeline');
  const contentTop=px(layout,/#playback-content\s*\{\s*margin-top:\s*(\d+)px/);
  assert.equal(headerBottom+contentTop,viewportToTimeline,'top bar to viewport equals viewport to timeline');
  const timelineBottom=px(style,/\.timeline-container\s*\{[^}]*margin-bottom:\s*(\d+)px/);
@@ -29,4 +34,4 @@ function gapsAroundTheViewportAreEqual(){
 }
 
 for(const t of [boxPaddings,controlsHaveNoVerticalMargin,gapsAroundTheViewportAreEqual])t();
-console.log('PASS header spacing: compact box paddings and no vertical control margins; bar-to-viewport, viewport-to-timeline and under-timeline gaps are equal');
+console.log('PASS header spacing: compact box paddings and no vertical control margins; the gaps above the top bar, bar-to-viewport, viewport-to-timeline and under-timeline are equal');
