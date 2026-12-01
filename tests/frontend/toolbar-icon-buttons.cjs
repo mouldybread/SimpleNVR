@@ -10,7 +10,7 @@ const attr=(tag,name)=>{const m=tag.match(new RegExp('\\s'+name+'="([^"]*)"'));r
 const button=id=>{const m=html.match(new RegExp('<button\\b[^>]*\\bid="'+id+'"[^>]*>([\\s\\S]*?)</button>'));assert.ok(m,id);return {tag:m[0],text:m[1]};};
 
 function markup(){
- for(const [id,text,label,onclick] of [['play-pause',PLAY,'Play recordings','togglePlayPause()'],['mute-all-btn',MUTED,'Mute All','toggleMuteAll()'],['fullscreen-btn',FULL,'Fullscreen','toggleFullscreen()']]){
+ for(const [id,text,label,onclick] of [['play-pause',PLAY,'Play recordings','togglePlayPause()'],['mute-all-btn',MUTED,'Unmute All','toggleMuteAll()'],['fullscreen-btn',FULL,'Fullscreen','toggleFullscreen()']]){
   const b=button(id);
   assert.equal(b.text,text,id);
   assert.doesNotMatch(b.text,/[A-Za-z]/,id+' is icon only');
@@ -57,13 +57,13 @@ function muteIcons(){
  h.c.a={muted:true};h.c.b={muted:true};h.run('videoPlayers=[a,b,null]');
  h.c.toggleMuteAll();
  assert.equal(h.c.a.muted,false);assert.equal(h.c.b.muted,false);
- assert.equal(m.textContent,SOUND);assert.equal(m.attributes['aria-label'],'Unmute All');assert.equal(m.attributes.title,'Unmute All');
+ assert.equal(m.textContent,SOUND);assert.equal(m.attributes['aria-label'],'Mute All');assert.equal(m.attributes.title,'Mute All');
  h.c.toggleMuteAll();
  assert.equal(h.c.a.muted,true);assert.equal(h.c.b.muted,true);
- assert.equal(m.textContent,MUTED);assert.equal(m.attributes['aria-label'],'Mute All');assert.equal(m.attributes.title,'Mute All');
+ assert.equal(m.textContent,MUTED);assert.equal(m.attributes['aria-label'],'Unmute All');assert.equal(m.attributes.title,'Unmute All');
  h.c.a.muted=false;h.c.b.muted=true;h.c.toggleMuteAll();
  assert.equal(h.c.a.muted,true);assert.equal(h.c.b.muted,true,'a mixed state mutes everything, as before');
- assert.equal(m.textContent,MUTED);
+ assert.equal(m.textContent,MUTED);assert.equal(m.attributes['aria-label'],'Unmute All');
 }
 
 function noInnerHtmlInChangedFunctions(){
