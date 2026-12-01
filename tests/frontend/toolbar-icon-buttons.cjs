@@ -39,7 +39,7 @@ function harness(){
  const document={readyState:'loading',addEventListener(){},getElementById:id=>buttons[id]||null};
  const c=vm.createContext({console,document,setTimeout(){return 1;},clearTimeout(){}});
  vm.runInContext(source,c);
- return {c,buttons,run:code=>vm.runInContext(code,c)};
+ return {c,buttons,document,run:code=>vm.runInContext(code,c)};
 }
 
 function playPauseIcons(){
@@ -74,12 +74,38 @@ function muteIcons(){
  assert.equal(m.textContent,MUTED);assert.equal(m.attributes['aria-label'],'Unmute All');
 }
 
+function muteButtonResetsWhenTheGridIsRebuilt(){
+ for(const cameras of ['[]',"['a']"]){
+  const h=harness(),m=h.buttons['mute-all-btn'];
+  h.buttons['video-grid']={innerHTML:'',style:{}};
+  h.document.createElement=()=>({style:{},children:[],className:'',textContent:'',innerHTML:'',appendChild(n){this.children.push(n);return n;}});
+  if(h.run('typeof cameraColorMap')==='undefined')h.c.cameraColorMap={};
+  h.run("currentDate=new Date(2026,10,10);allCameras=[{id:'a',name:'A'}];selectedCameras="+cameras+";videoPlayers=[]");
+  m.textContent=SOUND;m.attributes['aria-label']='Mute All';m.attributes.title='Mute All';
+  h.c.updateVideoGrid();
+  assert.equal(m.textContent,MUTED,'cameras '+cameras);
+  assert.equal(m.attributes['aria-label'],'Unmute All');assert.equal(m.attributes.title,'Unmute All');
+  if(cameras!=='[]'){
+   assert.equal(h.run('videoPlayers.length'),1);
+   assert.equal(h.run('videoPlayers.every(v=>v.muted)'),true,'the rebuilt videos are muted, which the button now shows');
+  }
+ }
+}
+
+function emptyGridLeavesTheMuteButtonAlone(){
+ const h=harness(),m=h.buttons['mute-all-btn'];
+ h.run('videoPlayers=[]');h.c.toggleMuteAll();
+ assert.equal(m.textContent,MUTED);assert.deepEqual(m.attributes,{});
+ h.run('videoPlayers=[null]');h.c.toggleMuteAll();
+ assert.equal(m.textContent,MUTED);assert.deepEqual(m.attributes,{});
+}
+
 function noInnerHtmlInChangedFunctions(){
  const cut=(text,from,to)=>{const s=text.indexOf(from),e=text.indexOf(to,s);assert.ok(s>-1&&e>s,from);return text.slice(s,e);};
  const seek=read('web/static/js/playback-seek-session.js'),controls=read('web/static/js/playback-video-controls.js');
- for(const body of [cut(seek,'function setPlaybackButton()','function stopMediaPlayback'),cut(controls,'function toggleMuteAll()','function updateVideoGrid')])
+ for(const body of [cut(seek,'function setPlaybackButton()','function stopMediaPlayback'),cut(controls,'function setMuteButton(','function updateVideoGrid')])
   assert.doesNotMatch(body,/innerHTML|insertAdjacentHTML|outerHTML/);
 }
 
-for(const t of [markup,order,playPauseIcons,retryMessageNamesThePlayButton,muteIcons,noInnerHtmlInChangedFunctions])t();
-console.log('PASS toolbar icon buttons: icon-only Play, Mute and Fullscreen keep ids, order and handlers; title and aria-label follow state; retry message names the Play button; no innerHTML');
+for(const t of [markup,order,playPauseIcons,retryMessageNamesThePlayButton,muteIcons,muteButtonResetsWhenTheGridIsRebuilt,emptyGridLeavesTheMuteButtonAlone,noInnerHtmlInChangedFunctions])t();
+console.log('PASS toolbar icon buttons: icon-only Play, Mute and Fullscreen keep ids, order and handlers; title and aria-label follow state; mute button resets when the grid is rebuilt; retry message names the Play button; no innerHTML');
