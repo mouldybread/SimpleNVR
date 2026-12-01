@@ -47,7 +47,15 @@ function eventLogHasTheTitleAboveItsFilters() {
   assert.ok(title > 0 && filters > title && refresh > filters, 'title, then the drop downs, then the buttons');
   const row = events.slice(events.lastIndexOf('<div', filters), refresh);
   assert.ok(!row.includes('<h2'), 'the title is not inside the filter row');
-  assert.match(events, /<div style="flex: 1;"><\/div>\s*<button id="clear-filters-btn"/, 'a spacer keeps the buttons on the right');
+  assert.match(events, /<div style="flex: 1;"><\/div>\s*<button id="(?:clear-all-events-btn|clear-filters-btn)"/, 'a spacer keeps the buttons on the right');
+}
+
+function eventLogClearButtonsAreDistinct() {
+  assert.match(events, /<button id="clear-filters-btn"[^>]*>Reset Filters<\/button>/, 'the filter reset button is labelled Reset Filters');
+  assert.doesNotMatch(events, /<button id="clear-filters-btn"[^>]*>\s*Clear\s*<\/button>/, 'the filter reset button is not labelled just Clear');
+  assert.match(events, /<button id="clear-all-events-btn"[^>]*>[^<]*Clear All Events<\/button>/, 'the Event Log has a Clear All Events button');
+  assert.match(events, /getElementById\('clear-all-events-btn'\)\.onclick = \(\) => openClearEventsModal\(\)/, 'it opens the existing confirmation dialog');
+  assert.match(events, /getElementById\('clear-filters-btn'\)\.onclick = clearFilters/, 'Reset Filters only resets filters');
 }
 
 class El {
@@ -91,6 +99,7 @@ const tests = [
   ['every static modal has the close button then the title', everyStaticModalHasTheCloseButtonThenTheTitle],
   ['script-built modals have the close button then the title', scriptBuiltModalsHaveTheCloseButtonThenTheTitle],
   ['Event Log has the title above its filters', eventLogHasTheTitleAboveItsFilters],
+  ['Event Log Reset Filters and Clear All Events buttons are distinct', eventLogClearButtonsAreDistinct],
   ['MQTT Enabled checkbox is green and footer buttons match', mqttCheckboxIsGreenAndFooterButtonsMatch]
 ];
 
