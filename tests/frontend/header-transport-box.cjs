@@ -32,7 +32,9 @@ function styledLikeTheOtherBoxes(){
  const style=attr(transport[0][0],'style');
  assert.ok(style.includes('background: '+decl('background')+';'));
  assert.ok(style.includes('border-radius: '+decl('border-radius')+';'));
- assert.equal(style,attr(icons[0][0],'style'),'same style as the icon box');
+ const iconStyle=attr(icons[0][0],'style');
+ assert.ok(style.includes('padding: 10px 15px;'),'vertical padding so the box is not cramped when it wraps onto its own row');
+ assert.equal(style.replace('padding: 10px 15px;','padding: 0 15px;'),iconStyle,'otherwise the same style as the icon box');
 }
 
 for(const t of [oneBoxWithPlayMuteFullscreen,outsideTheCameraControlBox,styledLikeTheOtherBoxes])t();
