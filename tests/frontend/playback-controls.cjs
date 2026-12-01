@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const PLAY='\u25B6\uFE0F',PAUSE='\u23F8\uFE0F';
 const source=['web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js'].map(f=>fs.readFileSync(f,'utf8')).join('');
 class Video {
  constructor(){this.listeners=new Map();this.style={};this.message={style:{}};this.parentElement={querySelector:()=>this.message};this.duration=60;this.currentTime=0;this.ended=false;this.plays=0;this.pauses=0;this.nextPlay=null;this.assignments=[];}
@@ -11,7 +12,7 @@ class Video {
 }
 function harness(next=true){
  const timers=new Map(),errors=[],handlers=new Map();let id=0;
- const button={textContent:'Play',attributes:{'aria-label':'Play recordings'},setAttribute(k,v){this.attributes[k]=v;}};
+ const button={textContent:PLAY,attributes:{'aria-label':'Play recordings',title:'Play recordings'},setAttribute(k,v){this.attributes[k]=v;}};
  const video=new Video(),container={innerHTML:'',style:{}};
  const document={readyState:'loading',addEventListener(name,fn){handlers.set(name,fn);},getElementById(name){return name==='play-pause'?button:name==='video-grid'?container:null;}};
  const c=vm.createContext({console,document,testVideo:video,showError:m=>errors.push(m),setTimeout(fn,delay){const key=++id;timers.set(key,{fn,delay});return key;},clearTimeout(key){timers.delete(key);}});
@@ -22,7 +23,7 @@ function harness(next=true){
  c.segments=[segment(0,60,'/one.mp4'),...(next?[segment(60,120,'/two.mp4')]:[])];run('timelineSegments=segments');
  function flush(delay){for(const [key,timer]of [...timers])if(timer.delay===delay){timers.delete(key);timer.fn();}}
  function seek(seconds=5){c.seekToTime(new Date(start+seconds*1000));flush(100);flush(0);flush(10);}
- function state(playing){assert.equal(run('isPlaying'),playing);assert.equal(button.textContent,playing?'Pause':'Play');assert.equal(button.attributes['aria-label'],playing?'Pause recordings':'Play recordings');}
+ function state(playing){assert.equal(run('isPlaying'),playing);assert.equal(button.textContent,playing?PAUSE:PLAY);assert.equal(button.attributes['aria-label'],playing?'Pause recordings':'Play recordings');assert.equal(button.attributes.title,button.attributes['aria-label']);}
  function key(code,tag='BODY',extra={}){const e={code,target:{tagName:tag},prevented:false,preventDefault(){this.prevented=true;},...extra};handlers.get('keydown')(e);return e;}
  return {c,run,button,video,timers,errors,flush,seek,state,key};
 }

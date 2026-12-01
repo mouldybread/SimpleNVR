@@ -17,7 +17,7 @@ def playing(path=edge.FIRST):
 def denied():
     return {"path": edge.AUDIO, "active": False, "muted": False, "volume": 1, "readyState": 1,
             "error": None, "sessions": 1, "paused": True, "playingIntent": False,
-            "text": "Playback could not start; press Play to retry or select another time",
+            "text": "Playback could not start; press the Play recordings button to retry or select another time",
             "observer": {"version": 1, "installed": True, "document": "/", "dropped": 0}, "events": []}
 
 

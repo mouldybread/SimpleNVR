@@ -6,13 +6,14 @@
     <title>SimpleNVR</title>
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="/static/modal-titlebar.css">
+    <link rel="stylesheet" href="/static/header-layout.css">
 </head>
 <body>
     <div class="container">
         <section class="section" id="playback-section">
-            <div class="section-header" style="padding: 10px 20px; display: flex; align-items: center; gap: 20px;">
-                <h1 style="margin: 0; line-height: 1; flex-shrink: 0;">🔴SimpleNVR</h1>
-                <div class="timeline-controls" style="flex: 1; margin: 0; display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
+            <div class="section-header" style="padding: 15px 20px 5px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap;">
+                <h1 style="margin: 0 auto 0 0; line-height: 1; flex-shrink: 0;">🔴SimpleNVR</h1>
+                <div class="timeline-controls" style="margin: 0; padding: 8px 15px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
                     <div class="control-group" style="display: flex; align-items: center; gap: 8px;"><label>Cameras:</label><div id="timeline-camera-selector" style="min-width: 200px;"></div></div>
                     <div class="control-group" style="display: flex; align-items: center; gap: 8px;"><label>Date:</label><input type="date" id="timeline-date-picker"></div>
                     <div class="control-group" style="display: flex; align-items: center; gap: 8px;">
@@ -21,17 +22,19 @@
                             <option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
                         </select>
                     </div>
-                    <div class="control-group" style="margin-left: auto; display: flex; align-items: center; gap: 8px;">
-                        <button id="play-pause" type="button" class="btn btn-small" aria-label="Play recordings" aria-controls="video-grid" onclick="togglePlayPause()">Play</button>
-                        <button id="mute-all-btn" class="btn btn-small" onclick="toggleMuteAll()">🔇 Mute All</button>
-                        <button id="fullscreen-btn" class="btn btn-small" onclick="toggleFullscreen()">⛶ Fullscreen</button>
-                    </div>
                 </div>
-                <button onclick="openEventsModal()" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="View Events">📋</button>
-                <button id="download-btn" type="button" onclick="openExportPanel()" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Export range" aria-label="Export range" aria-controls="export-panel" aria-expanded="false">📤</button>
-                <button onclick="openCameraSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Cameras" aria-label="Cameras">📹</button>
-                <button onclick="openSessionSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Session Settings">🔒</button>
-                <button type="button" onclick="openMQTTSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="MQTT Settings" aria-label="MQTT Settings">📡</button>
+                <div class="header-transport-box" style="display: flex; align-items: center; align-self: stretch; gap: 10px; padding: 5px 15px; background: #1f1f1f; border-radius: 8px; flex-shrink: 0;">
+                    <button id="play-pause" type="button" class="btn btn-small" aria-label="Play recordings" title="Play recordings" aria-controls="video-grid" onclick="togglePlayPause()">▶️</button>
+                    <button id="mute-all-btn" type="button" class="btn btn-small" aria-label="Unmute All" title="Unmute All" onclick="toggleMuteAll()">🔇</button>
+                    <button id="fullscreen-btn" type="button" class="btn btn-small" aria-label="Fullscreen" title="Fullscreen" onclick="toggleFullscreen()">⛶</button>
+                </div>
+                <div class="header-icon-box" style="display: flex; align-items: center; align-self: stretch; gap: 10px; padding: 0 15px; background: #1f1f1f; border-radius: 8px; flex-shrink: 0;">
+                    <button onclick="openEventsModal()" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="View Events">📋</button>
+                    <button id="download-btn" type="button" onclick="openExportPanel()" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Export range" aria-label="Export range" aria-controls="export-panel" aria-expanded="false">📤</button>
+                    <button onclick="openCameraSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Cameras" aria-label="Cameras">📹</button>
+                    <button onclick="openSessionSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Session Settings">🔒</button>
+                    <button type="button" onclick="openMQTTSettings();" style="background: none; border: none; color: #4CAF50; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="MQTT Settings" aria-label="MQTT Settings">📡</button>
+                </div>
             </div>
             <div class="section-content" id="playback-content"><div id="fullscreen-wrapper"><div id="video-grid" class="video-grid"></div><div class="timeline-container"><canvas id="timeline-canvas"></canvas><div id="timeline-range-overlay" class="timeline-range-overlay" hidden></div></div></div>
                 <div id="export-panel" class="export-panel" role="region" aria-labelledby="export-panel-title" hidden>

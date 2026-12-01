@@ -16,8 +16,10 @@ function scheduleVideoTask(fn,delay,generation) {
 function setPlaybackButton() {
   const button=document.getElementById('play-pause');
   if (button) {
-    button.textContent=isPlaying?'Pause':'Play';
-    button.setAttribute?.('aria-label',isPlaying?'Pause recordings':'Play recordings');
+    const label=isPlaying?'Pause recordings':'Play recordings';
+    button.textContent=isPlaying?'\u23F8\uFE0F':'\u25B6\uFE0F';
+    button.setAttribute?.('aria-label',label);
+    button.setAttribute?.('title',label);
   }
 }
 function stopMediaPlayback(message,video) {
@@ -49,7 +51,7 @@ function playSession(session) {
     if (!session.valid() || !isPlaying || intent!==playbackIntentVersion || token!==session.playToken) return;
     playbackIntentVersion++;isPlaying=false;
     videoPlayers.forEach(player=>{if(player)player.pause();});
-    setPlaybackButton();playbackError('Playback could not start; press Play to retry or select another time');
+    setPlaybackButton();playbackError('Playback could not start; press the Play recordings button to retry or select another time');
   };
   try {
     const result=session.video.play();

@@ -20,14 +20,21 @@ function toggleFullscreen() {
   const container=document.getElementById('fullscreen-wrapper'); if (!container) return;
   const promise=document.fullscreenElement?document.exitFullscreen():container.requestFullscreen(); promise.catch(error=>console.error('Fullscreen failed:',error));
 }
+function setMuteButton(allMuted) {
+  const button=document.getElementById('mute-all-btn'); if (!button) return;
+  const label=allMuted?'Unmute All':'Mute All';
+  button.textContent=allMuted?'\uD83D\uDD07':'\uD83D\uDD0A'; button.setAttribute('aria-label',label); button.setAttribute('title',label);
+}
 function toggleMuteAll() {
-  const muted=videoPlayers.filter(Boolean).every(video=>video.muted); videoPlayers.forEach(video=>{ if (video) video.muted=!muted; });
-  const button=document.getElementById('mute-all-btn'); if (button) button.textContent=muted?'🔊 Unmute All':'🔇 Mute All';
+  const players=videoPlayers.filter(Boolean); if (!players.length) return;
+  const muted=players.every(video=>video.muted); players.forEach(video=>{ video.muted=!muted; });
+  setMuteButton(!muted);
 }
 function updateVideoGrid() {
   const container=document.getElementById('video-grid'); if (!container) return;
   cancelPlaybackTasks(); isPlaying=false;setPlaybackButton();isUpdatingGrid=true; videoPlayers.forEach(video=>{ if (video) { video.pause(); video.removeAttribute('src'); } });
   container.innerHTML=''; videoPlayers=[];
+  setMuteButton(true);
   const ordered=getOrderedSelectedCameras(), count=ordered.length;
   if (!count) { container.innerHTML='<div style="padding:40px;text-align:center;color:#888;font-size:18px;">Select cameras to begin playback</div>'; isUpdatingGrid=false; return; }
   const columns=count===1?1:count<=4?2:count<=9?3:4;
