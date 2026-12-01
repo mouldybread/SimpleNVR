@@ -38,7 +38,8 @@ function createEventsModal() {
             <option value="10" selected>10 events</option><option value="25">25 events</option><option value="50">50 events</option><option value="100">100 events</option><option value="all">All events</option>
           </select>
           <div style="flex: 1;"></div>
-          <button id="clear-filters-btn" class="btn btn-small" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Clear</button>
+          <button id="clear-all-events-btn" type="button" class="btn btn-danger" title="Permanently delete event records (recordings are kept)" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">🗑️ Clear All Events</button>
+          <button id="clear-filters-btn" type="button" class="btn btn-small" title="Reset the filters above; does not delete events" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Reset Filters</button>
           <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">🔄 Refresh</button>
         </div>
         <div id="events-info" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 10px; background: #1a1a1a; border-radius: 4px;">
@@ -58,6 +59,7 @@ function createEventsModal() {
   document.getElementById('events-filter-type').onchange = applyFilters;
   document.getElementById('events-filter-date').onchange = applyFilters;
   document.getElementById('events-per-page').onchange = changeEventsPerPage;
+  document.getElementById('clear-all-events-btn').onclick = () => openClearEventsModal();
   document.getElementById('clear-filters-btn').onclick = clearFilters;
   document.getElementById('refresh-events-btn').onclick = refreshEventsList;
   document.getElementById('first-page-btn').onclick = goToFirstPage;
