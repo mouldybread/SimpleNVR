@@ -52,6 +52,14 @@ function playPauseIcons(){
  assert.equal(b.textContent,PLAY);assert.equal(b.attributes.title,'Play recordings');
 }
 
+function retryMessageNamesThePlayButton(){
+ const seek=read('web/static/js/playback-seek-session.js');
+ const label=attr(button('play-pause').tag,'aria-label');
+ assert.equal(label,'Play recordings');
+ assert.ok(seek.includes("playbackError('Playback could not start; press the "+label+" button to retry or select another time')"),'the retry message names the Play button by its accessible name');
+ assert.ok(!seek.includes('press Play to retry'));
+}
+
 function muteIcons(){
  const h=harness(),m=h.buttons['mute-all-btn'];
  h.c.a={muted:true};h.c.b={muted:true};h.run('videoPlayers=[a,b,null]');
@@ -73,5 +81,5 @@ function noInnerHtmlInChangedFunctions(){
   assert.doesNotMatch(body,/innerHTML|insertAdjacentHTML|outerHTML/);
 }
 
-for(const t of [markup,order,playPauseIcons,muteIcons,noInnerHtmlInChangedFunctions])t();
-console.log('PASS toolbar icon buttons: icon-only Play, Mute and Fullscreen keep ids, order and handlers; title and aria-label follow state; no innerHTML');
+for(const t of [markup,order,playPauseIcons,retryMessageNamesThePlayButton,muteIcons,noInnerHtmlInChangedFunctions])t();
+console.log('PASS toolbar icon buttons: icon-only Play, Mute and Fullscreen keep ids, order and handlers; title and aria-label follow state; retry message names the Play button; no innerHTML');

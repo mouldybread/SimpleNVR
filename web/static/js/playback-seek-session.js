@@ -51,7 +51,7 @@ function playSession(session) {
     if (!session.valid() || !isPlaying || intent!==playbackIntentVersion || token!==session.playToken) return;
     playbackIntentVersion++;isPlaying=false;
     videoPlayers.forEach(player=>{if(player)player.pause();});
-    setPlaybackButton();playbackError('Playback could not start; press Play to retry or select another time');
+    setPlaybackButton();playbackError('Playback could not start; press the Play recordings button to retry or select another time');
   };
   try {
     const result=session.video.play();
