@@ -45,8 +45,9 @@ function placedBesideEvents() {
   const eventsEnd = eventsMatch.index + eventsMatch[0].length;
   assert.match(html.slice(eventsEnd, exportMatch.index), /^\s*$/, 'the export button directly follows Events');
   assert.ok(exportMatch.index < camerasMatch.index, 'the export button comes before Cameras');
-  const toolbarEnd = html.indexOf('</div>\n                </div>', html.indexOf('id="fullscreen-btn"'));
-  assert.ok(toolbarEnd !== -1 && exportMatch.index > toolbarEnd, 'the old toolbar no longer holds the button');
+  const transport = html.match(/<div class="header-transport-box"[^>]*>([\s\S]*?)<\/div>/);
+  assert.ok(transport && !transport[1].includes('download-btn'), 'the playback box no longer holds the export button');
+  assert.ok(html.indexOf('id="fullscreen-btn"') < exportMatch.index);
 }
 
 function clickRunsTheSameHandler() {

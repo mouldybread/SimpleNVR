@@ -24,12 +24,11 @@ function markup(){
 }
 
 function order(){
- const group=html.indexOf('margin-left: auto; display: flex; align-items: center; gap: 8px;');
- assert.ok(group>-1);
- const block=html.slice(group,html.indexOf('</div>',group));
- const pos=['play-pause','mute-all-btn','fullscreen-btn'].map(id=>block.indexOf('id="'+id+'"'));
- assert.ok(pos[0]>-1&&pos[0]<pos[1]&&pos[1]<pos[2],'play, mute, fullscreen keep their order and group');
- assert.ok(!block.includes('download-btn'));
+ const box=html.match(/<div class="header-transport-box"[^>]*>([\s\S]*?)<\/div>/);
+ assert.ok(box);
+ const pos=['play-pause','mute-all-btn','fullscreen-btn'].map(id=>box[1].indexOf('id="'+id+'"'));
+ assert.ok(pos[0]>-1&&pos[0]<pos[1]&&pos[1]<pos[2],'play, mute, fullscreen keep their order and box');
+ assert.ok(!box[1].includes('download-btn'));
  assert.ok(html.indexOf('id="fullscreen-btn"')<html.indexOf('id="download-btn"'));
 }
 
