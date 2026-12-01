@@ -68,4 +68,4 @@ constant work when skipped contents grow, the skipped-day budget and read failur
 observation. Checkpoint 5 was accepted on
 `fa6f7854574c1378b029c37774fa31711b43c50a`, run 45676664390, with all eight
 required checks successful (check-run verification only; job logs were not
-inspected). See [CHECKPOINT5_READINESS.md](CHECKPOINT5_READINESS.md).
+inspected).

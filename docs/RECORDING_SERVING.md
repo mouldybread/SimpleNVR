@@ -68,6 +68,4 @@ verification: the assistant has not compiled or run these changes.
 
 Checkpoint 3 was accepted on `5887e1129f0e16dafe9c4771bf8c4d184a3fba4f`, run
 45427373922, with all eight required checks successful (check-run verification
-only; job logs were not inspected). That result covers only that head. See
-[checkpoint CI](CHECKPOINT_CI.md) and the
-[checkpoint 9 closeout record](CHECKPOINT9_CLOSEOUT.md) for the most recent full run.
+only; job logs were not inspected). That result covers only that head. See [checkpoint CI](CHECKPOINT_CI.md) for how a head is verified.
