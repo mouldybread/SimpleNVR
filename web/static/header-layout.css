@@ -5,3 +5,14 @@
     .timeline-controls .control-group select,
     .timeline-controls .control-group button { margin: 0; }
 }
+
+/* Compact top bar: no vertical margin on the controls in the camera control box or on the icon buttons. */
+.timeline-controls .control-group input,
+.timeline-controls .control-group select,
+.timeline-controls .control-group button { margin-top: 0; margin-bottom: 0; }
+.header-icon-box button { margin: 0; }
+
+/* Equal gaps: top bar to viewport (5px header padding + 10px) and under the timeline
+   (10px timeline margin + 5px section padding) are both 15px, like viewport to timeline. */
+#playback-section { padding-bottom: 5px; }
+#playback-content { margin-top: 10px; }

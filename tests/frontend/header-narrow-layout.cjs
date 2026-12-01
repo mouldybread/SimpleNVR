@@ -25,7 +25,7 @@ function narrowRulesTightenTheCameraControlRows(){
 
 function transportBoxHasRoomOnItsOwnRow(){
  const box=html.match(/<div class="header-transport-box" style="([^"]*)"/);
- assert.ok(box&&box[1].includes('padding: 10px 15px;'));
+ assert.ok(box&&box[1].includes('padding: 5px 15px;'));
 }
 
 for(const t of [stylesheetLinkedAfterStyleCss,usesTheSameBreakpointAsStyleCss,narrowRulesTightenTheCameraControlRows,transportBoxHasRoomOnItsOwnRow])t();
