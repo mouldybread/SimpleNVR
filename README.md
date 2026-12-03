@@ -2,7 +2,7 @@
 
 SimpleNVR records RTSP cameras and event streams. Use the web interface to add cameras (or import them from go2rtc), play back recordings, review events and export clips.
 
-It is deliberately lean. It leaves live viewing and sharing camera feeds to go2rtc and similar tools, and event detection to Home Assistant, rather than duplicating them.
+It is deliberately lean. It leaves live viewing and sharing camera feeds to go2rtc and similar tools, and event detection to Home Assistant, rather than duplicating that functionality.
 
 ## Install
 
