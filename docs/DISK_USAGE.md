@@ -4,8 +4,7 @@ The camera list shows one disk usage figure per camera. This describes the
 checkpoint 6 implementation. Checkpoint 6 was accepted on
 `d5f9665cc964d47daf4769dd4e774bad9d55f406`, run 45686302269, with all eight
 required checks successful (check-run verification only; job logs were not
-inspected). See [readiness](CHECKPOINT6_READINESS.md) and the
-[test inventory](CHECKPOINT6_TEST_INVENTORY.md).
+inspected).
 
 ## What is counted
 

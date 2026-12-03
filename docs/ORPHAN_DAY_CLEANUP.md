@@ -81,5 +81,4 @@ and the assistant did not run the tests locally. The later documentation-only
 checkpoint 7 did not change these tests or behavior. Checkpoint 8 changes were
 accepted on `2e1b33bd4f6f23ca54339a423c0109517089cf1b`, run 45696730551, all eight
 required checks successful; it also does not change orphan cleanup. Later dead-code
-and frontend-test commits were not covered by that run. See the
-[checkpoint 9 closeout record](CHECKPOINT9_CLOSEOUT.md) for current final-head status.
+and frontend-test commits were not covered by that run.

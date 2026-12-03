@@ -8,7 +8,6 @@ const root = path.join(__dirname, '..', '..');
 const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
 const html = read('web', 'templates', 'index.html');
 const readme = read('README.md');
-const exportDoc = read('docs', 'audit', 'EXPORT_UI.md');
 
 const attr = (tag, name) => { const m = tag.match(new RegExp('\\s' + name + '="([^"]*)"')); return m ? m[1] : null; };
 const exportMatch = html.match(/<button\b[^>]*\bid="download-btn"[^>]*>([\s\S]*?)<\/button>/);
@@ -65,9 +64,7 @@ function panelStillPresent() {
 
 function docsDescribeTheNewButton() {
   assert.doesNotMatch(readme, /Export range in the playback toolbar/);
-  assert.doesNotMatch(exportDoc, /playback toolbar's Export range/);
   assert.ok(readme.includes('📤'));
-  assert.ok(exportDoc.includes('📤'));
 }
 
 for (const t of [theButtonsExist, singleEntryPoint, emojiButtonMarkup, placedBesideEvents, clickRunsTheSameHandler, panelStillPresent, docsDescribeTheNewButton]) t();

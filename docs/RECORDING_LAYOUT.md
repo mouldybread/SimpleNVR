@@ -223,9 +223,6 @@ Committed scanner regressions cover more than 20,000 physical files, 34 cameras,
 exact candidate/folder limits, boundaries, offsets, malformed/wrong-day names,
 metadata failures and cancellation. Checkpoint 5 adds 34-camera retention work
 comparisons, exact deletion bounds and day-level failure/preservation evidence.
-See the [test inventory](CHECKPOINT5_TEST_INVENTORY.md) and
-[readiness reconciliation](CHECKPOINT5_READINESS.md) for source-level mappings;
-these are not claims of successful execution on the current head.
 
 Limits that remain:
 

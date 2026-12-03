@@ -36,6 +36,3 @@ pruning when the filesystem is at or above the trigger (see
 [FILESYSTEM_PRUNING.md](FILESYSTEM_PRUNING.md)). They run as separate jobs behind the
 same exclusive media lease, so they never delete at the same time. A camera with no age
 limit is still subject to ceiling pruning, apart from its newest day folder.
-
-The audit notes in `docs/audit/RETENTION_POLICY.md` and `docs/audit/EVENT_RETENTION.md`
-still describe 0 as the seven-day default; this document replaces that rule.
