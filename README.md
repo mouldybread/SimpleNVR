@@ -60,8 +60,6 @@ Deleted recordings cannot be recovered. Recording never stops because of the cei
 
 Disk Usage per camera shows "Unavailable" if the folders could not be fully read. Refresh the page after a restart if it takes a while.
 
-See [retention](docs/RETENTION_MAX_AGE.md), [disk usage](docs/DISK_USAGE.md) and [filesystem pruning](docs/FILESYSTEM_PRUNING.md).
-
 ## Export video
 
 1. Select the cameras to export (up to 8).
@@ -90,7 +88,7 @@ Events mark moments on the timeline and, for event-based cameras, start a clip w
 
 Click 📋 to review events. Clear All Events removes event records only, never recordings.
 
-### Home Assistant (HTTP)
+### Home Assistant and other systems (HTTP)
 
 Create an event token:
 
@@ -98,7 +96,32 @@ Create an event token:
 docker compose run --rm simplenvr auth rotate-event-token
 ```
 
-The token is shown once. Store it in Home Assistant secrets. Send `POST /api/events/trigger` with the header `Authorization: Bearer TOKEN`. The token can only trigger events. Home Assistant must be able to reach SimpleNVR over HTTPS with a certificate it trusts. Creating a new token signs everyone out.
+The token is shown once. Store it in your secrets, for example Home Assistant secrets. Creating a new token signs everyone out of the dashboard.
+
+To trigger an event, send `POST /api/events/trigger` with these headers and a JSON body:
+
+```text
+Authorization: Bearer TOKEN
+Content-Type: application/json
+```
+
+```json
+{
+  "camera_name": "Front Door",
+  "label": "Person Detected",
+  "start_time": "2026-12-03T11:30:00Z",
+  "duration_seconds": 30
+}
+```
+
+- `camera_name` must match one camera exactly (up to 256 characters).
+- `label` is up to 128 characters.
+- `start_time` is an RFC 3339 time.
+- `duration_seconds` is 1 to 3600.
+
+A successful reply includes `event_id`, `recording_queued` and `lead_in`, and may include `follow_on` (`pending` or `dropped`). Errors: `404` unknown camera, `409` more than one camera with that name, `429` or `503` try again shortly (with `Retry-After`), and a storage error if the disk is too full to record.
+
+The token can only trigger events. The sender must reach SimpleNVR over HTTPS with a certificate it trusts.
 
 ### MQTT
 
