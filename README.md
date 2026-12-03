@@ -1,6 +1,8 @@
 # SimpleNVR
 
-SimpleNVR records RTSP cameras with FFmpeg. Use the web interface to add cameras, watch live and recorded video, review events and export MP4 clips.
+SimpleNVR records RTSP cameras and event streams. Use the web interface to add cameras (or import them from go2rtc), play back recordings, review events and export clips.
+
+It is deliberately lean. It leaves live viewing and sharing camera feeds to go2rtc and similar tools, and event detection to Home Assistant, rather than duplicating them.
 
 ## Install
 
