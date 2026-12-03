@@ -4,7 +4,7 @@ SimpleNVR records RTSP cameras with FFmpeg. Use the web interface to manage came
 
 ## Install with Docker Compose
 
-Use the image from GitHub Container Registry. The current release is `v0.3.0`, which adds MQTT event triggers, an automatic disk-usage ceiling and a server-side export queue, on top of built-in authentication and server-prepared exports. An image's release workflow must finish publishing before it can be pulled.
+Use the image from GitHub Container Registry. The current release is `v0.3.0`, which adds MQTT event triggers, an automatic disk-usage ceiling and a server-side export queue, on top of built-in authentication and server-prepared exports.
 
 The example Compose file is [docs/compose/compose.yaml](docs/compose/compose.yaml). Copy it into your install directory as `compose.yaml` before running the commands below, because its `./recordings`, `./exports` and `./certs` paths are relative to the Compose file.
 
