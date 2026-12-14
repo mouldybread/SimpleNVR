@@ -18,6 +18,12 @@ Read on 14 December 2026.
 
 API 1.20 exists on ESPHome `dev` (crash report messages). It is newer than the release tag, and this server does not have those messages, so it must not report 1.20. Re-read these values at the start of CP1 if a newer ESPHome release has appeared.
 
+Re-read on 14 December 2026 at the start of CP1: `aioesphomeapi` 46.34.0 is still the latest release, and ESPHome 2026.11.3 is still the release the ESPHome site points to. Nothing changed.
+
+## Where the CP1 message numbers come from
+
+The message ids and base field numbers in `internal/esphome/proto` (Hello, Disconnect, Ping, DeviceInfo, ListEntities request and done, SubscribeStates, DeviceCapabilities) were taken from `docs/design/esphome.md` in mouldybread/android-stream-viewer. That note says it read them from `api.proto` on `dev`, not at the 2026.11.3 tag, and that these base fields are older than the 2026.11 beta cut. `api.proto` at the tag could not be read for CP1. The first check against the tag is the `aioesphomeapi` interop run in CP2.
+
 ## Decisions
 
 - The feature is off by default. Turning it off closes port 6053 and stops advertising.
@@ -85,7 +91,7 @@ Settings are saved in `/recordings/cameras.json` through `persistedDocument` (`f
 
 - `decodeState` decodes without rejecting unknown top-level keys. An older SimpleNVR build therefore starts when the file has an ESPHome key.
 - An older build does not write the key back on its next save, so the feature is off again after a rollback. That is the safe direction.
-- The on/off setting is a new top-level key. Adding it means changing `persistedDocument`, `saveAtWithWriter`, `loadAt` and the validation in `decodeState`. A missing key means off. An invalid value is an error, like the ceiling.
+- The on/off setting is a new top-level key. Adding it means changing `persistedDocument`, `saveAtWithWriter`, `loadAt` and the validation in `decodeState`. A missing key means off. An invalid value is an error, like the ceiling. This change lands in CP2, with the server that reads the setting.
 - The key, device name and MAC address are not stored in `cameras.json`. They go in a separate file next to the login file (CP2 and CP6).
 
 ## Threat model
@@ -100,10 +106,11 @@ Settings are saved in `/recordings/cameras.json` through `persistedDocument` (`f
 
 ## Checkpoints
 
-CP0 design and switch. CP1 protocol core. CP2 server and identity. CP3 entities and state. CP4 services (dropped). CP5 dynamic entities. CP6 encryption. CP7 discovery. CP8 page and API. CP9 end to end and docs. Details are in #35.
+CP0 design and switch. CP1 protocol core. CP2 server, identity and the on/off setting in `cameras.json`. CP3 entities and state. CP4 services (dropped). CP5 dynamic entities. CP6 encryption. CP7 discovery. CP8 page and API. CP9 end to end and docs. Details are in #35.
 
 ## Not verified yet
 
 - Go in this work has not been compiled or run by the author. CI is the first check.
+- The CP1 field numbers were not read at the 2026.11.3 tag (see above). The CP2 interop run is the first check against it.
 - Home Assistant behaviour with a non-ESP device can only be checked by hand in CP9.
 - The licence question (CC BY-NC-SA 4.0 on `LICENSE.md`) is open in #35.
