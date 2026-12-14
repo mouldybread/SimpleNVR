@@ -1,11 +1,9 @@
 package esphome
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"sync"
@@ -29,15 +27,18 @@ var ErrEncryptionRequired = errors.New("esphome: encryption is required and not 
 
 // Config is the server configuration. Zero values get defaults.
 type Config struct {
-	Addr           string // default ":6053"
-	Identity       Identity
-	AllowPlaintext bool
-	MaxClients     int           // default 4
-	HelloTimeout   time.Duration // time to send the first message, default 10s
-	IdleTimeout    time.Duration // longest quiet time after hello, default 90s
-	WriteTimeout   time.Duration // default 10s
-	RetryInterval  time.Duration // wait before listening again after an error, default 30s
-	Logf           func(format string, args ...any)
+	Addr            string // default ":6053"
+	Identity        Identity
+	AllowPlaintext  bool
+	Backend         Backend       // entities and commands; nil means no entities
+	MaxClients      int           // default 4
+	HelloTimeout    time.Duration // time to send the first message, default 10s
+	IdleTimeout     time.Duration // longest quiet time after hello, default 90s
+	WriteTimeout    time.Duration // default 10s
+	RetryInterval   time.Duration // wait before listening again after an error, default 30s
+	PollInterval    time.Duration // how often states are checked for changes, default 5s
+	CommandCooldown time.Duration // ignore switch commands this long after one finished, default 5s
+	Logf            func(format string, args ...any)
 }
 
 func (c Config) withDefaults() Config {
@@ -59,18 +60,24 @@ func (c Config) withDefaults() Config {
 	if c.RetryInterval <= 0 {
 		c.RetryInterval = 30 * time.Second
 	}
+	if c.PollInterval <= 0 {
+		c.PollInterval = 5 * time.Second
+	}
+	if c.CommandCooldown <= 0 {
+		c.CommandCooldown = 5 * time.Second
+	}
 	if c.Logf == nil {
 		c.Logf = log.Printf
 	}
 	return c
 }
 
-// Server is the ESPHome native API server. In this checkpoint it answers the
-// handshake and keeps the connection alive; it has no entities yet. Each connection
-// is served by one goroutine that is also the only writer to it. A later checkpoint
-// that pushes state from other goroutines must add a write lock.
+// Server is the ESPHome native API server. See session.go for what one connection
+// does.
 type Server struct {
-	cfg Config
+	cfg  Config
+	cmds *commandGate
+	ctx  context.Context // set by Run before any connection is accepted
 
 	mu     sync.Mutex
 	ln     net.Listener
@@ -83,7 +90,8 @@ type Server struct {
 
 // New returns a Server. Call Run once.
 func New(cfg Config) *Server {
-	return &Server{cfg: cfg.withDefaults(), conns: make(map[net.Conn]struct{}), ready: make(chan struct{})}
+	cfg = cfg.withDefaults()
+	return &Server{cfg: cfg, cmds: newCommandGate(cfg.CommandCooldown), conns: make(map[net.Conn]struct{}), ready: make(chan struct{})}
 }
 
 // Ready is closed when the server is listening.
@@ -111,6 +119,7 @@ func (s *Server) Run(ctx context.Context) error {
 	if err := s.cfg.Identity.validate(); err != nil {
 		return err
 	}
+	s.ctx = ctx
 	ln := s.listen(ctx)
 	if ln == nil {
 		return nil
@@ -216,20 +225,6 @@ func (s *Server) closeAll() {
 	}
 }
 
-func (s *Server) send(c net.Conn, m proto.Message) error {
-	body, err := m.Marshal()
-	if err != nil {
-		return err
-	}
-	frame, err := proto.AppendFrame(nil, m.ID(), body)
-	if err != nil {
-		return err
-	}
-	_ = c.SetWriteDeadline(time.Now().Add(s.cfg.WriteTimeout))
-	_, err = c.Write(frame)
-	return err
-}
-
 func (s *Server) deviceInfo() *proto.DeviceInfoResponse {
 	return &proto.DeviceInfoResponse{
 		Name:           s.cfg.Identity.Name,
@@ -238,76 +233,5 @@ func (s *Server) deviceInfo() *proto.DeviceInfoResponse {
 		Model:          "SimpleNVR",
 		Manufacturer:   "SimpleNVR",
 		FriendlyName:   "SimpleNVR",
-	}
-}
-
-// serve runs one connection. Before the first HelloRequest a client can do nothing
-// and is closed after HelloTimeout. After it, unknown message types are ignored, as
-// an ESPHome device does, and every known message must decode or the connection is
-// closed.
-func (s *Server) serve(c net.Conn) {
-	br := bufio.NewReader(c)
-	helloDone := false
-	_ = c.SetReadDeadline(time.Now().Add(s.cfg.HelloTimeout))
-	for {
-		if helloDone {
-			_ = c.SetReadDeadline(time.Now().Add(s.cfg.IdleTimeout))
-		}
-		typ, payload, err := proto.ReadFrame(br)
-		if err != nil {
-			var ne net.Error
-			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) && !(errors.As(err, &ne) && ne.Timeout()) {
-				s.logf("ESPHome API: closing %s: %v", c.RemoteAddr(), err)
-			}
-			return
-		}
-		msg := proto.New(typ)
-		if msg == nil {
-			if !helloDone {
-				return
-			}
-			continue
-		}
-		if err := msg.Unmarshal(payload); err != nil {
-			s.logf("ESPHome API: closing %s: bad message %d: %v", c.RemoteAddr(), typ, err)
-			return
-		}
-		if !helloDone {
-			req, ok := msg.(*proto.HelloRequest)
-			if !ok {
-				return
-			}
-			helloDone = true
-			s.logf("ESPHome API: client %s connected (%q, API %d.%d)", c.RemoteAddr(), req.ClientInfo, req.APIVersionMajor, req.APIVersionMinor)
-			resp := &proto.HelloResponse{
-				APIVersionMajor: APIVersionMajor,
-				APIVersionMinor: APIVersionMinor,
-				ServerInfo:      ESPHomeVersion + " (SimpleNVR)",
-				Name:            s.cfg.Identity.Name,
-			}
-			if err := s.send(c, resp); err != nil {
-				return
-			}
-			continue
-		}
-		var sendErr error
-		switch msg.(type) {
-		case *proto.PingRequest:
-			sendErr = s.send(c, &proto.PingResponse{})
-		case *proto.DisconnectRequest:
-			_ = s.send(c, &proto.DisconnectResponse{})
-			return
-		case *proto.DisconnectResponse:
-			return
-		case *proto.DeviceInfoRequest:
-			sendErr = s.send(c, s.deviceInfo())
-		case *proto.ListEntitiesRequest:
-			sendErr = s.send(c, &proto.ListEntitiesDoneResponse{})
-		case *proto.DeviceCapabilitiesRequest:
-			sendErr = s.send(c, &proto.DeviceCapabilitiesResponse{})
-		}
-		if sendErr != nil {
-			return
-		}
 	}
 }
