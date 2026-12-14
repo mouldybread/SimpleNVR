@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Connect to the SimpleNVR ESPHome server with aioesphomeapi, the library Home
-Assistant uses, and check what it sees: the device, every entity, every state, a
-switch command, the cooldown after it, a command that fails, a state that is
-missing, and the server closing the connection when the entity list changes.
-Prints ESPHOME_INTEROP_OK only if every check passed.
+Assistant uses, with the pre-shared key, and check what it sees: the device, every
+entity, every state, a switch command, the cooldown after it, a command that fails, a
+state that is missing, and the server closing the connection when the entity list
+changes. Then check that a wrong key and a client without encryption are refused the
+way Home Assistant needs. Prints ESPHOME_INTEROP_OK only if every check passed.
 
 The entities and values are those of internal/esphome/interop/server/fake_backend.go."""
 import asyncio
@@ -19,6 +20,8 @@ from aioesphomeapi import (
 )
 
 EXPECTED_ESPHOME_VERSION = "2026.11.3"
+# A well-formed key that is not the server's.
+WRONG_KEY = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
 
 
 def fnv1(text: str) -> int:
@@ -28,6 +31,17 @@ def fnv1(text: str) -> int:
         h = (h * 16777619) & 0xFFFFFFFF
         h ^= b
     return h
+
+
+def chain_names(err: BaseException) -> list:
+    """The class names of an error and of everything it was raised from."""
+    names = []
+    seen = set()
+    while err is not None and id(err) not in seen:
+        seen.add(id(err))
+        names.append(type(err).__name__)
+        err = err.__cause__ or err.__context__
+    return names
 
 
 async def maybe_await(result) -> None:
@@ -45,8 +59,20 @@ async def wait_for(predicate, what: str, timeout: float = 10.0) -> None:
     raise AssertionError(f"timed out waiting for {what}")
 
 
-async def run(host: str, port: int, name: str, mac: str) -> None:
-    client = APIClient(host, port, None, expected_name=name)
+async def expect_refused(client: APIClient, class_name: str, what: str) -> None:
+    try:
+        await asyncio.wait_for(client.connect(login=True), 15)
+    except Exception as err:  # noqa: BLE001 - the class is checked below
+        names = chain_names(err)
+        assert class_name in names, f"{what}: expected {class_name}, got {names}: {err}"
+        print(f"{what}: refused with {class_name}")
+        return
+    await client.disconnect()
+    raise AssertionError(f"{what}: the server accepted the connection")
+
+
+async def run(host: str, port: int, name: str, mac: str, key: str) -> None:
+    client = APIClient(host, port, None, noise_psk=key, expected_name=name)
     stopped = asyncio.Event()
 
     async def on_stop(expected_disconnect: bool) -> None:
@@ -60,7 +86,7 @@ async def run(host: str, port: int, name: str, mac: str) -> None:
         assert info.name == name, info.name
         assert info.mac_address.upper() == mac.upper(), info.mac_address
         assert info.esphome_version == EXPECTED_ESPHOME_VERSION, info.esphome_version
-        assert not info.api_encryption_supported
+        assert info.api_encryption_supported
 
         entities, services = await asyncio.wait_for(client.list_entities_services(), 10)
         assert list(services) == [], services
@@ -141,7 +167,7 @@ async def run(host: str, port: int, name: str, mac: str) -> None:
     finally:
         await client.disconnect()
 
-    client2 = APIClient(host, port, None, expected_name=name)
+    client2 = APIClient(host, port, None, noise_psk=key, expected_name=name)
     await asyncio.wait_for(client2.connect(login=True), 15)
     try:
         entities2, _ = await asyncio.wait_for(client2.list_entities_services(), 10)
@@ -151,10 +177,23 @@ async def run(host: str, port: int, name: str, mac: str) -> None:
     assert len(entities2) == 7 and "Camera D recording" in by_name2, [e.name for e in entities2]
     assert by_name2["Camera D recording"].key == fnv1("camera_d_recording")
     print("a new connection reads the new list")
+
+    # Home Assistant tells the user the key is wrong when the library reports this.
+    await expect_refused(
+        APIClient(host, port, None, noise_psk=WRONG_KEY, expected_name=name),
+        "InvalidEncryptionKeyAPIError",
+        "a wrong key",
+    )
+    # And it asks for a key when a client without one is turned away.
+    await expect_refused(
+        APIClient(host, port, None, expected_name=name),
+        "RequiresEncryptionAPIError",
+        "a client without encryption",
+    )
     print("ESPHOME_INTEROP_OK")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
-        sys.exit("usage: esphome_interop_client.py HOST PORT NAME MAC")
-    asyncio.run(run(sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]))
+    if len(sys.argv) != 6:
+        sys.exit("usage: esphome_interop_client.py HOST PORT NAME MAC KEY")
+    asyncio.run(run(sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]))

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"simplenvr/internal/esphome/noise"
 	"simplenvr/internal/esphome/proto"
 )
 
@@ -19,8 +20,9 @@ const commandTimeout = 30 * time.Second
 // answers requests; after SubscribeStates one more goroutine pushes changes. Both
 // write through send, which takes wmu.
 type session struct {
-	s *Server
-	c net.Conn
+	s  *Server
+	c  net.Conn
+	tr transport // chosen before the first message; read by the pusher only after that
 
 	wmu sync.Mutex
 
@@ -57,23 +59,75 @@ func (s *Server) serve(c net.Conn) {
 	ss.run()
 }
 
+// send writes messages as frames. Each is encrypted and written while the write lock
+// is held, so the order of nonces is the order on the wire.
 func (ss *session) send(msgs ...proto.Message) error {
-	var buf []byte
+	type item struct {
+		id   uint32
+		body []byte
+	}
+	items := make([]item, 0, len(msgs))
 	for _, m := range msgs {
 		body, err := m.Marshal()
 		if err != nil {
 			return err
 		}
-		buf, err = proto.AppendFrame(buf, m.ID(), body)
+		items = append(items, item{m.ID(), body})
+	}
+	ss.wmu.Lock()
+	defer ss.wmu.Unlock()
+	var buf []byte
+	for _, it := range items {
+		var err error
+		buf, err = ss.tr.appendFrame(buf, it.id, it.body)
 		if err != nil {
 			return err
 		}
 	}
-	ss.wmu.Lock()
-	defer ss.wmu.Unlock()
 	_ = ss.c.SetWriteDeadline(time.Now().Add(ss.s.cfg.WriteTimeout))
 	_, err := ss.c.Write(buf)
 	return err
+}
+
+// chooseTransport looks at the first byte the client sends. 0x00 is a plaintext
+// client (served only when plaintext is allowed) and 0x01 an encrypted one (served
+// only when there is a key). When there is a key, a client that is not served, a
+// plaintext one or one that starts with any other byte (an HTTP request, say), is told
+// "Bad indicator byte" and closed, as an ESPHome device with a key does. With no key
+// such a client is closed without an answer.
+func (ss *session) chooseTransport(br *bufio.Reader) bool {
+	s := ss.s
+	first, err := br.Peek(1)
+	if err != nil {
+		return false
+	}
+	if first[0] == proto.IndicatorPlaintext && s.cfg.AllowPlaintext {
+		ss.tr = plainTransport{br}
+		return true
+	}
+	if first[0] == indicatorNoise && s.hasKey() {
+		tr, err := ss.noiseHandshake(br)
+		if err != nil {
+			var ne net.Error
+			switch {
+			case errors.Is(err, noise.ErrHandshake):
+				s.logf("ESPHome API: the encrypted handshake with %s failed; is the key wrong?", ss.c.RemoteAddr())
+			case errors.Is(err, errNoKey):
+				s.logf("ESPHome API: refused %s: there is no usable key", ss.c.RemoteAddr())
+			case errors.Is(err, io.EOF), errors.Is(err, net.ErrClosed), errors.As(err, &ne) && ne.Timeout():
+			default:
+				s.logf("ESPHome API: the encrypted handshake with %s failed: %v", ss.c.RemoteAddr(), err)
+			}
+			return false
+		}
+		ss.tr = tr
+		return true
+	}
+	if s.hasKey() {
+		s.logf("ESPHome API: refused a connection from %s that does not use encryption", ss.c.RemoteAddr())
+		ss.reject(rejectBadIndicator)
+	}
+	return false
 }
 
 func (ss *session) run() {
@@ -81,11 +135,14 @@ func (ss *session) run() {
 	br := bufio.NewReader(c)
 	helloDone := false
 	_ = c.SetReadDeadline(time.Now().Add(s.cfg.HelloTimeout))
+	if !ss.chooseTransport(br) {
+		return
+	}
 	for {
 		if helloDone {
 			_ = c.SetReadDeadline(time.Now().Add(s.cfg.IdleTimeout))
 		}
-		typ, payload, err := proto.ReadFrame(br)
+		typ, payload, err := ss.tr.readFrame()
 		if err != nil {
 			var ne net.Error
 			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) && !(errors.As(err, &ne) && ne.Timeout()) {

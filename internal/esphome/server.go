@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"simplenvr/internal/esphome/noise"
 	"simplenvr/internal/esphome/proto"
 )
 
@@ -20,19 +21,28 @@ const (
 	APIVersionMinor = 19
 )
 
-// ErrEncryptionRequired is returned by Run when plaintext is not allowed. Until the
-// Noise handshake exists (CP6) the server speaks plaintext only, so it refuses to
-// run unless the caller allows plaintext on purpose.
-var ErrEncryptionRequired = errors.New("esphome: encryption is required and not available yet; plaintext is not allowed")
+// ErrEncryptionRequired is returned by Run when there is no key and plaintext is not
+// allowed: the server would have no way to accept a client.
+var ErrEncryptionRequired = errors.New("esphome: encryption is required: set a key, or allow plaintext on purpose")
 
 // Config is the server configuration. Zero values get defaults.
 type Config struct {
-	Addr               string // default ":6053"
-	Identity           Identity
+	Addr     string // default ":6053"
+	Identity Identity
+	// KeySource returns the 32-byte pre-shared key. It is called at the start of every
+	// encrypted handshake, so a replaced key is used by the next client with no restart.
+	// It must return a new slice each time: the server wipes it when the handshake is
+	// done. An error, a key of the wrong size or the all-zero key closes the client
+	// without an answer. KeySource wins over Key.
+	KeySource func() ([]byte, error)
+	// Key is a fixed 32-byte key, for tests. The server hands out copies of it.
+	Key []byte
+	// AllowPlaintext lets clients connect without encryption, for tests and debugging.
+	// With a key and AllowPlaintext both set, the first byte a client sends decides.
 	AllowPlaintext     bool
 	Backend            Backend       // entities and commands; nil means no entities
 	MaxClients         int           // default 4
-	HelloTimeout       time.Duration // time to send the first message, default 10s
+	HelloTimeout       time.Duration // time to finish the handshake and send the first message, default 10s
 	IdleTimeout        time.Duration // longest quiet time after hello, default 90s
 	WriteTimeout       time.Duration // default 10s
 	RetryInterval      time.Duration // wait before listening again after an error, default 30s
@@ -95,6 +105,7 @@ type Server struct {
 // New returns a Server. Call Run once.
 func New(cfg Config) *Server {
 	cfg = cfg.withDefaults()
+	cfg.Key = append([]byte(nil), cfg.Key...)
 	return &Server{cfg: cfg, cmds: newCommandGate(cfg.CommandCooldown), conns: make(map[net.Conn]struct{}), ready: make(chan struct{})}
 }
 
@@ -113,11 +124,46 @@ func (s *Server) Addr() net.Addr {
 
 func (s *Server) logf(format string, args ...any) { s.cfg.Logf(format, args...) }
 
+// hasKey reports whether encrypted clients can be served.
+func (s *Server) hasKey() bool { return s.cfg.KeySource != nil || len(s.cfg.Key) != 0 }
+
+func allZero(b []byte) bool {
+	var v byte
+	for _, c := range b {
+		v |= c
+	}
+	return v == 0
+}
+
+// handshakeKey returns the key for one handshake. The caller owns the slice and wipes
+// it. A source that fails, or gives a key that is not 32 bytes or is all zero, is
+// errNoKey; the error never carries the key.
+func (s *Server) handshakeKey() ([]byte, error) {
+	var key []byte
+	if s.cfg.KeySource != nil {
+		k, err := s.cfg.KeySource()
+		if err != nil {
+			return nil, errNoKey
+		}
+		key = k
+	} else {
+		key = append([]byte(nil), s.cfg.Key...)
+	}
+	if len(key) != noise.KeySize || allZero(key) {
+		clear(key)
+		return nil, errNoKey
+	}
+	return key, nil
+}
+
 // Run listens and serves until ctx is cancelled, then closes the listener and every
 // connection and waits for them. A busy port is retried every RetryInterval. Run
 // returns nil after a normal stop.
 func (s *Server) Run(ctx context.Context) error {
-	if !s.cfg.AllowPlaintext {
+	if len(s.cfg.Key) != 0 && len(s.cfg.Key) != noise.KeySize {
+		return noise.ErrBadKey
+	}
+	if !s.hasKey() && !s.cfg.AllowPlaintext {
 		return ErrEncryptionRequired
 	}
 	if err := s.cfg.Identity.validate(); err != nil {
@@ -231,11 +277,12 @@ func (s *Server) closeAll() {
 
 func (s *Server) deviceInfo() *proto.DeviceInfoResponse {
 	return &proto.DeviceInfoResponse{
-		Name:           s.cfg.Identity.Name,
-		MACAddress:     s.cfg.Identity.MAC,
-		ESPHomeVersion: ESPHomeVersion,
-		Model:          "SimpleNVR",
-		Manufacturer:   "SimpleNVR",
-		FriendlyName:   "SimpleNVR",
+		Name:                   s.cfg.Identity.Name,
+		MACAddress:             s.cfg.Identity.MAC,
+		ESPHomeVersion:         ESPHomeVersion,
+		Model:                  "SimpleNVR",
+		Manufacturer:           "SimpleNVR",
+		FriendlyName:           "SimpleNVR",
+		APIEncryptionSupported: s.hasKey(),
 	}
 }
