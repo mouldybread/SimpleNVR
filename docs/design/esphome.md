@@ -2,6 +2,8 @@
 
 Tracking issue: #35. Integration branch: `feature/esphome-integration`. Template: mouldybread/android-stream-viewer#42 (final PR #56).
 
+User guide: [ESPHOME.md](../ESPHOME.md).
+
 ## Goal
 
 SimpleNVR speaks the ESPHome native API and advertises itself over mDNS, so Home Assistant finds it as an ESPHome device. It is mostly a monitoring device with a few switches. It is not an ESP device and claims nothing beyond what the protocol needs. The web interface, the HTTP API, the event token and MQTT stay as they are.
@@ -24,11 +26,13 @@ Re-read on 14 December 2026 at the start of CP1: `aioesphomeapi` 46.34.0 is stil
 
 The message ids and base field numbers in `internal/esphome/proto` (Hello, Disconnect, Ping, DeviceInfo, ListEntities request and done, SubscribeStates, DeviceCapabilities) were taken from `docs/design/esphome.md` in mouldybread/android-stream-viewer. That note says it read them from `api.proto` on `dev`, not at the 2026.11.3 tag, and that these base fields are older than the 2026.11 beta cut. `api.proto` at the tag could not be read for CP1. The first check against the tag is the `aioesphomeapi` interop run in CP2.
 
+Update: the field numbers were later checked against `api.proto` at the 2026.11.3 tag, and the `aioesphomeapi` interop jobs in CI pass.
+
 ## Decisions
 
 - The feature is off by default. Turning it off closes port 6053 and stops advertising.
 - Noise encryption `Noise_NNpsk0_25519_ChaChaPoly_SHA256`. The key is 32 random bytes, base64, made on first use and stored with the other secrets. No password login (removed from the ESPHome API in 2026.1.0).
-- Key provisioning from a client is not supported. The page shows the key for manual entry.
+- Key provisioning from a client is not supported. The page shows the key on request for manual entry, holds it in memory for at most 60 seconds and never stores it.
 - Release builds and the default Docker image accept encrypted connections only. Plaintext exists for tests and a debug setting (`SIMPLENVR_ESPHOME_ALLOW_PLAINTEXT=1`).
 - Crypto: `crypto/ecdh` (X25519), ChaCha20-Poly1305 from `golang.org/x/crypto` (already an indirect dependency; CP6 checks the standard library first), Noise responder written by hand with known-answer tests.
 - Protocol: hand-written protobuf codec in `internal/esphome/proto`. No generated code.
@@ -41,7 +45,7 @@ The message ids and base field numbers in `internal/esphome/proto` (Hello, Disco
 - Encrypted connections.
 - The entities in the next section, pushed when they change.
 - Discovery through mDNS, or manual add by host and port.
-- A box on the web page and four session-protected routes (CP8).
+- A settings dialog on the web page (house icon in the header) and four session-protected routes: `status`, `settings`, `key` and `regenerate-key` (CP8). The on/off setting applies at once, with no restart.
 
 ## What is not supported
 
@@ -106,11 +110,10 @@ Settings are saved in `/recordings/cameras.json` through `persistedDocument` (`f
 
 ## Checkpoints
 
-CP0 design and switch. CP1 protocol core. CP2 server, identity and the on/off setting in `cameras.json`. CP3 entities and state. CP4 services (dropped). CP5 dynamic entities. CP6 encryption. CP7 discovery. CP8 page and API. CP9 end to end and docs. Details are in #35.
+CP0 design and switch. CP1 protocol core. CP2 server, identity and the on/off setting in `cameras.json`. CP3 entities and state. CP4 services (dropped). CP5 dynamic entities. CP6 encryption. CP7 discovery. CP8 API (8a) and page (8b), done. CP9 user guide (9a) and a hand check with Home Assistant (9b). Details are in #35.
 
 ## Not verified yet
 
-- Go in this work has not been compiled or run by the author. CI is the first check.
-- The CP1 field numbers were not read at the 2026.11.3 tag (see above). The CP2 interop run is the first check against it.
-- Home Assistant behaviour with a non-ESP device can only be checked by hand in CP9.
+- The Go code is compiled and tested in CI, which passed through CP8. Nothing has been run against a real Home Assistant yet.
+- Home Assistant behaviour with a non-ESP device (the Noise handshake, adding by host and port, the entities, the switch, a changed camera list, a replaced key) can only be checked by hand in CP9b. mDNS discovery is also checked there, on a network that carries multicast.
 - The licence question (CC BY-NC-SA 4.0 on `LICENSE.md`) is open in #35.

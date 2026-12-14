@@ -131,6 +131,10 @@ Click 📡, tick Enabled, enter your broker address (and username and password i
 
 Publish `ON`, or JSON such as `{"label":"Person Detected","duration_seconds":45}`, to `camera/<camera name>/event`. Use the camera name exactly as shown. Use an `ssl://` broker address unless your network is trusted. See [MQTT events](docs/MQTT_EVENTS.md).
 
+### Home Assistant (ESPHome)
+
+SimpleNVR can also appear in Home Assistant as an ESPHome device, with a recording switch and health sensors for each camera. It is off by default. Click 🏠, tick Enabled, publish port `6053` and add the device in Home Assistant with the key shown there. It does not provide live video; use go2rtc in Home Assistant for that. See [Home Assistant (ESPHome)](docs/ESPHOME.md).
+
 ## Storage advice
 
 - Record to a dedicated local disk. Check it is mounted before starting the container.
