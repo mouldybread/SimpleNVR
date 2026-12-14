@@ -27,18 +27,19 @@ var ErrEncryptionRequired = errors.New("esphome: encryption is required and not 
 
 // Config is the server configuration. Zero values get defaults.
 type Config struct {
-	Addr            string // default ":6053"
-	Identity        Identity
-	AllowPlaintext  bool
-	Backend         Backend       // entities and commands; nil means no entities
-	MaxClients      int           // default 4
-	HelloTimeout    time.Duration // time to send the first message, default 10s
-	IdleTimeout     time.Duration // longest quiet time after hello, default 90s
-	WriteTimeout    time.Duration // default 10s
-	RetryInterval   time.Duration // wait before listening again after an error, default 30s
-	PollInterval    time.Duration // how often states are checked for changes, default 5s
-	CommandCooldown time.Duration // ignore switch commands this long after one finished, default 5s
-	Logf            func(format string, args ...any)
+	Addr               string // default ":6053"
+	Identity           Identity
+	AllowPlaintext     bool
+	Backend            Backend       // entities and commands; nil means no entities
+	MaxClients         int           // default 4
+	HelloTimeout       time.Duration // time to send the first message, default 10s
+	IdleTimeout        time.Duration // longest quiet time after hello, default 90s
+	WriteTimeout       time.Duration // default 10s
+	RetryInterval      time.Duration // wait before listening again after an error, default 30s
+	PollInterval       time.Duration // how often states are checked for changes, default 5s
+	CommandCooldown    time.Duration // ignore switch commands this long after one finished, default 5s
+	ListChangeInterval time.Duration // least age of a client's entity list before a change closes it, default 10s
+	Logf               func(format string, args ...any)
 }
 
 func (c Config) withDefaults() Config {
@@ -65,6 +66,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.CommandCooldown <= 0 {
 		c.CommandCooldown = 5 * time.Second
+	}
+	if c.ListChangeInterval <= 0 {
+		c.ListChangeInterval = defaultListChangeInterval
 	}
 	if c.Logf == nil {
 		c.Logf = log.Printf

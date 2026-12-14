@@ -24,12 +24,13 @@ type session struct {
 
 	wmu sync.Mutex
 
-	mu      sync.Mutex
-	entries []entry
-	sent    map[uint32]sentState
-	initial bool
-	pushing bool
-	limit   rateLimiter
+	mu       sync.Mutex
+	entries  []entry
+	listedAt time.Time // when entries was last given to this client
+	sent     map[uint32]sentState
+	initial  bool
+	pushing  bool
+	limit    rateLimiter
 
 	wake chan struct{}
 	done chan struct{}
@@ -164,6 +165,7 @@ func (ss *session) ensureEntries() {
 	ss.mu.Lock()
 	if ss.entries == nil {
 		ss.entries = built
+		ss.listedAt = time.Now()
 	}
 	ss.mu.Unlock()
 }
@@ -176,6 +178,7 @@ func (ss *session) listEntities() error {
 	ss.mu.Lock()
 	if entries != nil {
 		ss.entries = entries
+		ss.listedAt = time.Now()
 	}
 	ss.sent = make(map[uint32]sentState)
 	ss.initial = ss.pushing
@@ -226,15 +229,45 @@ func (ss *session) pushLoop() {
 	}
 }
 
+// pushOnce sends the states that changed, then checks whether the entity list did.
+// States go first so a change that came with the list change is not lost.
+func (ss *session) pushOnce() {
+	ss.pushStates()
+	ss.closeIfListChanged()
+}
+
+// closeIfListChanged asks the client to reconnect when the backend's entity list is
+// no longer the one this client was given. The protocol has no "list changed"
+// message; a client that reconnects reads the list again. The close waits until the
+// client's list is ListChangeInterval old, so one client is closed at most once in
+// each interval. A client that has not subscribed is never closed here.
+func (ss *session) closeIfListChanged() {
+	b := ss.s.cfg.Backend
+	if b == nil {
+		return
+	}
+	built := buildEntries(b.Entities())
+	ss.mu.Lock()
+	due := ss.entries != nil && !entriesEqual(ss.entries, built) &&
+		listChangeDue(ss.listedAt, time.Now(), ss.s.cfg.ListChangeInterval)
+	ss.mu.Unlock()
+	if !due {
+		return
+	}
+	ss.s.logf("ESPHome API: the entity list changed; closing %s so the client reads it again", ss.c.RemoteAddr())
+	_ = ss.send(&proto.DisconnectRequest{})
+	ss.c.Close()
+}
+
 type sentUpdate struct {
 	key uint32
 	st  sentState
 }
 
-// pushOnce sends every state that changed. The first push after a subscribe sends
+// pushStates sends every state that changed. The first push after a subscribe sends
 // all states and is not rate limited; later pushes send at most maxStatesPerSecond
 // messages a second and keep the rest for the next poll.
-func (ss *session) pushOnce() {
+func (ss *session) pushStates() {
 	b := ss.s.cfg.Backend
 	if b == nil {
 		return
