@@ -33,6 +33,7 @@ func main() {
 	srv := esphome.New(esphome.Config{
 		Addr: *addr, Identity: id, AllowPlaintext: true, Backend: newFakeBackend(),
 		PollInterval: 200 * time.Millisecond, CommandCooldown: time.Second,
+		ListChangeInterval: time.Second,
 	})
 	done := make(chan error, 1)
 	go func() { done <- srv.Run(ctx) }()

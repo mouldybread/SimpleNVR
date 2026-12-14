@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Connect to the SimpleNVR ESPHome server with aioesphomeapi, the library Home
 Assistant uses, and check what it sees: the device, every entity, every state, a
-switch command, the cooldown after it, a command that fails, and a state that is
-missing. Prints ESPHOME_INTEROP_OK only if every check passed.
+switch command, the cooldown after it, a command that fails, a state that is
+missing, and the server closing the connection when the entity list changes.
+Prints ESPHOME_INTEROP_OK only if every check passed.
 
 The entities and values are those of internal/esphome/interop/server/fake_backend.go."""
 import asyncio
@@ -46,7 +47,12 @@ async def wait_for(predicate, what: str, timeout: float = 10.0) -> None:
 
 async def run(host: str, port: int, name: str, mac: str) -> None:
     client = APIClient(host, port, None, expected_name=name)
-    await asyncio.wait_for(client.connect(login=True), 15)
+    stopped = asyncio.Event()
+
+    async def on_stop(expected_disconnect: bool) -> None:
+        stopped.set()
+
+    await asyncio.wait_for(client.connect(on_stop=on_stop, login=True), 15)
     try:
         info = await asyncio.wait_for(client.device_info(), 10)
         print(f"api_version={client.api_version}")
@@ -102,6 +108,7 @@ async def run(host: str, port: int, name: str, mac: str) -> None:
         assert problem_state.state is False and not problem_state.missing_state, problem_state
         assert states[keys["camera_a_recording"]].state is False
         assert states[keys["camera_b_recording"]].state is False
+        assert not stopped.is_set()
         print("initial states ok")
 
         key_a, key_b = keys["camera_a_recording"], keys["camera_b_recording"]
@@ -117,17 +124,33 @@ async def run(host: str, port: int, name: str, mac: str) -> None:
         await asyncio.sleep(1.2)
         await maybe_await(client.switch_command(key_a, False))
         await wait_for(lambda: states[key_a].state is False, "camera A to report off after the cooldown")
+        assert not stopped.is_set(), "the connection was closed although the entity list did not change"
         print("cooldown ok")
 
-        # A command that fails must report the real state, not the one asked for.
+        # A command that fails must report the real state, not the one asked for. It
+        # also adds camera D to the list, so the server then closes this connection.
         before = counts[key_b]
         await maybe_await(client.switch_command(key_b, True))
         await wait_for(lambda: counts[key_b] > before, "camera B to report its state")
         assert states[key_b].state is False, states[key_b]
         await wait_for(lambda: states[keys["camera_a_problem"]].state is True, "the problem sensor to turn on")
         print("failed command ok")
+
+        await asyncio.wait_for(stopped.wait(), 10)
+        print("the changed entity list closed the connection")
     finally:
         await client.disconnect()
+
+    client2 = APIClient(host, port, None, expected_name=name)
+    await asyncio.wait_for(client2.connect(login=True), 15)
+    try:
+        entities2, _ = await asyncio.wait_for(client2.list_entities_services(), 10)
+    finally:
+        await client2.disconnect()
+    by_name2 = {e.name: e for e in entities2}
+    assert len(entities2) == 7 and "Camera D recording" in by_name2, [e.name for e in entities2]
+    assert by_name2["Camera D recording"].key == fnv1("camera_d_recording")
+    print("a new connection reads the new list")
     print("ESPHOME_INTEROP_OK")
 
 
