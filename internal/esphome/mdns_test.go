@@ -75,6 +75,9 @@ func (l *logLines) joined() string {
 	return strings.Join(l.lines, "\n")
 }
 
+// runMDNSTestServer starts a server on a free local port. The returned stop function
+// cancels it and waits for Run to return; it may be called more than once, and the
+// test calls it once more at the end.
 func runMDNSTestServer(t *testing.T, adv Advertiser, logs *logLines) (*Server, func()) {
 	t.Helper()
 	id, err := NewIdentity()
@@ -95,16 +98,19 @@ func runMDNSTestServer(t *testing.T, adv Advertiser, logs *logLines) (*Server, f
 	case <-time.After(3 * time.Second):
 		t.Fatal("not listening")
 	}
+	var once sync.Once
 	stop := func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Errorf("Run: %v", err)
+		once.Do(func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("Run: %v", err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Error("Run did not return after cancel")
 			}
-		case <-time.After(3 * time.Second):
-			t.Error("Run did not return after cancel")
-		}
+		})
 	}
 	t.Cleanup(stop)
 	return srv, stop
