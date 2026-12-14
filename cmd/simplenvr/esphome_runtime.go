@@ -15,7 +15,19 @@ import (
 // variable to 1.
 const esphomeAllowPlaintextEnv = "SIMPLENVR_ESPHOME_ALLOW_PLAINTEXT"
 
+// Setting this to 1 keeps the device from announcing itself over mDNS. It is then
+// added in Home Assistant by host and port.
+const esphomeDisableMDNSEnv = "SIMPLENVR_ESPHOME_DISABLE_MDNS"
+
 func esphomeAllowPlaintext() bool { return os.Getenv(esphomeAllowPlaintextEnv) == "1" }
+
+// esphomeAdvertiser is the mDNS announcer, or nil when the owner turned it off.
+func esphomeAdvertiser() esphome.Advertiser {
+	if os.Getenv(esphomeDisableMDNSEnv) == "1" {
+		return nil
+	}
+	return esphome.AdvertiseMDNS
+}
 
 // esphomeIdentityFile sits next to the login file so it is kept between restarts
 // on the same storage.
@@ -80,6 +92,9 @@ func runESPHome(ctx context.Context, cfg esphome.Config) error {
 // The key is made now if there is none, so a problem with the key file shows at
 // start-up and not when the first client connects. The server asks the key store for
 // the key at every handshake, so a key replaced through the route is used at once.
+// The device announces itself over mDNS while the server listens, unless the owner
+// turned that off; where multicast does not work (Docker's default bridge network)
+// the announcement fails with one log line and the device is added by host and port.
 func startESPHome(gate *shutdownGate, enabled, allowPlaintext bool, identityPath string, run func(context.Context, esphome.Config) error) bool {
 	if !enabled {
 		return false
@@ -96,7 +111,10 @@ func startESPHome(gate *shutdownGate, enabled, allowPlaintext bool, identityPath
 		return false
 	}
 	esphomeCtl.configure(keys, id.Name)
-	cfg := esphome.Config{Identity: id, KeySource: keys.Key, AllowPlaintext: allowPlaintext, Backend: newESPHomeBackend(nvr)}
+	cfg := esphome.Config{
+		Identity: id, KeySource: keys.Key, AllowPlaintext: allowPlaintext,
+		Advertise: esphomeAdvertiser(), Backend: newESPHomeBackend(nvr),
+	}
 	started := gate.startBackgroundJob(func(ctx context.Context) {
 		if err := run(ctx, cfg); err != nil {
 			log.Printf("ESPHome API stopped: %v", err)
@@ -107,6 +125,9 @@ func startESPHome(gate *shutdownGate, enabled, allowPlaintext bool, identityPath
 			log.Printf("ESPHome API enabled as %s on port %d, encrypted, and plaintext too (%s=1)", id.Name, esphome.DefaultPort, esphomeAllowPlaintextEnv)
 		} else {
 			log.Printf("ESPHome API enabled as %s on port %d, encrypted only", id.Name, esphome.DefaultPort)
+		}
+		if cfg.Advertise == nil {
+			log.Printf("ESPHome API: mDNS announcement is off (%s=1); add the device in Home Assistant by host and port", esphomeDisableMDNSEnv)
 		}
 	}
 	return started
