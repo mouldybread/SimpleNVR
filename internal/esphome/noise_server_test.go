@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,12 +35,14 @@ type noiseClient struct {
 	serverMAC  string
 }
 
-// handshake does the client side of the handshake. When the server refuses it, the
-// payload of the refusal is returned and the client is nil.
-func (ts *testServer) handshake(t *testing.T, key []byte) (*noiseClient, []byte) {
+// handshakeFull does the client side of the handshake. sendHello is the hello frame it
+// sends; prologueHello is the hello its prologue is made from (the two are equal for
+// a correct client). When the server refuses the handshake, the payload of the refusal
+// is returned and the client is nil.
+func (ts *testServer) handshakeFull(t *testing.T, key, sendHello, prologueHello []byte) (*noiseClient, []byte) {
 	t.Helper()
 	cl := ts.dial(t)
-	ini, err := noise.NewInitiator(key)
+	ini, err := noise.NewInitiatorForHello(key, prologueHello)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func (ts *testServer) handshake(t *testing.T, key []byte) (*noiseClient, []byte)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cl.writeRaw(t, append(noiseFrame(nil), noiseFrame(append([]byte{0x00}, m1...))...))
+	cl.writeRaw(t, append(noiseFrame(sendHello), noiseFrame(append([]byte{0x00}, m1...))...))
 	_ = cl.c.SetReadDeadline(time.Now().Add(3 * time.Second))
 	hello, err := readNoiseFrame(cl.br, maxNoiseFrame)
 	if err != nil {
@@ -76,6 +78,11 @@ func (ts *testServer) handshake(t *testing.T, key []byte) (*noiseClient, []byte)
 		t.Fatal(err)
 	}
 	return &noiseClient{cl: cl, send: send, recv: recv, serverName: string(parts[0]), serverMAC: string(parts[1])}, nil
+}
+
+func (ts *testServer) handshake(t *testing.T, key []byte) (*noiseClient, []byte) {
+	t.Helper()
+	return ts.handshakeFull(t, key, nil, nil)
 }
 
 func (ts *testServer) handshakeOK(t *testing.T, key []byte) *noiseClient {
@@ -140,7 +147,7 @@ func noiseWaitFor[T proto.Message](t *testing.T, nc *noiseClient) T {
 	return zero
 }
 
-// expectClosed reads until the connection ends; frames that are still on their way
+// expectClosedRaw reads until the connection ends; frames that are still on their way
 // are skipped.
 func expectClosedRaw(t *testing.T, cl *testClient) {
 	t.Helper()
@@ -157,12 +164,29 @@ func expectClosedRaw(t *testing.T, cl *testClient) {
 	t.Fatal("connection kept sending frames")
 }
 
+// readReject reads the reject frame the server sends and returns its text. When
+// afterHello is true the server hello comes first and is skipped.
+func readReject(t *testing.T, cl *testClient, afterHello bool) string {
+	t.Helper()
+	_ = cl.c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if afterHello {
+		if _, err := readNoiseFrame(cl.br, maxNoiseFrame); err != nil {
+			t.Fatalf("server hello: %v", err)
+		}
+	}
+	f, err := readNoiseFrame(cl.br, maxNoiseFrame)
+	if err != nil || len(f) == 0 || f[0] != 0x01 {
+		t.Fatalf("reject frame = %q, %v", f, err)
+	}
+	return string(f[1:])
+}
+
 func TestEncryptedSession(t *testing.T) {
 	key, fb := testKey(7), newFakeBackend()
 	ts := startTestServer(t, encryptedServer(fb, key, false))
 	nc := ts.handshakeOK(t, key)
-	if nc.serverName != ts.id.Name || nc.serverMAC != ts.id.MAC {
-		t.Fatalf("server hello named %q %q, want %q %q", nc.serverName, nc.serverMAC, ts.id.Name, ts.id.MAC)
+	if nc.serverName != ts.id.Name || nc.serverMAC != hexMAC(ts.id.MAC) {
+		t.Fatalf("server hello named %q %q, want %q %q", nc.serverName, nc.serverMAC, ts.id.Name, hexMAC(ts.id.MAC))
 	}
 
 	nc.sendMsg(t, &proto.HelloRequest{ClientInfo: "test", APIVersionMajor: 1, APIVersionMinor: 10})
@@ -213,16 +237,38 @@ func TestWrongKeyIsRefusedWithTheDevicesWords(t *testing.T) {
 	}
 }
 
-func TestPlaintextClientIsRefusedWhenAKeyIsSet(t *testing.T) {
+func TestRejectTexts(t *testing.T) {
 	ts := startTestServer(t, encryptedServer(nil, testKey(7), false))
-	cl := ts.dial(t)
-	cl.send(t, &proto.HelloRequest{ClientInfo: "plain", APIVersionMajor: 1, APIVersionMinor: 10})
-	_ = cl.c.SetReadDeadline(time.Now().Add(3 * time.Second))
-	var got [3]byte
-	if _, err := io.ReadFull(cl.br, got[:]); err != nil || got != [3]byte{0x01, 0x00, 0x00} {
-		t.Fatalf("answer to a plaintext client = %x, %v", got, err)
+	plain, err := proto.AppendFrame(nil, proto.IDHelloRequest, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	expectClosedRaw(t, cl)
+	cases := []struct {
+		name       string
+		send       []byte
+		afterHello bool
+		want       string
+	}{
+		{"plaintext client", plain, false, rejectBadIndicator},
+		{"http request", []byte("GET / HTTP/1.1\r\n\r\n"), false, rejectBadIndicator},
+		{"hello too long", noiseFrame(make([]byte, maxHandshakeFrame+1)), false, rejectBadLen},
+		{"handshake too long", append(noiseFrame(nil), noiseFrame(make([]byte, maxHandshakeFrame+1))...), true, rejectBadLen},
+		{"empty handshake", append(noiseFrame(nil), noiseFrame(nil)...), true, rejectEmpty},
+		{"bad status byte", append(noiseFrame(nil), noiseFrame(append([]byte{0x01}, make([]byte, 48)...))...), true, rejectBadStatus},
+		{"wrong size handshake", append(noiseFrame(nil), noiseFrame(make([]byte, 20))...), true, rejectHandshake},
+		{"bad indicator in handshake", append(noiseFrame(nil), 0x00, 0x00, 0x01), true, rejectBadIndicator},
+		{"garbage handshake", append(noiseFrame(nil), noiseFrame(make([]byte, 49))...), true, handshakeMACFailure},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cl := ts.dial(t)
+			cl.writeRaw(t, c.send)
+			if got := readReject(t, cl, c.afterHello); got != c.want {
+				t.Fatalf("reject text = %q, want %q", got, c.want)
+			}
+			expectClosedRaw(t, cl)
+		})
+	}
 }
 
 func TestEncryptedClientIsRefusedWithoutAKey(t *testing.T) {
@@ -244,6 +290,26 @@ func TestBothKindsOfClientCanShareThePort(t *testing.T) {
 	nc.sendMsg(t, &proto.HelloRequest{ClientInfo: "enc", APIVersionMajor: 1, APIVersionMinor: 10})
 	if hello, ok := nc.recvMsg(t).(*proto.HelloResponse); !ok || hello.Name != ts.id.Name {
 		t.Fatalf("encrypted hello = %+v", hello)
+	}
+}
+
+func TestThePrologueFollowsTheClientsHello(t *testing.T) {
+	key := testKey(7)
+	ts := startTestServer(t, encryptedServer(nil, key, false))
+	hello := []byte("abc")
+
+	nc, refusal := ts.handshakeFull(t, key, hello, hello)
+	if nc == nil {
+		t.Fatalf("a client with a hello and the matching prologue was refused: %q", refusal)
+	}
+	nc.sendMsg(t, &proto.HelloRequest{ClientInfo: "abc", APIVersionMajor: 1, APIVersionMinor: 10})
+	if _, ok := nc.recvMsg(t).(*proto.HelloResponse); !ok {
+		t.Fatal("expected a HelloResponse")
+	}
+
+	nc, refusal = ts.handshakeFull(t, key, hello, nil)
+	if nc != nil || string(refusal) != "\x01"+handshakeMACFailure {
+		t.Fatalf("a client whose prologue ignores its hello: refusal %q", refusal)
 	}
 }
 
@@ -295,15 +361,19 @@ func TestBadEncryptedFramesCloseTheConnection(t *testing.T) {
 		nc.cl.writeRaw(t, noiseFrame(ct))
 		expectClosedRaw(t, nc.cl)
 	})
-	t.Run("garbage as the handshake", func(t *testing.T) {
-		cl := ts.dial(t)
-		cl.writeRaw(t, append(noiseFrame(nil), noiseFrame(bytes.Repeat([]byte{0}, 49))...))
-		expectClosedRaw(t, cl)
+	t.Run("bytes after the payload", func(t *testing.T) {
+		nc := ready(t)
+		ct, err := nc.send.Encrypt([]byte{byte(proto.IDPingRequest >> 8), byte(proto.IDPingRequest), 0, 0, 0xAA})
+		if err != nil {
+			t.Fatal(err)
+		}
+		nc.cl.writeRaw(t, noiseFrame(ct))
+		expectClosedRaw(t, nc.cl)
 	})
-	t.Run("wrong size handshake", func(t *testing.T) {
-		cl := ts.dial(t)
-		cl.writeRaw(t, append(noiseFrame(nil), noiseFrame(bytes.Repeat([]byte{0}, 20))...))
-		expectClosedRaw(t, cl)
+	t.Run("larger than the read limit", func(t *testing.T) {
+		nc := ready(t)
+		nc.cl.writeRaw(t, noiseFrame(make([]byte, maxNoiseRead+1)))
+		expectClosedRaw(t, nc.cl)
 	})
 }
 
@@ -316,6 +386,76 @@ func TestHandshakeThatNeverFinishesIsClosed(t *testing.T) {
 	cl := ts.dial(t)
 	cl.writeRaw(t, noiseFrame(nil))
 	expectClosedRaw(t, cl)
+}
+
+func TestKeyIsAskedForAtEveryHandshake(t *testing.T) {
+	var mu sync.Mutex
+	current := testKey(7)
+	source := func() ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]byte(nil), current...), nil
+	}
+	ts := startTestServer(t, func(c *Config) {
+		c.KeySource = source
+		c.AllowPlaintext = false
+	})
+	nc := ts.handshakeOK(t, testKey(7))
+	nc.sendMsg(t, &proto.HelloRequest{ClientInfo: "test", APIVersionMajor: 1, APIVersionMinor: 10})
+	nc.recvMsg(t)
+	nc.sendMsg(t, &proto.DeviceInfoRequest{})
+	if info, ok := nc.recvMsg(t).(*proto.DeviceInfoResponse); !ok || !info.APIEncryptionSupported {
+		t.Fatalf("device info = %+v", info)
+	}
+
+	mu.Lock()
+	current = testKey(9)
+	mu.Unlock()
+	if nc, refusal := ts.handshake(t, testKey(7)); nc != nil || string(refusal) != "\x01"+handshakeMACFailure {
+		t.Fatalf("the old key after a replacement: refusal %q", refusal)
+	}
+	ts.handshakeOK(t, testKey(9))
+}
+
+func TestNoUsableKeyClosesWithoutAnAnswer(t *testing.T) {
+	sources := map[string]func() ([]byte, error){
+		"error":      func() ([]byte, error) { return nil, errors.New("no key") },
+		"short key":  func() ([]byte, error) { return make([]byte, 16), nil },
+		"all zero":   func() ([]byte, error) { return make([]byte, noise.KeySize), nil },
+		"empty key":  func() ([]byte, error) { return nil, nil },
+		"long key":   func() ([]byte, error) { return testKey(7)[:0:0], nil },
+		"33 bytes":   func() ([]byte, error) { return append(testKey(7), 1), nil },
+	}
+	for name, src := range sources {
+		t.Run(name, func(t *testing.T) {
+			ts := startTestServer(t, func(c *Config) {
+				c.KeySource = src
+				c.AllowPlaintext = false
+			})
+			cl := ts.dial(t)
+			cl.writeRaw(t, noiseFrame(nil))
+			expectClosedRaw(t, cl)
+		})
+	}
+}
+
+func TestHandshakeKeyIsACopy(t *testing.T) {
+	s := New(Config{Key: testKey(7)})
+	k, err := s.handshakeKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(k)
+	k2, err := s.handshakeKey()
+	if err != nil || !bytes.Equal(k2, testKey(7)) {
+		t.Fatalf("wiping a handed-out key changed the server's key: %x, %v", k2, err)
+	}
+}
+
+func TestHexMAC(t *testing.T) {
+	if got := hexMAC("0A:1B:2C:3D:4E:5F"); got != "0a1b2c3d4e5f" {
+		t.Fatalf("hexMAC = %q", got)
+	}
 }
 
 func TestKeyMustBe32Bytes(t *testing.T) {

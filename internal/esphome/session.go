@@ -90,34 +90,30 @@ func (ss *session) send(msgs ...proto.Message) error {
 }
 
 // chooseTransport looks at the first byte the client sends. 0x00 is a plaintext
-// client and 0x01 an encrypted one. A plaintext client is answered with what an
-// encrypted device sends, so its library can say that encryption is needed, and is
-// closed unless plaintext is allowed.
+// client (served only when plaintext is allowed) and 0x01 an encrypted one (served
+// only when there is a key). When there is a key, a client that is not served, a
+// plaintext one or one that starts with any other byte (an HTTP request, say), is told
+// "Bad indicator byte" and closed, as an ESPHome device with a key does. With no key
+// such a client is closed without an answer.
 func (ss *session) chooseTransport(br *bufio.Reader) bool {
 	s := ss.s
 	first, err := br.Peek(1)
 	if err != nil {
 		return false
 	}
-	switch first[0] {
-	case proto.IndicatorPlaintext:
-		if !s.cfg.AllowPlaintext {
-			s.logf("ESPHome API: refused a plaintext connection from %s; this server requires encryption", ss.c.RemoteAddr())
-			_ = ss.writeRaw(noiseFrame(nil))
-			return false
-		}
+	if first[0] == proto.IndicatorPlaintext && s.cfg.AllowPlaintext {
 		ss.tr = plainTransport{br}
 		return true
-	case indicatorNoise:
-		if len(s.cfg.Key) == 0 {
-			return false
-		}
+	}
+	if first[0] == indicatorNoise && s.hasKey() {
 		tr, err := ss.noiseHandshake(br)
 		if err != nil {
 			var ne net.Error
 			switch {
 			case errors.Is(err, noise.ErrHandshake):
 				s.logf("ESPHome API: the encrypted handshake with %s failed; is the key wrong?", ss.c.RemoteAddr())
+			case errors.Is(err, errNoKey):
+				s.logf("ESPHome API: refused %s: there is no usable key", ss.c.RemoteAddr())
 			case errors.Is(err, io.EOF), errors.Is(err, net.ErrClosed), errors.As(err, &ne) && ne.Timeout():
 			default:
 				s.logf("ESPHome API: the encrypted handshake with %s failed: %v", ss.c.RemoteAddr(), err)
@@ -126,6 +122,10 @@ func (ss *session) chooseTransport(br *bufio.Reader) bool {
 		}
 		ss.tr = tr
 		return true
+	}
+	if s.hasKey() {
+		s.logf("ESPHome API: refused a connection from %s that does not use encryption", ss.c.RemoteAddr())
+		ss.reject(rejectBadIndicator)
 	}
 	return false
 }

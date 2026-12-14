@@ -15,6 +15,9 @@ const (
 	indicatorNoise = 0x01
 	// maxNoiseFrame is the largest encrypted frame: its length field has 16 bits.
 	maxNoiseFrame = 0xFFFF
+	// maxNoiseRead is the largest encrypted frame the server reads after the handshake.
+	// Every message a client sends is small.
+	maxNoiseRead = 16 * 1024
 	// noiseMaxPayload is the largest message payload in an encrypted frame: the frame
 	// holds the tag and a 4-byte header (type and length, 16 bits each).
 	noiseMaxPayload = maxNoiseFrame - noise.Overhead - 4
@@ -86,7 +89,7 @@ type noiseTransport struct {
 }
 
 func (t *noiseTransport) readFrame() (uint32, []byte, error) {
-	ct, err := readNoiseFrame(t.br, maxNoiseFrame)
+	ct, err := readNoiseFrame(t.br, maxNoiseRead)
 	if err != nil {
 		return 0, nil, err
 	}

@@ -29,8 +29,13 @@ var ErrEncryptionRequired = errors.New("esphome: encryption is required: set a k
 type Config struct {
 	Addr     string // default ":6053"
 	Identity Identity
-	// Key is the 32-byte pre-shared key (see noise.DecodeKey). With a key the server
-	// accepts encrypted clients.
+	// KeySource returns the 32-byte pre-shared key. It is called at the start of every
+	// encrypted handshake, so a replaced key is used by the next client with no restart.
+	// It must return a new slice each time: the server wipes it when the handshake is
+	// done. An error, a key of the wrong size or the all-zero key closes the client
+	// without an answer. KeySource wins over Key.
+	KeySource func() ([]byte, error)
+	// Key is a fixed 32-byte key, for tests. The server hands out copies of it.
 	Key []byte
 	// AllowPlaintext lets clients connect without encryption, for tests and debugging.
 	// With a key and AllowPlaintext both set, the first byte a client sends decides.
@@ -119,6 +124,38 @@ func (s *Server) Addr() net.Addr {
 
 func (s *Server) logf(format string, args ...any) { s.cfg.Logf(format, args...) }
 
+// hasKey reports whether encrypted clients can be served.
+func (s *Server) hasKey() bool { return s.cfg.KeySource != nil || len(s.cfg.Key) != 0 }
+
+func allZero(b []byte) bool {
+	var v byte
+	for _, c := range b {
+		v |= c
+	}
+	return v == 0
+}
+
+// handshakeKey returns the key for one handshake. The caller owns the slice and wipes
+// it. A source that fails, or gives a key that is not 32 bytes or is all zero, is
+// errNoKey; the error never carries the key.
+func (s *Server) handshakeKey() ([]byte, error) {
+	var key []byte
+	if s.cfg.KeySource != nil {
+		k, err := s.cfg.KeySource()
+		if err != nil {
+			return nil, errNoKey
+		}
+		key = k
+	} else {
+		key = append([]byte(nil), s.cfg.Key...)
+	}
+	if len(key) != noise.KeySize || allZero(key) {
+		clear(key)
+		return nil, errNoKey
+	}
+	return key, nil
+}
+
 // Run listens and serves until ctx is cancelled, then closes the listener and every
 // connection and waits for them. A busy port is retried every RetryInterval. Run
 // returns nil after a normal stop.
@@ -126,7 +163,7 @@ func (s *Server) Run(ctx context.Context) error {
 	if len(s.cfg.Key) != 0 && len(s.cfg.Key) != noise.KeySize {
 		return noise.ErrBadKey
 	}
-	if len(s.cfg.Key) == 0 && !s.cfg.AllowPlaintext {
+	if !s.hasKey() && !s.cfg.AllowPlaintext {
 		return ErrEncryptionRequired
 	}
 	if err := s.cfg.Identity.validate(); err != nil {
@@ -246,6 +283,6 @@ func (s *Server) deviceInfo() *proto.DeviceInfoResponse {
 		Model:                  "SimpleNVR",
 		Manufacturer:           "SimpleNVR",
 		FriendlyName:           "SimpleNVR",
-		APIEncryptionSupported: len(s.cfg.Key) == noise.KeySize,
+		APIEncryptionSupported: s.hasKey(),
 	}
 }
