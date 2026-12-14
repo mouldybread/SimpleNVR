@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -41,8 +40,8 @@ func esphomeKeyFile(siblingPath string) string {
 	return filepath.Join(filepath.Dir(siblingPath), "esphome.key")
 }
 
-// esphomeControl is what the ESPHome routes act on. It is set up by startESPHome and
-// is empty while the feature is off.
+// esphomeControl is what the ESPHome routes act on. The manager sets it up when the
+// server starts and clears it when the feature is turned off.
 type esphomeControl struct {
 	mu     sync.Mutex
 	keys   *esphome.KeyStore
@@ -83,52 +82,4 @@ func runESPHome(ctx context.Context, cfg esphome.Config) error {
 	esphomeCtl.setServer(srv)
 	defer esphomeCtl.clearServer(srv)
 	return srv.Run(ctx)
-}
-
-// startESPHome starts the ESPHome server as a background job of the shutdown gate,
-// so shutdown cancels and joins it. It reports whether a job was started. A problem
-// here is logged and never stops recording or the web interface.
-//
-// The key is made now if there is none, so a problem with the key file shows at
-// start-up and not when the first client connects. The server asks the key store for
-// the key at every handshake, so a key replaced through the route is used at once.
-// The device announces itself over mDNS while the server listens, unless the owner
-// turned that off; where multicast does not work (Docker's default bridge network)
-// the announcement fails with one log line and the device is added by host and port.
-func startESPHome(gate *shutdownGate, enabled, allowPlaintext bool, identityPath string, run func(context.Context, esphome.Config) error) bool {
-	if !enabled {
-		return false
-	}
-	id, err := esphome.LoadOrCreateIdentity(identityPath)
-	if err != nil {
-		log.Printf("ESPHome API not started: device identity file %s: %v", identityPath, err)
-		return false
-	}
-	keyPath := esphomeKeyFile(identityPath)
-	keys := esphome.NewKeyStore(keyPath)
-	if _, err := keys.Text(); err != nil {
-		log.Printf("ESPHome API not started: key file %s: %v", keyPath, err)
-		return false
-	}
-	esphomeCtl.configure(keys, id.Name)
-	cfg := esphome.Config{
-		Identity: id, KeySource: keys.Key, AllowPlaintext: allowPlaintext,
-		Advertise: esphomeAdvertiser(), Backend: newESPHomeBackend(nvr),
-	}
-	started := gate.startBackgroundJob(func(ctx context.Context) {
-		if err := run(ctx, cfg); err != nil {
-			log.Printf("ESPHome API stopped: %v", err)
-		}
-	})
-	if started {
-		if allowPlaintext {
-			log.Printf("ESPHome API enabled as %s on port %d, encrypted, and plaintext too (%s=1)", id.Name, esphome.DefaultPort, esphomeAllowPlaintextEnv)
-		} else {
-			log.Printf("ESPHome API enabled as %s on port %d, encrypted only", id.Name, esphome.DefaultPort)
-		}
-		if cfg.Advertise == nil {
-			log.Printf("ESPHome API: mDNS announcement is off (%s=1); add the device in Home Assistant by host and port", esphomeDisableMDNSEnv)
-		}
-	}
-	return started
 }
