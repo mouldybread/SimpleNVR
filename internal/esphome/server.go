@@ -39,13 +39,16 @@ type Config struct {
 	Key []byte
 	// AllowPlaintext lets clients connect without encryption, for tests and debugging.
 	// With a key and AllowPlaintext both set, the first byte a client sends decides.
-	AllowPlaintext     bool
+	AllowPlaintext bool
+	// Advertise announces the device over mDNS once the port is open. Nil means no
+	// announcement. A failure is logged and tried again; it never stops the server.
+	Advertise          Advertiser
 	Backend            Backend       // entities and commands; nil means no entities
 	MaxClients         int           // default 4
 	HelloTimeout       time.Duration // time to finish the handshake and send the first message, default 10s
 	IdleTimeout        time.Duration // longest quiet time after hello, default 90s
 	WriteTimeout       time.Duration // default 10s
-	RetryInterval      time.Duration // wait before listening again after an error, default 30s
+	RetryInterval      time.Duration // wait before listening or announcing again after an error, default 30s
 	PollInterval       time.Duration // how often states are checked for changes, default 5s
 	CommandCooldown    time.Duration // ignore switch commands this long after one finished, default 5s
 	ListChangeInterval time.Duration // least age of a client's entity list before a change closes it, default 10s
@@ -185,6 +188,16 @@ func (s *Server) Run(ctx context.Context) error {
 	defer stop()
 
 	var wg sync.WaitGroup
+	// The announcement starts only once the port is open, and ends with ctx, so the
+	// device is never announced while it cannot be reached.
+	if s.cfg.Advertise != nil {
+		d := discoveryFor(s.cfg.Identity, ln.Addr(), s.hasKey())
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.advertiseLoop(ctx, d)
+		}()
+	}
 	slots := make(chan struct{}, s.cfg.MaxClients)
 	for {
 		c, err := ln.Accept()
