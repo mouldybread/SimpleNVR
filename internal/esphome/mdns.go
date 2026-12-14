@@ -28,6 +28,31 @@ const (
 	mdnsEncryption = "Noise_NNpsk0_25519_ChaChaPoly_SHA256"
 )
 
+// The state of the announcement, for the status answer.
+const (
+	discoveryStarting int32 = iota
+	discoveryAnnouncing
+	discoveryFailed
+)
+
+// Discovery says what the announcement is doing: "off" when there is no announcer,
+// "starting" before the first try, "announcing" while the announcer runs, and
+// "failed" after it returned an error (it is tried again). "announcing" means the
+// responder is running; whether the network carries multicast to Home Assistant is
+// not something the server can know.
+func (s *Server) Discovery() string {
+	if s.cfg.Advertise == nil {
+		return "off"
+	}
+	switch s.discovery.Load() {
+	case discoveryAnnouncing:
+		return "announcing"
+	case discoveryFailed:
+		return "failed"
+	}
+	return "starting"
+}
+
 // mdnsMAC is the form ESPHome uses in its "mac" record: lowercase hex, no
 // separators. (The API's DeviceInfo keeps the colons.)
 func mdnsMAC(mac string) string {
@@ -57,10 +82,12 @@ func discoveryFor(id Identity, addr net.Addr, encrypted bool) Discovery {
 func (s *Server) advertiseLoop(ctx context.Context, d Discovery) {
 	last := ""
 	for ctx.Err() == nil {
+		s.discovery.Store(discoveryAnnouncing)
 		err := s.cfg.Advertise(ctx, d)
 		if ctx.Err() != nil {
 			return
 		}
+		s.discovery.Store(discoveryFailed)
 		msg := "the announcement ended"
 		if err != nil {
 			msg = err.Error()

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"simplenvr/internal/esphome/noise"
@@ -103,6 +104,9 @@ type Server struct {
 
 	ready     chan struct{}
 	readyOnce sync.Once
+
+	// discovery is the state of the mDNS announcement (see mdns.go).
+	discovery atomic.Int32
 }
 
 // New returns a Server. Call Run once.

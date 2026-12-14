@@ -12,17 +12,18 @@ import (
 	"simplenvr/internal/esphome"
 )
 
-// resetESPHomeControl clears what startESPHome set up, so tests do not see each
+// resetESPHomeControl clears what the manager set up, so tests do not see each
 // other's state.
 func resetESPHomeControl(t *testing.T) {
 	t.Helper()
-	esphomeCtl.configure(nil, "")
-	esphomeCtl.setServer(nil)
-	t.Cleanup(func() {
+	reset := func() {
 		esphomeCtl.configure(nil, "")
 		esphomeCtl.setServer(nil)
+		setESPHomeManager(nil)
 		esphomeEnabled.set(false)
-	})
+	}
+	reset()
+	t.Cleanup(reset)
 }
 
 func configuredKeyStore(t *testing.T) (*esphome.KeyStore, string) {
@@ -185,7 +186,7 @@ func TestESPHomeStatusNeverContainsTheKey(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
 		t.Fatal(err)
 	}
-	if !st.Enabled || st.Running || st.Name != "simplenvr-0a1b" || st.Clients != 0 {
+	if !st.Enabled || st.Running || st.Name != "simplenvr-0a1b" || st.Clients != 0 || st.Discovery != "" {
 		t.Fatalf("status = %+v", st)
 	}
 }
