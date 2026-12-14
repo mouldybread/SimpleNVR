@@ -6,12 +6,12 @@ const html=read('web','templates','index.html'),css=read('web','static','style.c
 const attr=(tag,name)=>{const m=tag.match(new RegExp('\\s'+name+'="([^"]*)"'));return m?m[1]:null;};
 const boxes=[...html.matchAll(/<div class="header-icon-box"[^>]*>([\s\S]*?)<\/div>/g)];
 
-function oneBoxWithTheFiveButtonsInOrder(){
+function oneBoxWithTheSixButtonsInOrder(){
  assert.equal(boxes.length,1);
  const inner=boxes[0][1];
  const clicks=[...inner.matchAll(/<button\b[^>]*>/g)].map(m=>attr(m[0],'onclick'));
- assert.deepEqual(clicks,['openEventsModal()','openExportPanel()','openCameraSettings();','openSessionSettings();','openMQTTSettings();']);
- assert.match(inner.replace(/<button\b[^>]*>[^<]*<\/button>/g,''),/^\s*$/,'only the five buttons are inside');
+ assert.deepEqual(clicks,['openEventsModal()','openExportPanel()','openCameraSettings();','openSessionSettings();','openMQTTSettings();','openESPHomeSettings();']);
+ assert.match(inner.replace(/<button\b[^>]*>[^<]*<\/button>/g,''),/^\s*$/,'only the six buttons are inside');
 }
 
 function boxSitsAfterTheCameraControlBox(){
@@ -36,5 +36,5 @@ function headerWrapsWhenNarrow(){
  assert.ok(header&&header[1].includes('flex-wrap: wrap;'));
 }
 
-for(const t of [oneBoxWithTheFiveButtonsInOrder,boxSitsAfterTheCameraControlBox,boxLooksLikeTheCameraControlBox,headerWrapsWhenNarrow])t();
-console.log('PASS header icon box: one box with the five icon buttons in order, styled like the camera control box, header wraps when narrow');
+for(const t of [oneBoxWithTheSixButtonsInOrder,boxSitsAfterTheCameraControlBox,boxLooksLikeTheCameraControlBox,headerWrapsWhenNarrow])t();
+console.log('PASS header icon box: one box with the six icon buttons in order, styled like the camera control box, header wraps when narrow');
