@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"simplenvr/internal/esphome/noise"
 	"simplenvr/internal/esphome/proto"
 )
 
@@ -20,19 +21,23 @@ const (
 	APIVersionMinor = 19
 )
 
-// ErrEncryptionRequired is returned by Run when plaintext is not allowed. Until the
-// Noise handshake exists (CP6) the server speaks plaintext only, so it refuses to
-// run unless the caller allows plaintext on purpose.
-var ErrEncryptionRequired = errors.New("esphome: encryption is required and not available yet; plaintext is not allowed")
+// ErrEncryptionRequired is returned by Run when there is no key and plaintext is not
+// allowed: the server would have no way to accept a client.
+var ErrEncryptionRequired = errors.New("esphome: encryption is required: set a key, or allow plaintext on purpose")
 
 // Config is the server configuration. Zero values get defaults.
 type Config struct {
-	Addr               string // default ":6053"
-	Identity           Identity
+	Addr     string // default ":6053"
+	Identity Identity
+	// Key is the 32-byte pre-shared key (see noise.DecodeKey). With a key the server
+	// accepts encrypted clients.
+	Key []byte
+	// AllowPlaintext lets clients connect without encryption, for tests and debugging.
+	// With a key and AllowPlaintext both set, the first byte a client sends decides.
 	AllowPlaintext     bool
 	Backend            Backend       // entities and commands; nil means no entities
 	MaxClients         int           // default 4
-	HelloTimeout       time.Duration // time to send the first message, default 10s
+	HelloTimeout       time.Duration // time to finish the handshake and send the first message, default 10s
 	IdleTimeout        time.Duration // longest quiet time after hello, default 90s
 	WriteTimeout       time.Duration // default 10s
 	RetryInterval      time.Duration // wait before listening again after an error, default 30s
@@ -95,6 +100,7 @@ type Server struct {
 // New returns a Server. Call Run once.
 func New(cfg Config) *Server {
 	cfg = cfg.withDefaults()
+	cfg.Key = append([]byte(nil), cfg.Key...)
 	return &Server{cfg: cfg, cmds: newCommandGate(cfg.CommandCooldown), conns: make(map[net.Conn]struct{}), ready: make(chan struct{})}
 }
 
@@ -117,7 +123,10 @@ func (s *Server) logf(format string, args ...any) { s.cfg.Logf(format, args...) 
 // connection and waits for them. A busy port is retried every RetryInterval. Run
 // returns nil after a normal stop.
 func (s *Server) Run(ctx context.Context) error {
-	if !s.cfg.AllowPlaintext {
+	if len(s.cfg.Key) != 0 && len(s.cfg.Key) != noise.KeySize {
+		return noise.ErrBadKey
+	}
+	if len(s.cfg.Key) == 0 && !s.cfg.AllowPlaintext {
 		return ErrEncryptionRequired
 	}
 	if err := s.cfg.Identity.validate(); err != nil {
@@ -231,11 +240,12 @@ func (s *Server) closeAll() {
 
 func (s *Server) deviceInfo() *proto.DeviceInfoResponse {
 	return &proto.DeviceInfoResponse{
-		Name:           s.cfg.Identity.Name,
-		MACAddress:     s.cfg.Identity.MAC,
-		ESPHomeVersion: ESPHomeVersion,
-		Model:          "SimpleNVR",
-		Manufacturer:   "SimpleNVR",
-		FriendlyName:   "SimpleNVR",
+		Name:                   s.cfg.Identity.Name,
+		MACAddress:             s.cfg.Identity.MAC,
+		ESPHomeVersion:         ESPHomeVersion,
+		Model:                  "SimpleNVR",
+		Manufacturer:           "SimpleNVR",
+		FriendlyName:           "SimpleNVR",
+		APIEncryptionSupported: len(s.cfg.Key) == noise.KeySize,
 	}
 }
