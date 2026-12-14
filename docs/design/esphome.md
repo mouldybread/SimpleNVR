@@ -58,9 +58,16 @@ Update: the field numbers were later checked against `api.proto` at the 2026.11.
 
 ## Entities
 
+What is built (CP3, `cmd/simplenvr/esphome_backend.go`):
+
+- Per camera, with the camera name in the entity name: `camera_<Camera.ID>_recording` (switch), `camera_<Camera.ID>_problem` (binary sensor, class `problem`, on only while a running continuous recording is failing) and `camera_<Camera.ID>_mode` (text sensor, diagnostic, the recording mode).
+- For the server: `recording_storage_free` (sensor, `%`, one decimal, diagnostic, at most once a minute, changes of at least 1 point).
+
+The tables below are the original plan. Only the Recording switch, Recording problem and the storage sensor above (as `recording_storage_free`) exist, in the simpler form just described. Everything else in the tables was not built, and no checkpoint is planned for it. The recording mode text sensor was built and is not in the tables.
+
 Keys come from fixed object ids and never change. Unknown values are sent as unavailable.
 
-Server
+Server (planned)
 
 | Object id | Name | Kind | Source |
 |---|---|---|---|
@@ -72,7 +79,7 @@ Server
 | `disk_ceiling` | Disk ceiling | sensor, `%`, diagnostic | `recordingFilesystemCeiling.get()` |
 | `events_24h` | Events (24 h) | sensor, count | `nvr.events` |
 
-Per camera (object ids are `camera_<Camera.ID>_...`)
+Per camera (planned; object ids are `camera_<Camera.ID>_...`)
 
 | Suffix | Name | Kind | Source | Changeable |
 |---|---|---|---|---|
@@ -115,6 +122,6 @@ CP0 design and switch. CP1 protocol core. CP2 server, identity and the on/off se
 ## Not verified yet
 
 - The Go code is compiled and tested in CI, which passed through CP9c.
-- Checked by hand on 15 December 2026 against Home Assistant 2026.12.2, with SimpleNVR in Docker on the default bridge network on a separate test machine: adding by host and port, a wrong key refused and the right key accepted, the entities, the Recording switch in both directions and its cooldown, adding and removing a camera (Home Assistant reconnected by itself and read the new list), replacing the key, turning ESPHome off and on, a container restart, and no key in the log. The camera dialog did not follow changes made from Home Assistant until it was reopened; CP9c fixed that.
+- Checked by hand on 15 December 2026 against Home Assistant 2026.12.2, with SimpleNVR in Docker on the default bridge network on a separate test machine: adding by host and port, a wrong key refused and the right key accepted, the entities that exist (per camera the Recording switch, the recording problem sensor and the recording mode sensor, and for the server Recording storage free), the Recording switch in both directions and its cooldown, adding and removing a camera (Home Assistant reconnected by itself and read the new list), replacing the key, turning ESPHome off and on, a container restart, and no key in the log. The camera dialog did not follow changes made from Home Assistant until it was reopened; CP9c fixed that.
 - mDNS discovery is not verified. The hand check ran on the default bridge network, which carries no multicast, so Home Assistant was never offered the device by itself. Whether Home Assistant lists it under Discovered on a network that carries multicast, and what the dialog's Discovery line shows there, is still unchecked.
 - The licence question (CC BY-NC-SA 4.0 on `LICENSE.md`) is open in #35.

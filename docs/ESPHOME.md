@@ -1,26 +1,31 @@
 # Home Assistant (ESPHome)
 
-SimpleNVR can show up in Home Assistant as an ESPHome device. Home Assistant gets a recording switch and a few health sensors for each camera. It is off by default.
+SimpleNVR can show up in Home Assistant as an ESPHome device. Home Assistant gets a recording switch and two status sensors for each camera, plus one storage sensor for the server. It is off by default.
 
 This guide covers the standard Compose setup from the README (Docker, default bridge network) with Home Assistant running on another machine.
 
 ## What you get
 
-Server sensors: started at, version, problem, disk used, disk free, disk ceiling and events in the last 24 hours.
+For each camera, named after the camera:
 
-For each camera:
+- **Recording** switch. Turning it on or off starts or stops recording, the same as the Start and Stop buttons in the web interface. A second command for the same camera within 5 seconds is ignored and the real state is sent again.
+- **Recording problem**. On while a continuous recording that is running is failing. It is off for stopped cameras and for event-based cameras.
+- **Recording mode**. The mode as text: `continuous`, `event_based` or `no_recording`. It is a diagnostic entity.
 
-- **Recording** switch. Turning it on or off starts or stops recording, the same as in the web interface. A second command for the same camera within 5 seconds is ignored and the real state is sent again.
-- **Recording problem** and **Last event**.
-- **Retention days** and **Disk used (camera)**. Home Assistant hides these by default; enable them on the entity page if you want them.
+For the server:
 
-The Recording switch is the only thing Home Assistant can change. Retention and the disk ceiling are read-only, because lowering them deletes recordings.
+- **Recording storage free**. The share of free space, in percent, on the filesystem that holds the recordings. It is a diagnostic entity. It updates at most once a minute, and only when the value moves by at least one point.
+
+Home Assistant lists diagnostic entities under a separate heading on the device page.
+
+The Recording switch is the only thing Home Assistant can change. Retention and the disk ceiling are not exposed at all, because lowering them deletes recordings.
 
 ## What it does not do
 
 - No live video, MJPEG or snapshots. Use go2rtc in Home Assistant for live video, as before.
 - No password login. Only encrypted connections are accepted.
 - No services, Bluetooth proxy, voice assistant, OTA updates or log streaming.
+- No sensors for events, server version, start time or per-camera disk use. These were in the first design and were not built.
 
 ## Turn it on
 
