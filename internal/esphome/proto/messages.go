@@ -305,5 +305,5 @@ func New(id uint32) Message {
 	case IDDeviceCapabilitiesResponse:
 		return &DeviceCapabilitiesResponse{}
 	}
-	return nil
+	return newEntity(id)
 }

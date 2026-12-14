@@ -1,6 +1,7 @@
-// Command server runs the ESPHome API server on its own, with a fresh identity, for
-// the interoperability test in tests/acceptance/esphome-interop.sh. It is not part
-// of the SimpleNVR image. It speaks plaintext and must only be used in CI.
+// Command server runs the ESPHome API server on its own, with a fresh identity and a
+// fake backend, for the interoperability test in tests/acceptance/esphome-interop.sh.
+// It is not part of the SimpleNVR image. It speaks plaintext and must only be used
+// in CI.
 package main
 
 import (
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"simplenvr/internal/esphome"
 )
@@ -27,7 +29,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := esphome.New(esphome.Config{Addr: *addr, Identity: id, AllowPlaintext: true})
+	// Short intervals keep the test fast; the client waits for the cooldown.
+	srv := esphome.New(esphome.Config{
+		Addr: *addr, Identity: id, AllowPlaintext: true, Backend: newFakeBackend(),
+		PollInterval: 200 * time.Millisecond, CommandCooldown: time.Second,
+	})
 	done := make(chan error, 1)
 	go func() { done <- srv.Run(ctx) }()
 

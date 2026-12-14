@@ -42,7 +42,7 @@ func startESPHome(gate *shutdownGate, enabled, allowPlaintext bool, identityPath
 		log.Printf("ESPHome API not started: device identity file %s: %v", identityPath, err)
 		return false
 	}
-	cfg := esphome.Config{Identity: id, AllowPlaintext: allowPlaintext}
+	cfg := esphome.Config{Identity: id, AllowPlaintext: allowPlaintext, Backend: newESPHomeBackend(nvr)}
 	started := gate.startBackgroundJob(func(ctx context.Context) {
 		if err := run(ctx, cfg); err != nil {
 			log.Printf("ESPHome API stopped: %v", err)
