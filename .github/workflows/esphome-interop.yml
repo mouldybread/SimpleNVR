@@ -1,0 +1,82 @@
+name: ESPHome interop
+
+on:
+  pull_request:
+    paths:
+      - 'internal/esphome/**'
+      - 'cmd/simplenvr/esphome*'
+      - 'tests/acceptance/esphome*'
+      - '.github/workflows/esphome-interop.yml'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      checkpoint_sha:
+        description: Immutable commit selected by the checkpoint caller
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  CHECKPOINT_SHA: ${{ inputs.checkpoint_sha || github.sha }}
+
+jobs:
+  interop:
+    # 46.25.1 is the aioesphomeapi version pinned by ESPHome 2026.11.3 itself and is
+    # required. The latest release is run too, to show drift early; it cannot fail
+    # the run.
+    name: aioesphomeapi ${{ matrix.aioesphomeapi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: ${{ matrix.aioesphomeapi == 'latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        aioesphomeapi: ['46.25.1', 'latest']
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKPOINT_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          check-latest: true
+          cache: false
+      - name: Unit tests for the ESPHome packages (race)
+        if: matrix.aioesphomeapi != 'latest'
+        run: |
+          set -euo pipefail
+          go vet ./internal/esphome/...
+          go test -race -count=1 ./internal/esphome/...
+      - name: Build the standalone interop server
+        run: go build -o "$RUNNER_TEMP/esphome-interop-server" ./internal/esphome/interop/server
+      - name: Install aioesphomeapi
+        env:
+          AIO_VERSION: ${{ matrix.aioesphomeapi }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/esphome-venv"
+          . "$RUNNER_TEMP/esphome-venv/bin/activate"
+          if [ "$AIO_VERSION" = latest ]; then spec=aioesphomeapi; else spec="aioesphomeapi==$AIO_VERSION"; fi
+          python -m pip install "$spec"
+          python -m pip show aioesphomeapi
+      - name: Connect with aioesphomeapi, as Home Assistant does
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/acceptance/esphome-interop.sh "$RUNNER_TEMP/esphome-interop-server" "$RUNNER_TEMP/esphome-interop-evidence" "$RUNNER_TEMP/esphome-venv/bin/python"
+      - name: Retain interop evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esphome-interop-${{ matrix.aioesphomeapi }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/esphome-interop-evidence
+          if-no-files-found: warn
+          retention-days: 14
