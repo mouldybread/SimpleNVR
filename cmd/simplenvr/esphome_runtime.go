@@ -5,13 +5,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"simplenvr/internal/esphome"
 )
 
-// Until the encrypted handshake exists (CP6) the ESPHome server speaks plaintext
-// only, so it starts only when the owner has both turned the feature on in
-// cameras.json and set this variable to 1. It is meant for testing.
+// The ESPHome server accepts encrypted clients only. Plaintext is for debugging and
+// is added to the encrypted service, never instead of it, when the owner sets this
+// variable to 1.
 const esphomeAllowPlaintextEnv = "SIMPLENVR_ESPHOME_ALLOW_PLAINTEXT"
 
 func esphomeAllowPlaintext() bool { return os.Getenv(esphomeAllowPlaintextEnv) == "1" }
@@ -22,19 +23,65 @@ func esphomeIdentityFile(authPath string) string {
 	return filepath.Join(filepath.Dir(authPath), "esphome.json")
 }
 
+// esphomeKeyFile is the pre-shared key, in the same directory as the file it is
+// derived from (the login file or the identity file).
+func esphomeKeyFile(siblingPath string) string {
+	return filepath.Join(filepath.Dir(siblingPath), "esphome.key")
+}
+
+// esphomeControl is what the ESPHome routes act on. It is set up by startESPHome and
+// is empty while the feature is off.
+type esphomeControl struct {
+	mu     sync.Mutex
+	keys   *esphome.KeyStore
+	name   string
+	server *esphome.Server
+}
+
+var esphomeCtl esphomeControl
+
+func (c *esphomeControl) configure(keys *esphome.KeyStore, name string) {
+	c.mu.Lock()
+	c.keys, c.name = keys, name
+	c.mu.Unlock()
+}
+
+func (c *esphomeControl) setServer(s *esphome.Server) {
+	c.mu.Lock()
+	c.server = s
+	c.mu.Unlock()
+}
+
+func (c *esphomeControl) clearServer(s *esphome.Server) {
+	c.mu.Lock()
+	if c.server == s {
+		c.server = nil
+	}
+	c.mu.Unlock()
+}
+
+func (c *esphomeControl) snapshot() (*esphome.KeyStore, string, *esphome.Server) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.keys, c.name, c.server
+}
+
 func runESPHome(ctx context.Context, cfg esphome.Config) error {
-	return esphome.New(cfg).Run(ctx)
+	srv := esphome.New(cfg)
+	esphomeCtl.setServer(srv)
+	defer esphomeCtl.clearServer(srv)
+	return srv.Run(ctx)
 }
 
 // startESPHome starts the ESPHome server as a background job of the shutdown gate,
 // so shutdown cancels and joins it. It reports whether a job was started. A problem
 // here is logged and never stops recording or the web interface.
+//
+// The key is made now if there is none, so a problem with the key file shows at
+// start-up and not when the first client connects. The server asks the key store for
+// the key at every handshake, so a key replaced through the route is used at once.
 func startESPHome(gate *shutdownGate, enabled, allowPlaintext bool, identityPath string, run func(context.Context, esphome.Config) error) bool {
 	if !enabled {
-		return false
-	}
-	if !allowPlaintext {
-		log.Printf("ESPHome API is turned on but not started: encryption is not available yet. Set %s=1 to test with plaintext.", esphomeAllowPlaintextEnv)
 		return false
 	}
 	id, err := esphome.LoadOrCreateIdentity(identityPath)
@@ -42,14 +89,25 @@ func startESPHome(gate *shutdownGate, enabled, allowPlaintext bool, identityPath
 		log.Printf("ESPHome API not started: device identity file %s: %v", identityPath, err)
 		return false
 	}
-	cfg := esphome.Config{Identity: id, AllowPlaintext: allowPlaintext, Backend: newESPHomeBackend(nvr)}
+	keyPath := esphomeKeyFile(identityPath)
+	keys := esphome.NewKeyStore(keyPath)
+	if _, err := keys.Text(); err != nil {
+		log.Printf("ESPHome API not started: key file %s: %v", keyPath, err)
+		return false
+	}
+	esphomeCtl.configure(keys, id.Name)
+	cfg := esphome.Config{Identity: id, KeySource: keys.Key, AllowPlaintext: allowPlaintext, Backend: newESPHomeBackend(nvr)}
 	started := gate.startBackgroundJob(func(ctx context.Context) {
 		if err := run(ctx, cfg); err != nil {
 			log.Printf("ESPHome API stopped: %v", err)
 		}
 	})
 	if started {
-		log.Printf("ESPHome API enabled as %s on port %d", id.Name, esphome.DefaultPort)
+		if allowPlaintext {
+			log.Printf("ESPHome API enabled as %s on port %d, encrypted, and plaintext too (%s=1)", id.Name, esphome.DefaultPort, esphomeAllowPlaintextEnv)
+		} else {
+			log.Printf("ESPHome API enabled as %s on port %d, encrypted only", id.Name, esphome.DefaultPort)
+		}
 	}
 	return started
 }

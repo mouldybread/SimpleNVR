@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the standalone ESPHome server and checks it with aioesphomeapi.
 # usage: esphome-interop.sh SERVER_BINARY EVIDENCE_DIR [PYTHON]
-# Fails unless the client printed ESPHOME_INTEROP_OK (so a skipped check cannot
-# pass) and the server stopped cleanly on SIGTERM.
+# The server is encrypted only and makes its own key for the run; the CI key is
+# thrown away with the run. Fails unless the client printed ESPHOME_INTEROP_OK (so a
+# skipped check cannot pass) and the server stopped cleanly on SIGTERM.
 set -euo pipefail
 
 server_bin=${1:?server binary}
@@ -37,10 +38,10 @@ if [ -z "$line" ]; then
   exit 1
 fi
 
-read -r _ addr name mac <<< "$line"
+read -r _ addr name mac key <<< "$line"
 host=${addr%:*}
 port=${addr##*:}
-"$python_bin" tests/acceptance/esphome_interop_client.py "$host" "$port" "$name" "$mac" 2>&1 | tee "$client_log"
+"$python_bin" tests/acceptance/esphome_interop_client.py "$host" "$port" "$name" "$mac" "$key" 2>&1 | tee "$client_log"
 grep -qx 'ESPHOME_INTEROP_OK' "$client_log"
 
 kill -TERM "$pid"
