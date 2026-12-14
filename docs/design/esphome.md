@@ -110,10 +110,11 @@ Settings are saved in `/recordings/cameras.json` through `persistedDocument` (`f
 
 ## Checkpoints
 
-CP0 design and switch. CP1 protocol core. CP2 server, identity and the on/off setting in `cameras.json`. CP3 entities and state. CP4 services (dropped). CP5 dynamic entities. CP6 encryption. CP7 discovery. CP8 API (8a) and page (8b), done. CP9 user guide (9a) and a hand check with Home Assistant (9b). Details are in #35.
+CP0 design and switch. CP1 protocol core. CP2 server, identity and the on/off setting in `cameras.json`. CP3 entities and state. CP4 services (dropped). CP5 dynamic entities. CP6 encryption. CP7 discovery. CP8 API (8a) and page (8b), done. CP9 user guide (9a), a hand check with Home Assistant (9b) and a live refresh of the camera list in the camera settings dialog (9c, found in 9b), done except for mDNS discovery (see below). Details are in #35.
 
 ## Not verified yet
 
-- The Go code is compiled and tested in CI, which passed through CP8. Nothing has been run against a real Home Assistant yet.
-- Home Assistant behaviour with a non-ESP device (the Noise handshake, adding by host and port, the entities, the switch, a changed camera list, a replaced key) can only be checked by hand in CP9b. mDNS discovery is also checked there, on a network that carries multicast.
+- The Go code is compiled and tested in CI, which passed through CP9c.
+- Checked by hand on 15 December 2026 against Home Assistant 2026.12.2, with SimpleNVR in Docker on the default bridge network on a separate test machine: adding by host and port, a wrong key refused and the right key accepted, the entities, the Recording switch in both directions and its cooldown, adding and removing a camera (Home Assistant reconnected by itself and read the new list), replacing the key, turning ESPHome off and on, a container restart, and no key in the log. The camera dialog did not follow changes made from Home Assistant until it was reopened; CP9c fixed that.
+- mDNS discovery is not verified. The hand check ran on the default bridge network, which carries no multicast, so Home Assistant was never offered the device by itself. Whether Home Assistant lists it under Discovered on a network that carries multicast, and what the dialog's Discovery line shows there, is still unchecked.
 - The licence question (CC BY-NC-SA 4.0 on `LICENSE.md`) is open in #35.
