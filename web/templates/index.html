@@ -53,14 +53,14 @@
             </div>
         </section>
         <section class="section" style="display: none;">
-            <div class="section-header" onclick="toggleSection('cameras-content')"><h2>📷 Camera Management</h2><span class="toggle-icon" id="cameras-content-icon">▼</span></div>
+            <div class="section-header" onclick="toggleSection('cameras-content')"><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-camera"/></svg> Camera Management</h2><span class="toggle-icon" id="cameras-content-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></span></div>
             <div class="section-content" id="cameras-content">
                 <div class="config-subsection">
-                    <h3>🔗 Go2RTC Integration</h3>
+                    <h3><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-link"/></svg> Go2RTC Integration</h3>
                     <form id="go2rtc-form" class="form"><div class="form-group"><label for="go2rtc-url">Go2RTC URL:</label><input type="text" id="go2rtc-url" name="go2rtc-url" value="http://go2rtc:1984"></div><button type="submit" class="btn btn-primary">Scan & Import Streams</button></form>
                 </div>
                 <div class="config-subsection">
-                    <h3>➕ Add Camera Manually</h3>
+                    <h3><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-plus"/></svg> Add Camera Manually</h3>
                     <form id="add-camera-form" class="form">
                         <div class="form-group"><label for="camera-name">Camera Name:</label><input type="text" id="camera-name" name="camera-name" required></div>
                         <div class="form-group"><label for="rtsp-url">RTSP URL:</label><input type="text" id="rtsp-url" name="rtsp-url" placeholder="rtsp://..." required></div>
@@ -78,9 +78,9 @@
                     </div>
                 </div>
                 <div id="cleanup-results" style="display: none; background: #1f1f1f; padding: 15px; margin: 15px 0; border-radius: 8px; border-left: 4px solid #4CAF50;">
-                    <h4 style="margin: 0 0 10px 0; color: #4CAF50;">✓ Cleanup Complete</h4><p id="cleanup-results-text" style="margin: 0; color: #ccc;"></p>
+                    <h4 style="margin: 0 0 10px 0; color: #4CAF50;"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-check"/></svg> Cleanup Complete</h4><p id="cleanup-results-text" style="margin: 0; color: #ccc;"></p>
                 </div>
-                <div class="config-subsection"><h3>📹 Your Cameras</h3><div id="camera-list"></div></div>
+                <div class="config-subsection"><h3><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-video"/></svg> Your Cameras</h3><div id="camera-list"></div></div>
             </div>
         </section>
     </div>
@@ -88,7 +88,7 @@
     <div id="retention-modal" class="modal"><div class="modal-content"><span class="close" onclick="closeRetentionModal()">&times;</span><h2>Set Retention Period</h2><p id="retention-camera-name"></p><div class="form-group"><label for="retention-days">Retention Days:</label><input type="number" id="retention-days" min="1" max="365" value="7"></div><button onclick="updateRetention()" class="btn btn-primary">Update</button></div></div>
     <div id="delete-recordings-modal" class="modal" style="z-index: 10001;">
         <div class="modal-content small-modal" style="width: fit-content !important; max-width: 500px !important; height: auto !important; padding: 20px;">
-            <span class="close" onclick="closeDeleteRecordingsModal()">&times;</span><h2>⚠️ Delete All Recordings</h2>
+            <span class="close" onclick="closeDeleteRecordingsModal()">&times;</span><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-triangle-alert"/></svg> Delete All Recordings</h2>
             <p style="color: #f44336; margin: 10px 0;">This will permanently delete ALL recordings from ALL cameras!</p>
             <p style="margin: 10px 0;">To confirm, enter the code: <strong id="delete-code" style="color: #4CAF50; font-size: 20px;"></strong></p>
             <div class="form-group"><input type="text" id="delete-code-input" placeholder="Enter code" maxlength="4" style="text-align: center; font-size: 18px;"></div>
@@ -97,7 +97,7 @@
     </div>
     <div id="delete-cameras-modal" class="modal" style="z-index: 10001;">
         <div class="modal-content small-modal" style="width: fit-content !important; max-width: 500px !important; height: auto !important; padding: 20px;">
-            <span class="close" onclick="closeDeleteAllCamerasModal()">&times;</span><h2>⚠️ Delete All Cameras</h2>
+            <span class="close" onclick="closeDeleteAllCamerasModal()">&times;</span><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-triangle-alert"/></svg> Delete All Cameras</h2>
             <p style="color: #f44336; margin: 10px 0;">This will permanently delete ALL cameras!</p>
             <p style="margin: 10px 0;">To confirm, enter the code: <strong id="delete-cameras-code" style="color: #4CAF50; font-size: 20px;"></strong></p>
             <div class="form-group"><input type="text" id="delete-cameras-code-input" placeholder="Enter code" maxlength="4" style="text-align: center; font-size: 18px; width: 80%; padding: 10px;"></div>

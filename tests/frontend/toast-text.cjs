@@ -6,7 +6,7 @@ const source = fs.readFileSync('web/static/js/toast.js', 'utf8');
 
 class Element {
     constructor(tag) { this.tagName = tag; this.children = []; this.parentElement = null;
-        this.className = ''; this.value = ''; this.listeners = new Map();
+        this.className = ''; this.value = ''; this.listeners = new Map(); this.attrs = {};
         this.classList = {
             add: name => { const names = new Set(this.className.split(/\s+/).filter(Boolean)); names.add(name); this.className = [...names].join(' '); },
             remove: name => { this.className = this.className.split(/\s+/).filter(item => item !== name).join(' '); },
@@ -18,7 +18,7 @@ class Element {
     set innerHTML(_) { throw new Error('HTML insertion is forbidden'); }
     set outerHTML(_) { throw new Error('HTML insertion is forbidden'); }
     insertAdjacentHTML() { throw new Error('HTML insertion is forbidden'); }
-    setAttribute(name, _) { assert.ok(!/^on/i.test(name), 'inline event handler'); }
+    setAttribute(name, value) { assert.ok(!/^on/i.test(name), 'inline event handler'); this.attrs[name] = String(value); }
     appendChild(child) { assert.ok(child instanceof Element); child.parentElement = this; this.children.push(child); return child; }
     addEventListener(name, fn) { if (!this.listeners.has(name)) this.listeners.set(name, []); this.listeners.get(name).push(fn); }
     click() { for (const fn of this.listeners.get('click') || []) fn({target:this}); }
@@ -30,33 +30,37 @@ function harness(missing = false) {
     const container = new Element('div'), timers = new Map(); let next = 0, creations = 0;
     const context = vm.createContext({
         document:{getElementById:id => { assert.equal(id, 'toast-container'); return missing ? null : container; },
-            createElement:tag => { creations++; return new Element(tag); }},
+            createElement:tag => { creations++; return new Element(tag); },
+            createElementNS:(ns, tag) => new Element(tag)},
         window:{}, setTimeout(fn, delay) { const id = ++next; timers.set(id, {fn,delay}); return id; },
         fetch() { throw new Error('Notifications must not make requests'); }
     });
+    vm.runInContext(fs.readFileSync('web/static/js/icons.js', 'utf8'), context, {filename:'web/static/js/icons.js'});
     vm.runInContext(source, context, {filename:'web/static/js/toast.js'});
     return {context,container,timers,get creations() { return creations; },
         flush(delay) { for (const [id, timer] of [...timers]) if (timer.delay === delay) { timers.delete(id); timer.fn(); } }
     };
 }
-function verify(h, toast, message, variant = 'info', glyph = 'ℹ') {
+function verify(h, toast, message, variant = 'info', iconName = 'info') {
     assert.equal(h.container.children.at(-1), toast);
     assert.equal(toast.className, 'toast ' + variant);
     assert.deepEqual(toast.children.map(child => child.tagName), ['div','div','div']);
     const [icon, text, close] = toast.children;
-    assert.equal(icon.className, 'toast-icon'); assert.equal(icon.textContent, glyph);
+    assert.equal(icon.className, 'toast-icon'); assert.equal(icon.textContent, '');
+    assert.equal(icon.children.length, 1); assert.equal(icon.children[0].tagName, 'svg');
+    assert.equal(icon.children[0].children[0].attrs.href, '/static/icons.svg#i-' + iconName);
     assert.equal(text.className, 'toast-message'); assert.equal(text.textContent, String(message));
     assert.equal(text.children.length, 0, 'message created markup descendants');
     assert.equal(close.className, 'toast-close'); assert.equal(close.textContent, '×');
     assert.equal((close.listeners.get('click') || []).length, 1);
     return {icon,text,close};
 }
-for (const [name, variant, glyph] of [
-    ['showSuccess','success','✓'], ['showError','error','✗'],
-    ['showWarning','warning','⚠'], ['showInfo','info','ℹ']
+for (const [name, variant, iconName] of [
+    ['showSuccess','success','check'], ['showError','error','circle-x'],
+    ['showWarning','warning','triangle-alert'], ['showInfo','info','info']
 ]) test('wrapper-' + name, () => {
     const h = harness(), message = '<b>literal notification</b>';
-    verify(h, h.context[name](message), message, variant, glyph);
+    verify(h, h.context[name](message), message, variant, iconName);
 });
 for (const [name, message] of [
     ['image','<img src=x onerror="globalThis.injected=true">'],

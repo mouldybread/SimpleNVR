@@ -1,7 +1,7 @@
 {{ range . }}
 {{ $failed := and .IsRecording (eq .RecordingMode "continuous") .RecordingHealth.Code }}
 <div class="camera-box" data-camera-id="{{ .ID }}">
-    <div class="drag-handle" draggable="true">⋮⋮</div>
+    <div class="drag-handle" draggable="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-grip-vertical"/></svg></div>
     <div class="camera-details">
         <div class="camera-title">{{ .Name }}</div>
         <div class="camera-meta">
