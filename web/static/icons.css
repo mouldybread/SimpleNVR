@@ -14,3 +14,7 @@ h1 > .icon { margin-right: 0.2em; }
 #play-pause[data-state="playing"] .icon-state-paused,
 #mute-all-btn[data-state="muted"] .icon-state-sound,
 #mute-all-btn[data-state="sound"] .icon-state-muted { display: none; }
+
+/* Toasts, camera list drag handle and camera dropdown caret (CP3). */
+.toast-icon { display: flex; align-items: center; }
+.drag-handle .icon, .dropdown-arrow .icon { display: block; }

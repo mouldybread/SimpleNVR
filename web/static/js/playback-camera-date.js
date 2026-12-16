@@ -24,7 +24,7 @@ function loadTimelineCameras() {
 function renderCameraSelector() {
   const container = document.getElementById('timeline-camera-selector'); if (!container) return;
   allCameras.forEach(cam => { if (!cameraColorMap[cam.id]) cameraColorMap[cam.id] = COLORS[nextColorIndex++ % COLORS.length]; });
-  container.innerHTML = '<div class="camera-dropdown"><button class="dropdown-toggle" id="camera-dropdown-toggle" type="button"><span id="dropdown-label">Select Cameras</span><span class="dropdown-arrow">&#9660;</span></button><div class="dropdown-menu" id="camera-dropdown-menu"></div></div>';
+  container.innerHTML = '<div class="camera-dropdown"><button class="dropdown-toggle" id="camera-dropdown-toggle" type="button"><span id="dropdown-label">Select Cameras</span><span class="dropdown-arrow">' + iconSvgMarkup('chevron-down') + '</span></button><div class="dropdown-menu" id="camera-dropdown-menu"></div></div>';
   const toggle = document.getElementById('camera-dropdown-toggle'), menu = document.getElementById('camera-dropdown-menu');
   allCameras.forEach(cam => {
     const option = document.createElement('div'); option.className = 'dropdown-option'; option.dataset.cameraId = cam.id;

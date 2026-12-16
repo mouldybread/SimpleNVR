@@ -35,7 +35,7 @@ function everyStaticModalHasTheCloseButtonThenTheTitle() {
 
 function scriptBuiltModalsHaveTheCloseButtonThenTheTitle() {
   assert.equal((modals.match(new RegExp(CLOSE_THEN_TITLE.source, 'g')) || []).length, 3, 'live feed, recording mode and cameras dialogs');
-  assert.ok(modals.includes('<h2>\u{1F4F9} Cameras</h2>'), 'the Cameras dialog has a title');
+  assert.ok(modals.includes("<h2>${iconSvgMarkup('video', 'icon-lg')} Cameras</h2>"), 'the Cameras dialog has a title with its icon');
   assert.match(session, /content\.appendChild\(close\);\s*content\.appendChild\(sessionSettingsNode\('h2'/);
 }
 
