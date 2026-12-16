@@ -22,6 +22,7 @@ jobs:
       pull-requests: read
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
+      web_only: ${{ steps.filter.outputs.web_only }}
     steps:
       - name: Decide whether only documentation changed
         id: filter
@@ -35,17 +36,26 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             echo 'Not a pull request run, so everything runs.'
             echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+            echo 'web_only=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')"
           echo 'Changed files:'
           printf '%s\n' "$files"
           docs='(^docs/|\.md$|^LICENSE$)'
+          web='(^web/|^tests/frontend/)'
           if [ -n "$files" ] && ! grep -Evq "$docs" <<< "$files"; then
             echo 'Only documentation changed, so the heavy checks are skipped.'
             echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+            echo 'web_only=true' >> "$GITHUB_OUTPUT"
           else
             echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+            if [ -n "$files" ] && ! grep -Evq "$docs|$web" <<< "$files"; then
+              echo 'Only documentation, web files and frontend tests changed, so the backend checks are skipped.'
+              echo 'web_only=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'web_only=false' >> "$GITHUB_OUTPUT"
+            fi
           fi
 
   safety:
@@ -54,6 +64,8 @@ jobs:
     with:
       checkpoint_sha: ${{ github.event.pull_request.head.sha || github.sha }}
       skip_heavy: ${{ needs.changes.outputs.docs_only == 'true' }}
+      skip_backend: ${{ needs.changes.outputs.web_only == 'true' }}
+      skip_duplicate_browser: ${{ github.event_name == 'pull_request' }}
   prepared_go:
     needs: changes
     uses: ./.github/workflows/prepared-export-go.yml
