@@ -2,7 +2,9 @@
 
 [![GitHub stars](https://img.shields.io/github/stars/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR)
 [![GitHub release](https://img.shields.io/github/v/release/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/releases)
-[![GitHub All Releases](https://img.shields.io/github/downloads/mouldybread/SimpleNVR/total?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/releases)
+[![Image pulls](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fipitio.github.io%2Fbackage%2Fmouldybread%2FSimpleNVR%2Fsimplenvr.json&query=%24.downloads&label=image%20pulls&style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/pkgs/container/simplenvr)
+[![Image size](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fipitio.github.io%2Fbackage%2Fmouldybread%2FSimpleNVR%2Fsimplenvr.json&query=%24.size&label=image%20size&style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/pkgs/container/simplenvr)
+[![Image tag](https://ghcr-badge.egpl.dev/mouldybread/simplenvr/latest_tag?label=image%20tag)](https://github.com/mouldybread/SimpleNVR/pkgs/container/simplenvr)
 [![GitHub license](https://img.shields.io/github/license/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/blob/main/LICENSE.md)
 [![GitHub issues](https://img.shields.io/github/issues/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/issues)
 
