@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="SimpleNVR logo">
+  <title>SimpleNVR</title>
+  <g fill="none" stroke="#162540" stroke-width="46">
+    <path d="M339 138H210A72 72 0 0 0 138 210V342"/>
+    <path d="M685 138H816A72 72 0 0 1 886 210V342"/>
+    <path d="M138 685V816A72 72 0 0 0 210 886H339"/>
+    <path d="M886 685V816A72 72 0 0 1 816 886H685"/>
+    <circle cx="512" cy="512" r="253"/>
+    <circle cx="512" cy="512" r="193" stroke-width="20"/>
+  </g>
+  <circle cx="769" cy="246" r="38" fill="#162540"/>
+  <circle cx="512" cy="512" r="176" fill="none" stroke="#e8ebf1" stroke-width="15"/>
+  <circle cx="512" cy="512" r="168" fill="#162540"/>
+  <g fill="none" stroke="#ffffff" stroke-linecap="round">
+    <path d="M398 494A118 118 0 0 1 495 395" stroke-width="22"/>
+    <path d="M625 548A115 115 0 0 1 540 620" stroke-width="18"/>
+  </g>
+  <circle cx="477" cy="474" r="20" fill="#ffffff"/>
+</svg>

@@ -1,8 +1,15 @@
 [![GitHub stars](https://img.shields.io/github/stars/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR)
 [![GitHub release](https://img.shields.io/github/v/release/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/releases)
 [![GitHub All Releases](https://img.shields.io/github/downloads/mouldybread/SimpleNVR/total?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/releases)
-[![GitHub license](https://img.shields.io/github/license/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/blob/main/LICENSE)
+[![GitHub license](https://img.shields.io/github/license/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/blob/main/LICENSE.md)
 [![GitHub issues](https://img.shields.io/github/issues/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/issues)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="SimpleNVR logo" width="160">
+  </picture>
+</p>
 
 # SimpleNVR
 
