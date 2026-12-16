@@ -3,34 +3,66 @@ run-name: Checkpoint verification - ${{ github.event.pull_request.head.sha || gi
 
 on:
   pull_request:
-    types: [labeled]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: checkpoint-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    name: Detect docs-only changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+    steps:
+      - name: Decide whether only documentation changed
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo 'Not a pull request run, so everything runs.'
+            echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')"
+          echo 'Changed files:'
+          printf '%s\n' "$files"
+          docs='(^docs/|\.md$|^LICENSE$)'
+          if [ -n "$files" ] && ! grep -Evq "$docs" <<< "$files"; then
+            echo 'Only documentation changed, so the heavy checks are skipped.'
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+          fi
+
   safety:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.label.name == 'run-checkpoint-ci' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+    needs: changes
     uses: ./.github/workflows/safety-ci.yml
     with:
       checkpoint_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      skip_heavy: ${{ needs.changes.outputs.docs_only == 'true' }}
   prepared_go:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.label.name == 'run-checkpoint-ci' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+    needs: changes
     uses: ./.github/workflows/prepared-export-go.yml
     with:
       checkpoint_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      skip_heavy: ${{ needs.changes.outputs.docs_only == 'true' }}
   prepared_browser:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.label.name == 'run-checkpoint-ci' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+    needs: changes
     uses: ./.github/workflows/prepared-export-browser.yml
     with:
       checkpoint_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      skip_heavy: ${{ needs.changes.outputs.docs_only == 'true' }}

@@ -9,12 +9,18 @@ on:
         required: false
         type: string
         default: ''
+      skip_heavy:
+        description: True for docs-only changes; every step is skipped and the check still reports
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 env:
   CHECKPOINT_SHA: ${{ inputs.checkpoint_sha || github.sha }}
+  RUN_CHECKS: ${{ inputs.skip_heavy && 'false' || 'true' }}
 
 jobs:
   go:
@@ -25,34 +31,45 @@ jobs:
       GOFLAGS: -mod=readonly
       SIMPLENVR_REQUIRE_FFMPEG: '1'
     steps:
+      - name: Report skipped run
+        if: env.RUN_CHECKS != 'true'
+        run: echo 'Docs-only change, so there is nothing to verify.'
       - uses: actions/checkout@v4
+        if: env.RUN_CHECKS == 'true'
         with:
           ref: ${{ env.CHECKPOINT_SHA }}
           persist-credentials: false
       - uses: actions/setup-go@v5
+        if: env.RUN_CHECKS == 'true'
         with:
           go-version-file: go.mod
           cache: false
       - uses: actions/setup-node@v4
+        if: env.RUN_CHECKS == 'true'
         with:
           node-version: '22'
-      - run: bash .github/scripts/ci-media-apt.sh update
-      - run: bash .github/scripts/ci-media-apt.sh install ffmpeg
+      - if: env.RUN_CHECKS == 'true'
+        run: bash .github/scripts/ci-media-apt.sh update
+      - if: env.RUN_CHECKS == 'true'
+        run: bash .github/scripts/ci-media-apt.sh install ffmpeg
       - name: Prepared protocol regression tests
+        if: env.RUN_CHECKS == 'true'
         run: python3 -m unittest discover -s tests/acceptance -p 'test_prepared_export_protocol.py' -v
       - name: Verify dependencies and build the exact checkout
+        if: env.RUN_CHECKS == 'true'
         run: |
           go mod download
           go mod verify
           git diff --exit-code -- go.mod go.sum
           go build ./...
       - name: Full race-enabled Go suite including Node and native media tests
+        if: env.RUN_CHECKS == 'true'
         run: GITHUB_SHA="$CHECKPOINT_SHA" bash tests/acceptance/core-ci-evidence.sh "$RUNNER_TEMP/prepared-export-go"
       - name: Static analysis
-        if: always()
+        if: always() && env.RUN_CHECKS == 'true'
         run: go vet ./...
       - name: Retain Go execution evidence even on failure
-        if: always()
+        if: always() && env.RUN_CHECKS == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: prepared-export-go-${{ env.CHECKPOINT_SHA }}-${{ github.run_attempt }}

@@ -9,12 +9,18 @@ on:
         required: false
         type: string
         default: ''
+      skip_heavy:
+        description: True for docs-only changes; every step is skipped and both attempts still report
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 env:
   CHECKPOINT_SHA: ${{ inputs.checkpoint_sha || github.sha }}
+  RUN_CHECKS: ${{ inputs.skip_heavy && 'false' || 'true' }}
 
 jobs:
   browser:
@@ -26,27 +32,36 @@ jobs:
       matrix:
         attempt: [1, 2]
     steps:
+      - name: Report skipped run
+        if: env.RUN_CHECKS != 'true'
+        run: echo 'Docs-only change, so there is nothing to verify.'
       - uses: actions/checkout@v4
+        if: env.RUN_CHECKS == 'true'
         with:
           ref: ${{ env.CHECKPOINT_SHA }}
           persist-credentials: false
-      - run: bash .github/scripts/ci-media-apt.sh update
-      - run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
+      - if: env.RUN_CHECKS == 'true'
+        run: bash .github/scripts/ci-media-apt.sh update
+      - if: env.RUN_CHECKS == 'true'
+        run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
       - name: Build the exact checkout runtime image
+        if: env.RUN_CHECKS == 'true'
         run: docker build -t simplenvr-export-test .
       - name: Install pinned Chrome tooling
+        if: env.RUN_CHECKS == 'true'
         run: |
           python3 -m venv "$RUNNER_TEMP/export-browser-venv"
           . "$RUNNER_TEMP/export-browser-venv/bin/activate"
           python -m pip install 'playwright==1.56.0'
           python -m playwright install --with-deps chrome
       - name: Protocol regressions and real HTTPS/browser acceptance
+        if: env.RUN_CHECKS == 'true'
         run: |
           . "$RUNNER_TEMP/export-browser-venv/bin/activate"
           python -m unittest discover -s tests/acceptance -p 'test_prepared_export_protocol.py' -v
           GITHUB_SHA="$CHECKPOINT_SHA" bash tests/acceptance/runtime-browser-acceptance.sh simplenvr-export-test "$RUNNER_TEMP/prepared-export-browser"
       - name: Retain media, network, browser and container evidence
-        if: always()
+        if: always() && env.RUN_CHECKS == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: prepared-export-browser-${{ env.CHECKPOINT_SHA }}-${{ github.run_attempt }}-${{ matrix.attempt }}
