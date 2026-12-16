@@ -29,7 +29,7 @@ The Recording switch is the only thing Home Assistant can change. Retention and 
 
 ## Turn it on
 
-1. Sign in to SimpleNVR and click 🏠 in the header.
+1. Sign in to SimpleNVR and click the ESPHome Settings button in the header.
 2. Tick **Enabled**. It applies at once; there is nothing to restart. The dialog should say "ESPHome is on and listening".
 3. Publish the port. In your `compose.yaml`, add a line under `ports`:
 
@@ -54,7 +54,7 @@ The default Docker bridge network does not carry mDNS, so Home Assistant will us
 1. In Home Assistant, go to **Settings > Devices & services**.
 2. Select **Add integration**, search for **ESPHome** and select it.
 3. Enter the address of the machine that runs SimpleNVR as the host, and `6053` as the port.
-4. When Home Assistant asks for the encryption key, go back to the 🏠 dialog in SimpleNVR, click **Copy key** (or **Show key**) and paste it in.
+4. When Home Assistant asks for the encryption key, go back to the ESPHome Settings dialog in SimpleNVR, click **Copy key** (or **Show key**) and paste it in.
 
 The device appears as `simplenvr-` followed by four characters, for example `simplenvr-0a1b`.
 

@@ -1,0 +1,20 @@
+/* Vector icons. Colour comes from --icon-color (white on the current dark interface).
+   Light theme (#60): override the variable, for example [data-theme="light"] { --icon-color: #1f1f1f; } */
+:root { --icon-color: #fff; }
+.icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; color: var(--icon-color); }
+.icon-lg { width: 24px; height: 24px; }
+.icon-sm { width: 0.875em; height: 0.875em; }
+
+/* Brand mark and header buttons (CP1). */
+h1 > .icon { margin-right: 0.2em; }
+.header-icon-box button:hover .icon, .header-icon-box button:focus-visible .icon { color: #4CAF50; }
+
+/* Toggle buttons show one of two icons, chosen by data-state. */
+#play-pause[data-state="paused"] .icon-state-playing,
+#play-pause[data-state="playing"] .icon-state-paused,
+#mute-all-btn[data-state="muted"] .icon-state-sound,
+#mute-all-btn[data-state="sound"] .icon-state-muted { display: none; }
+
+/* Toasts, camera list drag handle and camera dropdown caret (CP3). */
+.toast-icon { display: flex; align-items: center; }
+.drag-handle .icon, .dropdown-arrow .icon { display: block; }

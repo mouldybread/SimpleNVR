@@ -70,7 +70,7 @@ If you lose your password, stop SimpleNVR and run `docker compose run --rm simpl
 
 ## Add cameras and record
 
-- Click 📹 to open the Cameras dialog. Add an RTSP URL, or import streams from go2rtc.
+- Click the Cameras button to open the Cameras dialog. Add an RTSP URL, or import streams from go2rtc.
 - Pick a recording mode for each camera: continuous, event-based (with a short pre-recording buffer), or none. Adding a camera does not start recording.
 - Live view needs go2rtc running on the host in the camera's RTSP URL, with its API on port `1984`. The camera name must match the go2rtc stream name.
 - If a camera fails to record, its status shows "Recording failed". The "Recording enabled" setting only means you asked for recording.
@@ -96,7 +96,7 @@ Disk Usage per camera shows "Unavailable" if the folders could not be fully read
 ## Export video
 
 1. Select the cameras to export (up to 8).
-2. Move the playhead, then click 📤 Export range.
+2. Move the playhead, then click the Export range button.
 3. Set the start and end by dragging the handles or using Earlier and Later.
 4. Choose a mode and click Queue exports.
 
@@ -119,7 +119,7 @@ Idle time can be 1 minute to 24 hours. Maximum session length can be 5 minutes t
 
 Events mark moments on the timeline and, for event-based cameras, start a clip with 30 seconds of pre-recording. If another trigger arrives while a clip is recording, it is logged as its own event and may queue one more clip of the same length.
 
-Click 📋 to review events. Clear All Events removes event records only, never recordings.
+Click the View Events button to review events. Clear All Events removes event records only, never recordings.
 
 ### Home Assistant and other systems (HTTP)
 
@@ -158,13 +158,13 @@ The token can only trigger events. The sender must reach SimpleNVR over HTTPS wi
 
 ### MQTT
 
-Click 📡, tick Enabled, enter your broker address (and username and password if needed) and Save. It applies straight away.
+Click the MQTT Settings button, tick Enabled, enter your broker address (and username and password if needed) and Save. It applies straight away.
 
 Publish `ON`, or JSON such as `{"label":"Person Detected","duration_seconds":45}`, to `camera/<camera name>/event`. Use the camera name exactly as shown. Use an `ssl://` broker address unless your network is trusted. See [MQTT events](docs/MQTT_EVENTS.md).
 
 ### Home Assistant (ESPHome)
 
-SimpleNVR can also appear in Home Assistant as an ESPHome device, with a recording switch and health sensors for each camera. It is off by default. Click 🏠, tick Enabled, publish port `6053` and add the device in Home Assistant with the key shown there. It does not provide live video; use go2rtc in Home Assistant for that. See [Home Assistant (ESPHome)](docs/ESPHOME.md).
+SimpleNVR can also appear in Home Assistant as an ESPHome device, with a recording switch and health sensors for each camera. It is off by default. Click the ESPHome Settings button, tick Enabled, publish port `6053` and add the device in Home Assistant with the key shown there. It does not provide live video; use go2rtc in Home Assistant for that. See [Home Assistant (ESPHome)](docs/ESPHOME.md).
 
 ## Storage advice
 

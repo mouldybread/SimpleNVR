@@ -2,8 +2,8 @@
 from html.parser import HTMLParser
 from browser_playback_edges import STATE, evaluate, wait, frame, require, FIRST
 
-PLAY_ICON = "\u25b6\ufe0f"
-PAUSE_ICON = "\u23f8\ufe0f"
+PAUSED_STATE = "paused"
+PLAYING_STATE = "playing"
 
 
 class Controls(HTMLParser):
@@ -38,7 +38,7 @@ def template_contract(html):
             "playback control must be an enabled native non-submit button")
     require(attrs.get("tabindex", "0") == "0" and "hidden" not in attrs and attrs.get("aria-hidden", "false").lower() != "true",
             "playback button must remain keyboard-accessible and exposed")
-    require(control["text"].strip() == PLAY_ICON and attrs.get("aria-label") == "Play recordings" and attrs.get("title") == "Play recordings",
+    require(control["text"].strip() == "" and attrs.get("data-state") == PAUSED_STATE and attrs.get("aria-label") == "Play recordings" and attrs.get("title") == "Play recordings",
             "initial playback label missing")
     require(attrs.get("aria-controls") == "video-grid" and parsed.ids.count("video-grid") == 1,
             "playback control target absent or ambiguous")
@@ -55,8 +55,8 @@ def mark_failed_stages(report):
 
 async def labeled_state(cdp, playing):
     state = await evaluate(cdp, STATE)
-    control = await evaluate(cdp, "(() => {const b=document.getElementById('play-pause');return {text:b.textContent,label:b.getAttribute('aria-label'),title:b.getAttribute('title'),intent:playbackIntentVersion};})()")
-    require(state["playingIntent"] is playing and control["text"] == (PAUSE_ICON if playing else PLAY_ICON)
+    control = await evaluate(cdp, "(() => {const b=document.getElementById('play-pause');return {text:b.getAttribute('data-state'),label:b.getAttribute('aria-label'),title:b.getAttribute('title'),intent:playbackIntentVersion};})()")
+    require(state["playingIntent"] is playing and control["text"] == (PLAYING_STATE if playing else PAUSED_STATE)
             and control["label"] == ("Pause recordings" if playing else "Play recordings")
             and control["title"] == control["label"], "rendered control disagrees with playback intent")
     return {"state": state, "control": control}

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from browser_playback_control import template_contract, mark_failed_stages, PLAY_ICON, PAUSE_ICON
+from browser_playback_control import template_contract, mark_failed_stages, PAUSED_STATE, PLAYING_STATE
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -18,13 +18,13 @@ class MarkupTests(unittest.TestCase):
         self.assertTrue(template_contract((ROOT / "web/templates/index.html").read_text(encoding="utf-8")))
 
     def test_bad_markup_is_rejected(self):
-        button = '<button id="play-pause" type="button" aria-label="Play recordings" title="Play recordings" aria-controls="video-grid" onclick="togglePlayPause()">' + PLAY_ICON + '</button>'
+        button = '<button id="play-pause" type="button" data-state="' + PAUSED_STATE + '" aria-label="Play recordings" title="Play recordings" aria-controls="video-grid" onclick="togglePlayPause()"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-play"/></svg></button>'
         tail = '<div id="video-grid"></div>'
         self.assertTrue(template_contract(button + tail))
         for html in (tail, button+button+tail, button.replace('button','div')+tail,
                      button.replace('type="button"','type="submit"')+tail,
-                     button.replace('>' + PLAY_ICON + '<','>' + PAUSE_ICON + '<')+tail,
-                     button.replace('>' + PLAY_ICON + '<','>Play<')+tail,
+                     button.replace('data-state="' + PAUSED_STATE + '"','data-state="' + PLAYING_STATE + '"')+tail,
+                     button.replace('<use href="/static/icons.svg#i-play"/>','Play')+tail,
                      button.replace('aria-label="Play recordings"','')+tail,
                      button.replace(' title="Play recordings"','')+tail,
                      button.replace('togglePlayPause()','video.play()')+tail,

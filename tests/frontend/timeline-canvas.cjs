@@ -1,7 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 class Element {
- constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.parent=null;this.text='';}
+ constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.parent=null;this.text='';this.attrs={};}
+ setAttribute(name,value){this.attrs[name]=String(value);}
  set textContent(value){this.text=String(value);this.children=[];}
  get textContent(){return this.text+this.children.map(child=>child.textContent).join('');}
  set innerHTML(_){throw new Error('Unexpected HTML sink in tooltip');}
@@ -9,12 +10,12 @@ class Element {
  remove(){if(this.parent){this.parent.children=this.parent.children.filter(child=>child!==this);this.parent=null;}}
 }
 const body=new Element('body');
-const listeners={},rectangles=[],labels=[],lines=[],timers=new Map(),seeks=[];let timerID=0,path=[];
-const ctx={fillRect(...a){rectangles.push(a);},fillText(s){labels.push(s);},measureText(s){return {width:s.length*5};},beginPath(){path=[];},moveTo(...a){path.push(a);},lineTo(...a){path.push(a);},stroke(){lines.push({color:this.strokeStyle,path:[...path]});},arc(){},fill(){}};
+const listeners={},rectangles=[],labels=[],lines=[],iconStrokes=[],timers=new Map(),seeks=[];let timerID=0,path=[];
+const ctx={fillRect(...a){rectangles.push(a);},fillText(s){labels.push(s);},measureText(s){return {width:s.length*5};},beginPath(){path=[];},moveTo(...a){path.push(a);},lineTo(...a){path.push(a);},stroke(shape){if(shape){iconStrokes.push({d:shape.d,color:this.strokeStyle,width:this.lineWidth});return;}lines.push({color:this.strokeStyle,path:[...path]});},arc(){},fill(){},save(){},restore(){},translate(){},scale(){}};
 const rect={left:10,top:20,width:500,height:170};
 const canvas={offsetWidth:1000,width:1000,height:85,style:{},getContext(){return ctx;},getBoundingClientRect(){return rect;},addEventListener(k,fn){listeners[k]=fn;}};
-const context=vm.createContext({console,document:{readyState:'loading',body,createElement:tag=>new Element(tag),addEventListener(){},getElementById:id=>id==='timeline-canvas'?canvas:null},window:{},setTimeout(fn,delay){const id=++timerID;timers.set(id,{fn,delay});return id;},clearTimeout(id){timers.delete(id);}});
-for(const file of ['web/static/js/events.js','web/static/js/timeline-geometry.js','web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
+const context=vm.createContext({console,document:{readyState:'loading',body,createElement:tag=>new Element(tag),createElementNS:(ns,tag)=>new Element(tag),addEventListener(){},getElementById:id=>id==='timeline-canvas'?canvas:null},window:{},Path2D:class{constructor(d){this.d=d;}},setTimeout(fn,delay){const id=++timerID;timers.set(id,{fn,delay});return id;},clearTimeout(id){timers.delete(id);}});
+for(const file of ['web/static/js/icons.js','web/static/js/events.js','web/static/js/timeline-geometry.js','web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
 const run=code=>vm.runInContext(code,context);context.performSeek=time=>seeks.push(time.getTime());
 function flush(){for(const [id,timer] of [...timers])if(timer.delay===100){timers.delete(id);timer.fn();}}
 function click(f,y=80){listeners.click({clientX:rect.left+f*rect.width,clientY:rect.top+y*rect.height/canvas.height});flush();}
@@ -59,13 +60,13 @@ hover(event);assert.equal(body.children.length,1);listeners.mouseleave();assert.
  const make=(id,label,px)=>({id,label,camera_name:'Cam '+id,start_time:new Date(base+px*msPerPx).toISOString(),duration_seconds:5});
  const a=make('a','Motion Detected',0),b=make('b','Custom',3),c=make('c','Custom',11.5),d=make('d','Custom',12.5),e=make('e','Custom',40);
  run(`timelineEvents=${JSON.stringify([c,a,e,b,d])};`);
- labels.length=0;context.renderTimeline();
+ labels.length=0;iconStrokes.length=0;context.renderTimeline();
  const find=id=>run(`timelineEvents.find(event=>event.id==='${id}')`);
  const group=id=>JSON.parse(run(`JSON.stringify(timelineEvents.find(event=>event.id==='${id}')._cluster.map(event=>event.id))`));
  assert.deepEqual(group('c'),['a','b','c']);assert.deepEqual(group('a'),['a','b','c']);assert.deepEqual(group('d'),['d']);assert.deepEqual(group('e'),['e']);
  assert.equal(find('a')._canvasX,find('c')._canvasX);assert.ok(find('d')._canvasX>find('a')._canvasX+11.9);
  assert.ok(labels.includes('3'));assert.equal(labels.includes('2'),false);
- assert.ok(labels.includes('👁️'),'the first event of a group supplies the icon');
+ assert.ok(iconStrokes.some(stroke=>stroke.d===run("ICON_PATHS['eye'][0]")&&stroke.color==='#fff'),'the first event of a group supplies the icon, drawn in white');assert.ok(iconStrokes.every(stroke=>Math.abs(stroke.width-4.5)<1e-7),'strokes stay near 1.5 px after scaling');
  const opened=[];context.navigateToEvent=(name,time)=>opened.push([name,time]);
  const target=find('c');click(target._canvasX/canvas.width,target._canvasY);
  assert.deepEqual(opened.at(-1),[a.camera_name,a.start_time]);

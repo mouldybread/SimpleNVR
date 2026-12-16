@@ -5,10 +5,10 @@ function showToast(message, type = 'info', duration = 3000) {
     if (!container) return;
 
     const icons = {
-        success: '✓',
-        error: '✗',
-        warning: '⚠',
-        info: 'ℹ'
+        success: 'check',
+        error: 'circle-x',
+        warning: 'triangle-alert',
+        info: 'info'
     };
     const variant = typeof type === 'string' &&
         Object.prototype.hasOwnProperty.call(icons, type) ? type : 'info';
@@ -17,7 +17,7 @@ function showToast(message, type = 'info', duration = 3000) {
 
     const icon = document.createElement('div');
     icon.className = 'toast-icon';
-    icon.textContent = icons[variant];
+    icon.appendChild(iconElement(icons[variant], 'icon-lg'));
     const text = document.createElement('div');
     text.className = 'toast-message';
     text.textContent = String(message);

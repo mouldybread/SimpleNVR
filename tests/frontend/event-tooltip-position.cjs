@@ -25,7 +25,8 @@ function makeContext(size, view) {
     window: view,
     document: {body, createElement: tag => new Measured(tag)},
     eventTextElement: text,
-    eventIconText: () => '!',
+    eventIconName: () => 'bell',
+    eventIconLine: (tag, icon, content, css) => text(tag, content, css),
     eventLeadInText: () => 'lead',
     eventTriggerTimeText: () => 'time'
   });

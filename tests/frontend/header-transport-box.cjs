@@ -12,7 +12,7 @@ function oneBoxWithPlayMuteFullscreen(){
  assert.equal(transport.length,1);
  const inner=transport[0][1];
  assert.deepEqual([...inner.matchAll(/<button\b[^>]*>/g)].map(m=>attr(m[0],'id')),IDS);
- assert.match(inner.replace(/<button\b[^>]*>[^<]*<\/button>/g,''),/^\s*$/,'only the three buttons are inside');
+ assert.match(inner.replace(/<button\b[^>]*>[\s\S]*?<\/button>/g,''),/^\s*$/,'only the three buttons are inside');
 }
 
 function outsideTheCameraControlBox(){

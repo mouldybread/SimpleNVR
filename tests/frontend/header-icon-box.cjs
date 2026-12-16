@@ -11,7 +11,7 @@ function oneBoxWithTheSixButtonsInOrder(){
  const inner=boxes[0][1];
  const clicks=[...inner.matchAll(/<button\b[^>]*>/g)].map(m=>attr(m[0],'onclick'));
  assert.deepEqual(clicks,['openEventsModal()','openExportPanel()','openCameraSettings();','openSessionSettings();','openMQTTSettings();','openESPHomeSettings();']);
- assert.match(inner.replace(/<button\b[^>]*>[^<]*<\/button>/g,''),/^\s*$/,'only the six buttons are inside');
+ assert.match(inner.replace(/<button\b[^>]*>[\s\S]*?<\/button>/g,''),/^\s*$/,'only the six buttons are inside');
 }
 
 function boxSitsAfterTheCameraControlBox(){

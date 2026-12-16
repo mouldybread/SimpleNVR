@@ -288,10 +288,10 @@ function createCameraSettingsModal() {
         <div id="camera-settings-modal" class="modal">
             <div class="modal-content" style="width: 90vw !important; max-width: 1200px !important; height: 90vh !important; max-height: 90vh !important; padding: 20px; overflow-y: auto;">
                 <span class="close" onclick="closeCameraSettings()">&times;</span>
-                <h2>📹 Cameras</h2>
+                <h2>${iconSvgMarkup('video', 'icon-lg')} Cameras</h2>
                 
                 <div class="config-subsection">
-                    <h3>🔗 Go2RTC Integration</h3>
+                    <h3>${iconSvgMarkup('link')} Go2RTC Integration</h3>
                     <form id="modal-go2rtc-form" class="form" style="display: flex; align-items: center; gap: 10px;">
                         <label for="modal-go2rtc-url" style="margin: 0; white-space: nowrap;">Go2RTC URL:</label>
                         <input type="text" id="modal-go2rtc-url" name="go2rtc-url" value="http://go2rtc:1984" style="flex: 1;">
@@ -300,7 +300,7 @@ function createCameraSettingsModal() {
                 </div>
 
                 <div class="config-subsection">
-                    <h3>➕ Add Camera Manually</h3>
+                    <h3>${iconSvgMarkup('plus')} Add Camera Manually</h3>
                     <form id="modal-add-camera-form" class="form" style="display: flex; align-items: center; gap: 10px;">
                         <label for="modal-camera-name" style="margin: 0; white-space: nowrap;">Camera Name:</label>
                         <input type="text" id="modal-camera-name" name="camera-name" required style="width: 200px;">
@@ -329,12 +329,12 @@ function createCameraSettingsModal() {
                 
                 <!-- Cleanup Results Display -->
                 <div id="modal-cleanup-results" style="display: none; background: #1f1f1f; padding: 15px; margin: 15px 0; border-radius: 8px; border-left: 4px solid #4CAF50;">
-                    <h4 style="margin: 0 0 10px 0; color: #4CAF50;">✓ Cleanup Complete</h4>
+                    <h4 style="margin: 0 0 10px 0; color: #4CAF50;">${iconSvgMarkup('check')} Cleanup Complete</h4>
                     <p id="modal-cleanup-results-text" style="margin: 0; color: #ccc;"></p>
                 </div>
 
                 <div class="config-subsection">
-                    <h3>📹 Your Cameras</h3>
+                    <h3>${iconSvgMarkup('video')} Your Cameras</h3>
                     <div id="modal-camera-list"></div>
                 </div>
             </div>
