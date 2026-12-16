@@ -9,6 +9,11 @@ on:
         required: false
         type: string
         default: ''
+      skip_heavy:
+        description: True for docs-only changes; the heavy jobs are skipped and verify requires exactly that
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +24,7 @@ env:
 jobs:
   core:
     name: Core — build, race, storage & lifecycle
+    if: ${{ !inputs.skip_heavy }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -139,6 +145,7 @@ jobs:
 
   browser:
     name: Chrome acceptance — isolated run ${{ matrix.attempt }}
+    if: ${{ !inputs.skip_heavy }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -186,6 +193,7 @@ jobs:
 
   prune_acceptance:
     name: Filesystem pruning — real container acceptance
+    if: ${{ !inputs.skip_heavy }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -229,6 +237,7 @@ jobs:
 
   correspondence_resources:
     name: Ordered content — bounded synthetic resource measurements
+    if: ${{ !inputs.skip_heavy }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -314,14 +323,16 @@ jobs:
     steps:
       - name: Require core, both browser attempts, pruning acceptance and resource measurements
         env:
+          SKIP_HEAVY: ${{ inputs.skip_heavy && 'true' || 'false' }}
           CORE_RESULT: ${{ needs.core.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           PRUNE_RESULT: ${{ needs.prune_acceptance.result }}
           RESOURCE_RESULT: ${{ needs.correspondence_resources.result }}
         run: |
           set -euo pipefail
-          printf 'core=%s browser=%s prune=%s resources=%s\n' "$CORE_RESULT" "$BROWSER_RESULT" "$PRUNE_RESULT" "$RESOURCE_RESULT"
-          test "$CORE_RESULT" = success
-          test "$BROWSER_RESULT" = success
-          test "$PRUNE_RESULT" = success
-          test "$RESOURCE_RESULT" = success
+          if [ "$SKIP_HEAVY" = true ]; then want=skipped; else want=success; fi
+          printf 'want=%s core=%s browser=%s prune=%s resources=%s\n' "$want" "$CORE_RESULT" "$BROWSER_RESULT" "$PRUNE_RESULT" "$RESOURCE_RESULT"
+          test "$CORE_RESULT" = "$want"
+          test "$BROWSER_RESULT" = "$want"
+          test "$PRUNE_RESULT" = "$want"
+          test "$RESOURCE_RESULT" = "$want"
