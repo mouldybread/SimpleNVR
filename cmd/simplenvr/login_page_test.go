@@ -15,7 +15,7 @@ func TestThemedLoginDocumentAndPolicy(t *testing.T) {
  handler.ServeHTTP(w,httptest.NewRequest("GET","https://nvr.test/auth/login",nil))
  if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "text/html; charset=utf-8" { t.Fatalf("unexpected response: %d %v",w.Code,w.Header()) }
  body := w.Body.String()
- for _, fragment := range []string{"SimpleNVR", `class="login-card"`, `method="post" action="/auth/login"`, `for="username"`, `for="password"`, `name="username"`, `name="password"`, `autocomplete="username"`, `autocomplete="current-password"`, `type="password"`, `type="submit"`, "#1a1a1a", "#2a2a2a", "#4CAF50"} {
+ for _, fragment := range []string{"SimpleNVR", `class="login-card"`, `method="post" action="/auth/login"`, `for="username"`, `for="password"`, `name="username"`, `name="password"`, `autocomplete="username"`, `autocomplete="current-password"`, `type="password"`, `type="submit"`, "#1a1a1a", "#2a2a2a", "#4CAF50", `<svg class="icon" aria-hidden="true"`} {
   if !strings.Contains(body,fragment) { t.Errorf("missing %q",fragment) }
  }
  if strings.Contains(body,"<script") || strings.Contains(body,"/static/") { t.Fatal("login requires external assets or scripts") }

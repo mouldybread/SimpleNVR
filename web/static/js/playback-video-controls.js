@@ -23,7 +23,7 @@ function toggleFullscreen() {
 function setMuteButton(allMuted) {
   const button=document.getElementById('mute-all-btn'); if (!button) return;
   const label=allMuted?'Unmute All':'Mute All';
-  button.textContent=allMuted?'\uD83D\uDD07':'\uD83D\uDD0A'; button.setAttribute('aria-label',label); button.setAttribute('title',label);
+  button.setAttribute('data-state',allMuted?'muted':'sound'); button.setAttribute('aria-label',label); button.setAttribute('title',label);
 }
 function toggleMuteAll() {
   const players=videoPlayers.filter(Boolean); if (!players.length) return;
