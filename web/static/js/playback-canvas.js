@@ -29,6 +29,15 @@ function timelineEventClusters(events,viewport,width) {
   });
   return clusters;
 }
+// Canvas drawing cannot read CSS variables, so timeline icons are always white. They use the same path data as the page icons, scaled from the 24 by 24 grid to the size given.
+function drawTimelineIcon(ctx,name,x,y,size) {
+  if (!iconKnown(name) || typeof Path2D!=='function') return;
+  const scale=size/24;
+  ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(scale,scale);
+  ctx.strokeStyle='#fff';ctx.lineWidth=1.5/scale;ctx.lineCap='round';ctx.lineJoin='round';
+  ICON_PATHS[name].forEach(d=>ctx.stroke(new Path2D(d)));
+  ctx.restore();
+}
 function renderTimeline() {
   const canvas=document.getElementById('timeline-canvas'); if (!canvas) return;
   const ctx=canvas.getContext('2d'),width=canvas.width=canvas.offsetWidth,height=canvas.height=85,viewport=timelineViewport();
@@ -52,7 +61,7 @@ function renderTimeline() {
     const x=cluster.x,y=23,first=cluster.events[0],count=cluster.events.length;
     ctx.strokeStyle='rgba(76, 175, 80, 0.3)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,30);ctx.lineTo(x,height);ctx.stroke();
     ctx.fillStyle='#4CAF50';ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fill();
-    ctx.font='10px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.fillText(eventIconText(first.label),x,y);
+    drawTimelineIcon(ctx,eventIconName(first.label),x,y,8);ctx.textAlign='center';ctx.textBaseline='middle';
     if (count>1) {
       ctx.fillStyle='#f44336';ctx.beginPath();ctx.arc(x+7,y-7,6,0,Math.PI*2);ctx.fill();
       ctx.font='bold 9px Arial';ctx.fillStyle='#fff';ctx.fillText(count>99?'99+':String(count),x+7,y-7);
@@ -99,11 +108,11 @@ function setupTimelineControls() {
   canvas.addEventListener('mouseleave',hideEventTooltip);
 }
 function appendEventTooltipDetails(parent,event) {
-  parent.appendChild(eventTextElement('div',`${eventIconText(event.label)} ${event.label ?? ''}`,'font-weight:bold;color:#4CAF50;margin-bottom:4px;'));
+  parent.appendChild(eventIconLine('div',eventIconName(event.label),event.label ?? '','font-weight:bold;color:#4CAF50;margin-bottom:4px;'));
   const details=document.createElement('div'); details.style.cssText='font-size:11px;color:#ccc;';
-  details.appendChild(eventTextElement('div',`📹 ${event.camera_name ?? ''}`));
-  details.appendChild(eventTextElement('div',`🕐 ${eventTriggerTimeText(event.start_time)}`));
-  details.appendChild(eventTextElement('div',`⏱️ ${event.duration_seconds || event.duration || 0}s`));
+  details.appendChild(eventIconLine('div','video',`${event.camera_name ?? ''}`));
+  details.appendChild(eventIconLine('div','clock',`${eventTriggerTimeText(event.start_time)}`));
+  details.appendChild(eventIconLine('div','timer',`${event.duration_seconds || event.duration || 0}s`));
   details.appendChild(eventTextElement('div',eventLeadInText(event)));
   parent.appendChild(details);
 }

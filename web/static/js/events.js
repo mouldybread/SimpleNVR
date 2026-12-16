@@ -29,7 +29,7 @@ function createEventsModal() {
     <div id="events-modal" class="modal">
       <div class="modal-content" style="width: 90vw !important; max-width: 1200px !important; height: 85vh !important; max-height: 85vh !important; padding: 20px; display: flex; flex-direction: column;">
         <span class="close" id="close-events-modal">&times;</span>
-        <h2>📋 Event Log</h2>
+        <h2>${iconSvgMarkup('clipboard-list', 'icon-lg')} Event Log</h2>
         <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #333;">
           <select id="events-filter-camera" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Cameras</option></select>
           <select id="events-filter-type" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Types</option></select>
@@ -38,18 +38,18 @@ function createEventsModal() {
             <option value="10" selected>10 events</option><option value="25">25 events</option><option value="50">50 events</option><option value="100">100 events</option><option value="all">All events</option>
           </select>
           <div style="flex: 1;"></div>
-          <button id="clear-all-events-btn" type="button" class="btn btn-danger" title="Permanently delete event records (recordings are kept)" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">🗑️ Clear All Events</button>
+          <button id="clear-all-events-btn" type="button" class="btn btn-danger" title="Permanently delete event records (recordings are kept)" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">${iconSvgMarkup('trash-2')} Clear All Events</button>
           <button id="clear-filters-btn" type="button" class="btn btn-small" title="Reset the filters above; does not delete events" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Reset Filters</button>
-          <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">🔄 Refresh</button>
+          <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">${iconSvgMarkup('refresh-cw')} Refresh</button>
         </div>
         <div id="events-info" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 10px; background: #1a1a1a; border-radius: 4px;">
           <div id="events-count" style="color: #888; font-size: 14px;"></div><div id="events-pagination-info" style="color: #888; font-size: 14px;"></div>
         </div>
         <div style="flex: 1; overflow-y: auto; margin-bottom: 15px;"><div id="events-list"><p style="text-align: center; color: #888;">Loading events...</p></div></div>
         <div id="events-pagination" style="display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #333;">
-          <button id="first-page-btn" class="btn btn-small">⏮️ First</button><button id="prev-page-btn" class="btn btn-small">◀️ Previous</button>
+          <button id="first-page-btn" class="btn btn-small">${iconSvgMarkup('skip-back')} First</button><button id="prev-page-btn" class="btn btn-small">${iconSvgMarkup('chevron-left')} Previous</button>
           <span id="page-indicator" style="color: #888; min-width: 120px; text-align: center;">Page 1 of 1</span>
-          <button id="next-page-btn" class="btn btn-small">Next ▶️</button><button id="last-page-btn" class="btn btn-small">Last ⏭️</button>
+          <button id="next-page-btn" class="btn btn-small">Next ${iconSvgMarkup('chevron-right')}</button><button id="last-page-btn" class="btn btn-small">Last ${iconSvgMarkup('skip-forward')}</button>
         </div>
       </div>
     </div>`;
@@ -162,9 +162,16 @@ function eventTextElement(tag, text, css = '') {
   return node;
 }
 // Known labels keep their own icon; any other label (MQTT labels are free text) gets the bell.
-function eventIconText(label, fallback = '🔔') {
-  if (typeof EVENT_ICONS !== 'undefined' && Object.prototype.hasOwnProperty.call(EVENT_ICONS, label) && typeof EVENT_ICONS[label] === 'string') return EVENT_ICONS[label];
+function eventIconName(label, fallback = 'bell') {
+  if (typeof EVENT_ICONS !== 'undefined' && Object.prototype.hasOwnProperty.call(EVENT_ICONS, label) && iconKnown(EVENT_ICONS[label])) return EVENT_ICONS[label];
   return fallback;
+}
+// A fixed icon followed by text. The icon name is never dynamic text; the text goes in a text node.
+function eventIconLine(tag, iconName, text, css = '') {
+  const node = eventTextElement(tag, '', css);
+  node.appendChild(iconElement(iconName));
+  node.appendChild(eventTextElement('span', ' ' + String(text ?? '')));
+  return node;
 }
 function eventSecondsText(value) { return String(Math.round(value * 10) / 10); }
 // Declared lead-in only; never a measured duration. Anything absent or implausible is "not recorded".
@@ -204,16 +211,16 @@ function renderEventsList(events) {
     const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:space-between;align-items:start;gap:15px;';
     const details = document.createElement('div'); details.style.flex = '1';
     const heading = document.createElement('div'); heading.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:8px;';
-    heading.appendChild(eventTextElement('div', eventIconText(event.label), 'font-size:20px;line-height:1;'));
+    const marker = document.createElement('div'); marker.style.cssText = 'font-size:20px;line-height:1;'; marker.appendChild(iconElement(eventIconName(event.label), 'icon-lg')); heading.appendChild(marker);
     heading.appendChild(eventTextElement('div', event.label || 'Event', 'font-size:16px;font-weight:bold;color:#4CAF50;'));
     heading.appendChild(eventTextElement('div', event.id, 'font-size:11px;color:#666;background:#1a1a1a;padding:3px 8px;border-radius:3px;'));
     details.appendChild(heading);
-    const camera = eventTextElement('div', '📹 Camera: ', 'font-size:14px;color:#ccc;margin-bottom:3px;');
+    const camera = eventIconLine('div', 'video', 'Camera: ', 'font-size:14px;color:#ccc;margin-bottom:3px;');
     camera.appendChild(eventTextElement('strong', cameraName)); details.appendChild(camera);
-    details.appendChild(eventTextElement('div', `🕐 ${startTime.toLocaleDateString()} at ${startTime.toLocaleTimeString()}`, 'font-size:13px;color:#888;'));
-    details.appendChild(eventTextElement('div', `⏱️ Duration: ${event.duration_seconds || event.duration || 0} seconds`, 'font-size:13px;color:#888;margin-top:3px;'));
+    details.appendChild(eventIconLine('div', 'clock', `${startTime.toLocaleDateString()} at ${startTime.toLocaleTimeString()}`, 'font-size:13px;color:#888;'));
+    details.appendChild(eventIconLine('div', 'timer', `Duration: ${event.duration_seconds || event.duration || 0} seconds`, 'font-size:13px;color:#888;margin-top:3px;'));
     const actions = document.createElement('div'); actions.style.flexShrink = '0';
-    const button = eventTextElement('button', '📺 View Recording', 'white-space:nowrap;');
+    const button = eventIconLine('button', 'monitor-play', 'View Recording', 'white-space:nowrap;');
     button.type = 'button'; button.className = 'btn btn-small';
     button.addEventListener('click', () => seekToEvent(cameraName, startTimeStr));
     actions.appendChild(button); row.appendChild(details); row.appendChild(actions); item.appendChild(row); list.appendChild(item);

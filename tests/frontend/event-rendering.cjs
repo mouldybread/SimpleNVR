@@ -5,13 +5,13 @@ const vm = require('node:vm');
 // Deliberately reject every HTML parsing sink during the two renderers.
 // This is a DOM-contract test, not a browser integration test.
 class Element {
-  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.style = {}; this.listeners = {}; this.text = ''; this.parent = null; }
+  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.style = {}; this.listeners = {}; this.text = ''; this.parent = null; this.attrs = {}; }
   set textContent(value) { this.text = String(value); this.children = []; }
   get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
   set innerHTML(_) { throw new Error('HTML sink used'); }
   insertAdjacentHTML() { throw new Error('HTML sink used'); }
   set outerHTML(_) { throw new Error('HTML sink used'); }
-  setAttribute(name) { if (/^on/i.test(name)) throw new Error('inline handler used'); }
+  setAttribute(name, value) { if (/^on/i.test(name)) throw new Error('inline handler used'); this.attrs[name] = String(value); }
   appendChild(child) { child.parent = this; this.children.push(child); return child; }
   replaceChildren(...children) { this.text = ''; this.children = []; children.forEach(child => this.appendChild(child)); }
   addEventListener(name,fn) { this.listeners[name] = fn; }
@@ -20,8 +20,8 @@ class Element {
 }
 const list = new Element('div');
 const body = new Element('body');
-const context = vm.createContext({console,document:{readyState:'loading',body,addEventListener(){},createElement:tag => new Element(tag),getElementById:id => id === 'events-list' ? list : null},window:{}});
-for (const file of ['web/static/js/events.js','web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
+const context = vm.createContext({console,document:{readyState:'loading',body,addEventListener(){},createElement:tag => new Element(tag),createElementNS:(ns,tag) => new Element(tag),getElementById:id => id === 'events-list' ? list : null},window:{}});
+for (const file of ['web/static/js/icons.js','web/static/js/events.js','web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
 const payload = `<img src=x onerror="globalThis.pwned=1"><svg onload="globalThis.pwned=2">& ' \\ </script>`;
 const camera = `front');globalThis.pwned=3;// ${payload}`;
 const timestamp = `');globalThis.pwned=4;//`;
@@ -29,21 +29,26 @@ const event = {id:payload,label:payload,camera_name:camera,start_time:timestamp,
 let navigation;
 context.seekToEvent = (...args) => { navigation = args; };
 const descendants = node => [node,...node.children.flatMap(descendants)];
+const iconNames = node => descendants(node).filter(n => n.tagName === 'USE').map(n => n.attrs.href.split('#i-')[1]);
 context.renderEventsList([event]);
 assert.ok(list.textContent.includes(payload)); assert.ok(list.textContent.includes(camera));
-assert.equal(descendants(list).filter(node => node.tagName === 'IMG' || node.tagName === 'SVG' || node.tagName === 'SCRIPT').length,0);
+assert.equal(descendants(list).filter(node => node.tagName === 'IMG' || node.tagName === 'SCRIPT').length,0);
+// Icons are the only SVG. They come from fixed names, never from the payload.
+assert.ok(descendants(list).some(node => node.tagName === 'SVG'));
+assert.ok(descendants(list).filter(node => node.tagName === 'SVG').every(node => /^icon( icon-[a-z]+)?$/.test(node.attrs.class)));
+assert.ok(descendants(list).filter(node => node.tagName === 'USE').every(node => /^\/static\/icons\.svg#i-[a-z0-9-]+$/.test(node.attrs.href)));
 const button = descendants(list).find(node => node.tagName === 'BUTTON');
 assert.ok(button); button.click(); assert.deepEqual(navigation,[camera,timestamp]); assert.equal(context.pwned,undefined);
 context.showEventTooltip(event,10,20);
 assert.equal(body.children.length,1); assert.ok(body.children[0].textContent.includes(payload)); assert.ok(body.children[0].textContent.includes(camera));
 // Any label that is not an own property of the icon table gets the bell, including prototype names.
 for (const label of ['constructor','__proto__','toString','hasOwnProperty']) {
-  assert.equal(context.eventIconText(label),'🔔');
+  assert.equal(context.eventIconName(label),'bell');
   context.showEventTooltip({...event,label},10,20);
-  assert.equal(body.children.length,1); assert.ok(body.children[0].textContent.startsWith('🔔 '+label));
+  assert.equal(body.children.length,1); assert.ok(body.children[0].textContent.startsWith(' '+label)); assert.equal(iconNames(body.children[0])[0],'bell');
 }
-assert.equal(context.eventIconText('Motion Detected'),'👁️');
-assert.equal(context.eventIconText('Custom MQTT label'),'🔔'); assert.equal(context.eventIconText(undefined),'🔔'); assert.equal(context.eventIconText(42),'🔔');
+assert.equal(context.eventIconName('Motion Detected'),'eye');
+assert.equal(context.eventIconName('Custom MQTT label'),'bell'); assert.equal(context.eventIconName(undefined),'bell'); assert.equal(context.eventIconName(42),'bell');
 context.hideEventTooltip(); assert.equal(body.children.length,0);
 context.renderEventsList([]); assert.equal(list.textContent,'No events to display');
 const normal = {id:'normal',label:'Motion Detected',camera_name:'Front Door',start_time:'2026-11-10T12:00:00Z',duration_seconds:10,lead_in:{requested_seconds:30,declared_seconds:25,status:'partial',basis:'declared_segment_times'}};
@@ -51,7 +56,8 @@ context.renderEventsList([normal]);
 assert.ok(list.textContent.includes('Front Door')); assert.ok(list.textContent.includes('10 seconds'));
 // The lead-in line is tooltip-only; the log list does not show it.
 assert.equal(list.textContent.includes('Lead-in'),false);
-context.renderEventsList([{...normal,label:'Custom label'}]); assert.ok(list.textContent.includes('🔔'));
+for (const name of ['eye','video','clock','timer','monitor-play']) assert.ok(iconNames(list).includes(name),name);
+context.renderEventsList([{...normal,label:'Custom label'}]); assert.ok(iconNames(list).includes('bell'));
 assert.equal(context.pwned,undefined);
 
 // Lead-in text: declared values only; anything absent or implausible is "not recorded".

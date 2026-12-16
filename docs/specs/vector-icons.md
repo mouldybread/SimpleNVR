@@ -110,8 +110,8 @@ Each PR body says which of these ran and which did not. Work that has not run is
 ## CI behaviour
 
 - `checkpoint-ci.yml` runs on every pull request, whatever its base branch, so each checkpoint PR runs the required checks.
-- The docs-only filter matches `^docs/`, `\.md$` and `^LICENSE$`. Only a PR that changes nothing else skips the heavy jobs. All five checkpoints change `web/`, `tests/` or Go files, so all five run them.
-- No workflow file is changed, so the required check names stay as they are.
+- A PR that changes only `docs/`, `*.md` or `LICENSE` skips every heavy job. A PR that changes only those and files under `web/` or `tests/frontend/` also skips `safety / Core` and the resource measurements; the prepared Go, prepared browser and pruning jobs still run. CP2 is expected to qualify. A checkpoint that touches Go files, as CP1 did, runs everything. On pull requests the `safety / Chrome acceptance` jobs are skipped, because `prepared_browser` runs the same script.
+- The workflow was changed in #66 to do this. The required check names did not change.
 
 ## Risks
 
