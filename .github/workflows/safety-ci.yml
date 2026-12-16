@@ -14,6 +14,16 @@ on:
         required: false
         type: boolean
         default: false
+      skip_backend:
+        description: True when only docs, web files and frontend tests changed; the Core and resource jobs are skipped and verify requires exactly that
+        required: false
+        type: boolean
+        default: false
+      skip_duplicate_browser:
+        description: True for pull requests, where the prepared browser suite already runs the same acceptance script; the Chrome jobs are skipped and verify requires exactly that
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +34,7 @@ env:
 jobs:
   core:
     name: Core — build, race, storage & lifecycle
-    if: ${{ !inputs.skip_heavy }}
+    if: ${{ !inputs.skip_heavy && !inputs.skip_backend }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -104,7 +114,7 @@ jobs:
             -run '^TestStorageFailureMountNamespace' ./...
           git diff --exit-code -- go.mod go.sum
       - name: Verify runtime image builds
-        run: docker build -t simplenvr-safety-test .
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-safety-test
       - name: Active runtime-container recording, SIGTERM and restart intent
         shell: bash
         run: GITHUB_SHA="$CHECKPOINT_SHA" bash tests/acceptance/active-container-storage.sh simplenvr-safety-test
@@ -145,7 +155,7 @@ jobs:
 
   browser:
     name: Chrome acceptance — isolated run ${{ matrix.attempt }}
-    if: ${{ !inputs.skip_heavy }}
+    if: ${{ !inputs.skip_heavy && !inputs.skip_duplicate_browser }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -165,7 +175,7 @@ jobs:
         run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
       - name: Build the exact checkout runtime image
         timeout-minutes: 8
-        run: docker build -t simplenvr-safety-test .
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-safety-test
       - name: Install pinned browser acceptance tooling
         timeout-minutes: 8
         shell: bash
@@ -209,7 +219,7 @@ jobs:
         run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
       - name: Build the exact checkout runtime image
         timeout-minutes: 8
-        run: docker build -t simplenvr-safety-test .
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-safety-test
       - name: Install pinned browser acceptance tooling
         timeout-minutes: 8
         shell: bash
@@ -237,7 +247,7 @@ jobs:
 
   correspondence_resources:
     name: Ordered content — bounded synthetic resource measurements
-    if: ${{ !inputs.skip_heavy }}
+    if: ${{ !inputs.skip_heavy && !inputs.skip_backend }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -324,15 +334,22 @@ jobs:
       - name: Require core, both browser attempts, pruning acceptance and resource measurements
         env:
           SKIP_HEAVY: ${{ inputs.skip_heavy && 'true' || 'false' }}
+          SKIP_BACKEND: ${{ inputs.skip_backend && 'true' || 'false' }}
+          SKIP_DUP_BROWSER: ${{ inputs.skip_duplicate_browser && 'true' || 'false' }}
           CORE_RESULT: ${{ needs.core.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           PRUNE_RESULT: ${{ needs.prune_acceptance.result }}
           RESOURCE_RESULT: ${{ needs.correspondence_resources.result }}
         run: |
           set -euo pipefail
-          if [ "$SKIP_HEAVY" = true ]; then want=skipped; else want=success; fi
-          printf 'want=%s core=%s browser=%s prune=%s resources=%s\n' "$want" "$CORE_RESULT" "$BROWSER_RESULT" "$PRUNE_RESULT" "$RESOURCE_RESULT"
-          test "$CORE_RESULT" = "$want"
-          test "$BROWSER_RESULT" = "$want"
-          test "$PRUNE_RESULT" = "$want"
-          test "$RESOURCE_RESULT" = "$want"
+          if [ "$SKIP_HEAVY" = true ]; then want_core=skipped; want_browser=skipped; want_prune=skipped; want_resources=skipped
+          else
+            want_prune=success
+            if [ "$SKIP_BACKEND" = true ]; then want_core=skipped; want_resources=skipped; else want_core=success; want_resources=success; fi
+            if [ "$SKIP_DUP_BROWSER" = true ]; then want_browser=skipped; else want_browser=success; fi
+          fi
+          printf 'want core=%s browser=%s prune=%s resources=%s; got core=%s browser=%s prune=%s resources=%s\n' "$want_core" "$want_browser" "$want_prune" "$want_resources" "$CORE_RESULT" "$BROWSER_RESULT" "$PRUNE_RESULT" "$RESOURCE_RESULT"
+          test "$CORE_RESULT" = "$want_core"
+          test "$BROWSER_RESULT" = "$want_browser"
+          test "$PRUNE_RESULT" = "$want_prune"
+          test "$RESOURCE_RESULT" = "$want_resources"
