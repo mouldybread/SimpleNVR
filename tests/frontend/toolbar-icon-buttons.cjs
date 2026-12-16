@@ -5,15 +5,15 @@ const read=f=>fs.readFileSync(path.join(root,f),'utf8');
 const html=read('web/templates/index.html');
 const files=['web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js'];
 const source=files.map(read).join('');
-const PLAY='\u25B6\uFE0F',PAUSE='\u23F8\uFE0F',MUTED='\uD83D\uDD07',SOUND='\uD83D\uDD0A',FULL='\u26F6';
+const PLAY='paused',PAUSE='playing',MUTED='muted',SOUND='sound';
 const attr=(tag,name)=>{const m=tag.match(new RegExp('\\s'+name+'="([^"]*)"'));return m?m[1]:null;};
 const button=id=>{const m=html.match(new RegExp('<button\\b[^>]*\\bid="'+id+'"[^>]*>([\\s\\S]*?)</button>'));assert.ok(m,id);return {tag:m[0],text:m[1]};};
 
 function markup(){
- for(const [id,text,label,onclick] of [['play-pause',PLAY,'Play recordings','togglePlayPause()'],['mute-all-btn',MUTED,'Unmute All','toggleMuteAll()'],['fullscreen-btn',FULL,'Fullscreen','toggleFullscreen()']]){
+ for(const [id,icons,state,label,onclick] of [['play-pause',['play','pause'],PLAY,'Play recordings','togglePlayPause()'],['mute-all-btn',['volume-x','volume-2'],MUTED,'Unmute All','toggleMuteAll()'],['fullscreen-btn',['maximize'],null,'Fullscreen','toggleFullscreen()']]){
   const b=button(id);
-  assert.equal(b.text,text,id);
-  assert.doesNotMatch(b.text,/[A-Za-z]/,id+' is icon only');
+  assert.deepEqual([...b.text.matchAll(/#i-([a-z0-9-]+)"/g)].map(m=>m[1]),icons,id+' shows the expected icons');assert.equal(attr(b.tag,'data-state'),state,id);
+  assert.doesNotMatch(b.text.replace(/<svg\b[\s\S]*?<\/svg>/g,''),/\S/,id+' is icon only');
   assert.equal(attr(b.tag,'type'),'button',id);
   assert.equal(attr(b.tag,'class'),'btn btn-small',id);
   assert.equal(attr(b.tag,'aria-label'),label,id);
@@ -34,7 +34,7 @@ function order(){
 
 function harness(){
  const buttons={};
- const make=text=>({textContent:text,attributes:{},setAttribute(k,v){this.attributes[k]=v;}});
+ const make=()=>({attributes:{},setAttribute(k,v){this.attributes[k]=v;}});
  buttons['play-pause']=make(PLAY);buttons['mute-all-btn']=make(MUTED);
  const document={readyState:'loading',addEventListener(){},getElementById:id=>buttons[id]||null};
  const c=vm.createContext({console,document,setTimeout(){return 1;},clearTimeout(){}});
@@ -45,11 +45,11 @@ function harness(){
 function playPauseIcons(){
  const h=harness(),b=h.buttons['play-pause'];
  h.run('isPlaying=false');h.c.setPlaybackButton();
- assert.equal(b.textContent,PLAY);assert.equal(b.attributes['aria-label'],'Play recordings');assert.equal(b.attributes.title,'Play recordings');
+ assert.equal(b.attributes['data-state'],PLAY);assert.equal(b.attributes['aria-label'],'Play recordings');assert.equal(b.attributes.title,'Play recordings');
  h.run('isPlaying=true');h.c.setPlaybackButton();
- assert.equal(b.textContent,PAUSE);assert.equal(b.attributes['aria-label'],'Pause recordings');assert.equal(b.attributes.title,'Pause recordings');
+ assert.equal(b.attributes['data-state'],PAUSE);assert.equal(b.attributes['aria-label'],'Pause recordings');assert.equal(b.attributes.title,'Pause recordings');
  h.run('isPlaying=false');h.c.setPlaybackButton();
- assert.equal(b.textContent,PLAY);assert.equal(b.attributes.title,'Play recordings');
+ assert.equal(b.attributes['data-state'],PLAY);assert.equal(b.attributes.title,'Play recordings');
 }
 
 function retryMessageNamesThePlayButton(){
@@ -65,13 +65,13 @@ function muteIcons(){
  h.c.a={muted:true};h.c.b={muted:true};h.run('videoPlayers=[a,b,null]');
  h.c.toggleMuteAll();
  assert.equal(h.c.a.muted,false);assert.equal(h.c.b.muted,false);
- assert.equal(m.textContent,SOUND);assert.equal(m.attributes['aria-label'],'Mute All');assert.equal(m.attributes.title,'Mute All');
+ assert.equal(m.attributes['data-state'],SOUND);assert.equal(m.attributes['aria-label'],'Mute All');assert.equal(m.attributes.title,'Mute All');
  h.c.toggleMuteAll();
  assert.equal(h.c.a.muted,true);assert.equal(h.c.b.muted,true);
- assert.equal(m.textContent,MUTED);assert.equal(m.attributes['aria-label'],'Unmute All');assert.equal(m.attributes.title,'Unmute All');
+ assert.equal(m.attributes['data-state'],MUTED);assert.equal(m.attributes['aria-label'],'Unmute All');assert.equal(m.attributes.title,'Unmute All');
  h.c.a.muted=false;h.c.b.muted=true;h.c.toggleMuteAll();
  assert.equal(h.c.a.muted,true);assert.equal(h.c.b.muted,true,'a mixed state mutes everything, as before');
- assert.equal(m.textContent,MUTED);assert.equal(m.attributes['aria-label'],'Unmute All');
+ assert.equal(m.attributes['data-state'],MUTED);assert.equal(m.attributes['aria-label'],'Unmute All');
 }
 
 function muteButtonResetsWhenTheGridIsRebuilt(){
@@ -81,9 +81,9 @@ function muteButtonResetsWhenTheGridIsRebuilt(){
   h.document.createElement=()=>({style:{},children:[],className:'',textContent:'',innerHTML:'',appendChild(n){this.children.push(n);return n;}});
   if(h.run('typeof cameraColorMap')==='undefined')h.c.cameraColorMap={};
   h.run("currentDate=new Date(2026,10,10);allCameras=[{id:'a',name:'A'}];selectedCameras="+cameras+";videoPlayers=[]");
-  m.textContent=SOUND;m.attributes['aria-label']='Mute All';m.attributes.title='Mute All';
+  m.attributes['data-state']=SOUND;m.attributes['aria-label']='Mute All';m.attributes.title='Mute All';
   h.c.updateVideoGrid();
-  assert.equal(m.textContent,MUTED,'cameras '+cameras);
+  assert.equal(m.attributes['data-state'],MUTED,'cameras '+cameras);
   assert.equal(m.attributes['aria-label'],'Unmute All');assert.equal(m.attributes.title,'Unmute All');
   if(cameras!=='[]'){
    assert.equal(h.run('videoPlayers.length'),1);
@@ -95,9 +95,9 @@ function muteButtonResetsWhenTheGridIsRebuilt(){
 function emptyGridLeavesTheMuteButtonAlone(){
  const h=harness(),m=h.buttons['mute-all-btn'];
  h.run('videoPlayers=[]');h.c.toggleMuteAll();
- assert.equal(m.textContent,MUTED);assert.deepEqual(m.attributes,{});
+ assert.deepEqual(m.attributes,{});
  h.run('videoPlayers=[null]');h.c.toggleMuteAll();
- assert.equal(m.textContent,MUTED);assert.deepEqual(m.attributes,{});
+ assert.deepEqual(m.attributes,{});
 }
 
 function noInnerHtmlInChangedFunctions(){

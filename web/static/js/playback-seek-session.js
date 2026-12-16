@@ -17,7 +17,7 @@ function setPlaybackButton() {
   const button=document.getElementById('play-pause');
   if (button) {
     const label=isPlaying?'Pause recordings':'Play recordings';
-    button.textContent=isPlaying?'\u23F8\uFE0F':'\u25B6\uFE0F';
+    button.setAttribute?.('data-state',isPlaying?'playing':'paused');
     button.setAttribute?.('aria-label',label);
     button.setAttribute?.('title',label);
   }

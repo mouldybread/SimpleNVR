@@ -254,10 +254,10 @@ function scriptLoadsOnceAfterModals() {
 }
 
 function cameraButtonIsLabelledCameras() {
-  const found = indexHtml.match(/<button[^>]*onclick="openCameraSettings\(\);"[^>]*>[^<]*<\/button>/);
+  const found = indexHtml.match(/<button[^>]*onclick="openCameraSettings\(\);"[^>]*>[\s\S]*?<\/button>/);
   assert.ok(found, 'the camera button exists');
   assert.ok(found[0].includes('title="Cameras"'), 'it is titled Cameras');
-  assert.ok(found[0].includes('\u{1F4F9}'), 'it uses the camera icon');
+  assert.ok(found[0].includes('#i-video'), 'it uses the camera icon');
   assert.ok(!indexHtml.includes('\u2699'), 'the gear icon is gone');
   assert.equal((indexHtml.match(/openCameraSettings\(\)/g) || []).length, 1);
 }

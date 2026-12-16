@@ -13,6 +13,7 @@ html { color-scheme: dark; }
 body { margin: 0; min-height: 100vh; background: #1a1a1a; color: #fff; font-family: sans-serif; display: flex; flex-direction: column; padding: 48px 20px; }
 main { width: 100%; max-width: 400px; margin: auto; }
 h1 { margin: 0 0 28px; text-align: center; font-size: 32px; }
+.icon { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; margin-right: 0.2em; }
 .login-card { background: #2a2a2a; border: 1px solid #444; border-radius: 12px; padding: 32px; box-shadow: 0 4px 20px rgba(0,0,0,.3); }
 h2 { margin: 0 0 24px; text-align: center; font-size: 20px; }
 label { display: block; text-align: center; color: #ccc; margin-bottom: 8px; font-size: 14px; }
@@ -33,7 +34,7 @@ const themedLoginHTML = `<!doctype html>
 </head>
 <body>
 <main>
-<h1><span aria-hidden="true">🔴</span>SimpleNVR</h1>
+<h1><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0"/></svg>SimpleNVR</h1>
 <section class="login-card" aria-labelledby="login-title">
 <h2 id="login-title">Sign in</h2>
 <form method="post" action="/auth/login">
