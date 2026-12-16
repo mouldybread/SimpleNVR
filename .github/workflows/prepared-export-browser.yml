@@ -46,7 +46,7 @@ jobs:
         run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
       - name: Build the exact checkout runtime image
         if: env.RUN_CHECKS == 'true'
-        run: docker build -t simplenvr-export-test .
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-export-test
       - name: Install pinned Chrome tooling
         if: env.RUN_CHECKS == 'true'
         run: |

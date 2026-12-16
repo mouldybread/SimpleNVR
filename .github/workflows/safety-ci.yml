@@ -114,7 +114,7 @@ jobs:
             -run '^TestStorageFailureMountNamespace' ./...
           git diff --exit-code -- go.mod go.sum
       - name: Verify runtime image builds
-        run: docker build -t simplenvr-safety-test .
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-safety-test
       - name: Active runtime-container recording, SIGTERM and restart intent
         shell: bash
         run: GITHUB_SHA="$CHECKPOINT_SHA" bash tests/acceptance/active-container-storage.sh simplenvr-safety-test
@@ -175,7 +175,7 @@ jobs:
         run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
       - name: Build the exact checkout runtime image
         timeout-minutes: 8
-        run: docker build -t simplenvr-safety-test .
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-safety-test
       - name: Install pinned browser acceptance tooling
         timeout-minutes: 8
         shell: bash
@@ -219,7 +219,7 @@ jobs:
         run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
       - name: Build the exact checkout runtime image
         timeout-minutes: 8
-        run: docker build -t simplenvr-safety-test .
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-safety-test
       - name: Install pinned browser acceptance tooling
         timeout-minutes: 8
         shell: bash
