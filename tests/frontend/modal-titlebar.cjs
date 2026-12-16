@@ -40,7 +40,7 @@ function scriptBuiltModalsHaveTheCloseButtonThenTheTitle() {
 }
 
 function eventLogHasTheTitleAboveItsFilters() {
-  assert.match(events, /<span class="close" id="close-events-modal">&times;<\/span>\s*<h2>\u{1F4CB} Event Log<\/h2>/u, 'the close button is followed by the plain title');
+  assert.match(events, /<span class="close" id="close-events-modal">&times;<\/span>\s*<h2>\$\{iconSvgMarkup\('clipboard-list', 'icon-lg'\)\} Event Log<\/h2>/, 'the close button is followed by the title, with its icon');
   const title = events.indexOf('Event Log</h2>');
   const filters = events.indexOf('id="events-filter-camera"');
   const refresh = events.indexOf('id="refresh-events-btn"');

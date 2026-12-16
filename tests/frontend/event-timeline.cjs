@@ -1,7 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 class Element {
- constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.parent=null;this.text='';}
+ constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.parent=null;this.text='';this.attrs={};}
+ setAttribute(name,value){this.attrs[name]=String(value);}
  set textContent(value){this.text=String(value);this.children=[];}
  get textContent(){return this.text+this.children.map(child=>child.textContent).join('');}
  set innerHTML(_){throw new Error('Unexpected HTML sink in tooltip');}
@@ -10,10 +11,10 @@ class Element {
 }
 const body=new Element('body');
 const labels=[];
-const ctx={fillRect(){},fillText(s){labels.push(String(s));},measureText(s){return {width:s.length*5};},beginPath(){},moveTo(){},lineTo(){},stroke(){},arc(){},fill(){}};
+const ctx={fillRect(){},fillText(s){labels.push(String(s));},measureText(s){return {width:s.length*5};},beginPath(){},moveTo(){},lineTo(){},stroke(){},arc(){},fill(){},save(){},restore(){},translate(){},scale(){}};
 const canvas={offsetWidth:1000,width:1000,height:85,style:{},getContext(){return ctx;},getBoundingClientRect(){return {left:0,top:0,width:500,height:170};},addEventListener(){}};
-const context=vm.createContext({console,document:{readyState:'loading',body,createElement:tag=>new Element(tag),addEventListener(){},getElementById:id=>id==='timeline-canvas'?canvas:null},window:{},setTimeout(){return 1;},clearTimeout(){}});
-for(const file of ['web/static/js/events.js','web/static/js/timeline-geometry.js','web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
+const context=vm.createContext({console,document:{readyState:'loading',body,createElement:tag=>new Element(tag),createElementNS:(ns,tag)=>new Element(tag),addEventListener(){},getElementById:id=>id==='timeline-canvas'?canvas:null},window:{},Path2D:class{constructor(d){this.d=d;}},setTimeout(){return 1;},clearTimeout(){}});
+for(const file of ['web/static/js/icons.js','web/static/js/events.js','web/static/js/timeline-geometry.js','web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
 const run=code=>vm.runInContext(code,context);
 const json=code=>JSON.parse(run(`JSON.stringify(${code})`));
 function approx(a,b){assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);}
