@@ -1,0 +1,6 @@
+/* Vector icons. Colour comes from --icon-color (white on the current dark interface).
+   Light theme (#60): override the variable, for example [data-theme="light"] { --icon-color: #1f1f1f; } */
+:root { --icon-color: #fff; }
+.icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; color: var(--icon-color); }
+.icon-lg { width: 24px; height: 24px; }
+.icon-sm { width: 0.875em; height: 0.875em; }
