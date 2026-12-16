@@ -2,13 +2,6 @@ name: ESPHome interop
 
 on:
   pull_request:
-    paths:
-      - 'internal/esphome/**'
-      - 'cmd/simplenvr/esphome*'
-      - 'tests/acceptance/esphome*'
-      - '.github/workflows/esphome-interop.yml'
-      - 'go.mod'
-      - 'go.sum'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -25,11 +18,53 @@ env:
   CHECKPOINT_SHA: ${{ inputs.checkpoint_sha || github.sha }}
 
 jobs:
+  changes:
+    name: Detect ESPHome changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - name: Decide whether the interop steps are needed
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          CHECKPOINT: ${{ inputs.checkpoint_sha }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ] || [ -n "$CHECKPOINT" ]; then
+            echo 'Not a plain pull request run, so everything runs.'
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')"
+          echo 'Changed files:'
+          printf '%s\n' "$files"
+          pattern='^(internal/esphome/|cmd/simplenvr/esphome|tests/acceptance/esphome|\.github/workflows/esphome-interop\.yml$|go\.mod$|go\.sum$)'
+          if [ -z "$files" ] || grep -Eq "$pattern" <<< "$files"; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'No ESPHome-related file changed, so the interop steps are skipped.'
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          fi
+
   interop:
     # 46.25.1 is the aioesphomeapi version pinned by ESPHome 2026.11.3 itself and is
     # required. The latest release is run too, to show drift early; it cannot fail
     # the run.
+    # The job is a matrix, so it is never skipped as a whole. A matrix job skipped
+    # by a job-level condition never creates its per-leg checks, and a required
+    # check that never reports stays pending. Each step is gated on the changes
+    # job instead, so both legs always report.
     name: aioesphomeapi ${{ matrix.aioesphomeapi }}
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: ${{ matrix.aioesphomeapi == 'latest' }}
@@ -39,25 +74,33 @@ jobs:
         aioesphomeapi: ['46.25.1', 'latest']
     env:
       GOFLAGS: -mod=readonly
+      RUN_INTEROP: ${{ needs.changes.outputs.run != 'false' }}
     steps:
+      - name: Report skipped run
+        if: env.RUN_INTEROP != 'true'
+        run: echo 'No ESPHome-related file changed, so there is nothing to verify.'
       - uses: actions/checkout@v4
+        if: env.RUN_INTEROP == 'true'
         with:
           ref: ${{ env.CHECKPOINT_SHA }}
           persist-credentials: false
       - uses: actions/setup-go@v5
+        if: env.RUN_INTEROP == 'true'
         with:
           go-version: '1.26.x'
           check-latest: true
           cache: false
       - name: Unit tests for the ESPHome packages (race)
-        if: matrix.aioesphomeapi != 'latest'
+        if: env.RUN_INTEROP == 'true' && matrix.aioesphomeapi != 'latest'
         run: |
           set -euo pipefail
           go vet ./internal/esphome/...
           go test -race -count=1 ./internal/esphome/...
       - name: Build the standalone interop server
+        if: env.RUN_INTEROP == 'true'
         run: go build -o "$RUNNER_TEMP/esphome-interop-server" ./internal/esphome/interop/server
       - name: Install aioesphomeapi
+        if: env.RUN_INTEROP == 'true'
         env:
           AIO_VERSION: ${{ matrix.aioesphomeapi }}
         run: |
@@ -68,12 +111,13 @@ jobs:
           python -m pip install "$spec"
           python -m pip show aioesphomeapi
       - name: Connect with aioesphomeapi, as Home Assistant does
+        if: env.RUN_INTEROP == 'true'
         shell: bash
         run: |
           set -euo pipefail
           bash tests/acceptance/esphome-interop.sh "$RUNNER_TEMP/esphome-interop-server" "$RUNNER_TEMP/esphome-interop-evidence" "$RUNNER_TEMP/esphome-venv/bin/python"
       - name: Retain interop evidence even on failure
-        if: always()
+        if: always() && env.RUN_INTEROP == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: esphome-interop-${{ matrix.aioesphomeapi }}-${{ github.run_attempt }}
