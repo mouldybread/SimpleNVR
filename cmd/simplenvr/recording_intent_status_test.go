@@ -67,7 +67,8 @@ func TestCameraTemplateRecordingRecoveryAndEscaping(t *testing.T) {
  }
  render:=func()string {t.Helper();var out bytes.Buffer;if err:=tmpl.ExecuteTemplate(&out,"cameras.html",[]map[string]interface{}{view});err!=nil {t.Fatal(err)};return out.String()}
  failed:=render()
- for _,raw:=range []string{"<script>","<img ","<svg "} {if strings.Contains(failed,raw) {t.Fatalf("unescaped diagnostic: %s",failed)}}
+ for _,raw:=range []string{"<script>","<img ","<svg onload"} {if strings.Contains(failed,raw) {t.Fatalf("unescaped diagnostic: %s",failed)}}
+ if !strings.Contains(failed,"#i-grip-vertical") {t.Fatal("drag handle icon missing")}
  if !strings.Contains(failed,"&lt;script&gt;") || !strings.Contains(failed,"Recording failed — retrying") {t.Fatal("escaped failure context missing")}
  view["RecordingHealth"]=continuousRecordingNotice{}
  recovered:=render()
