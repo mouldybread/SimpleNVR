@@ -6,7 +6,7 @@ SimpleNVR is a subscriber only. It does not publish Home Assistant MQTT discover
 
 ## Quick start
 
-1. Open the 📡 **MQTT Settings** button in the top bar.
+1. Open the **MQTT Settings** button in the top bar.
 2. Tick **Enabled**, enter the broker address (for example `tcp://192.168.1.10:1883` or `ssl://broker.example:8883`), add a username and password if the broker needs them, and press **Save**.
 3. The connection line shows **Connected to the broker.** after a moment. It checks once, 3 seconds after saving; **Refresh status** checks again.
 4. Publish to `camera/<camera name>/event`, using the camera name exactly as SimpleNVR shows it:
