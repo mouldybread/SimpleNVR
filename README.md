@@ -1,3 +1,9 @@
+[![GitHub stars](https://img.shields.io/github/stars/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR)
+[![GitHub release](https://img.shields.io/github/v/release/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/releases)
+[![GitHub All Releases](https://img.shields.io/github/downloads/mouldybread/SimpleNVR/total?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/releases)
+[![GitHub license](https://img.shields.io/github/license/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/blob/main/LICENSE)
+[![GitHub issues](https://img.shields.io/github/issues/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/issues)
+
 # SimpleNVR
 
 SimpleNVR records RTSP cameras and event streams. Use the web interface to add cameras (or import them from go2rtc), play back recordings, review events and export clips.
