@@ -1,3 +1,5 @@
+<div align="center">
+
 [![GitHub stars](https://img.shields.io/github/stars/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR)
 [![GitHub release](https://img.shields.io/github/v/release/mouldybread/SimpleNVR?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/releases)
 [![GitHub All Releases](https://img.shields.io/github/downloads/mouldybread/SimpleNVR/total?style=for-the-badge)](https://github.com/mouldybread/SimpleNVR/releases)
@@ -12,7 +14,7 @@
 </p>
 
 # SimpleNVR
-
+</div>
 SimpleNVR records RTSP cameras and event streams. Use the web interface to add cameras (or import them from go2rtc), play back recordings, review events and export clips.
 
 It is deliberately lean. It leaves live viewing and sharing camera feeds to go2rtc and similar tools, and event detection to Home Assistant, rather than duplicating that functionality.
