@@ -13,6 +13,10 @@ import argparse, datetime, http.client, json, os, re, ssl, subprocess, sys, time
 from pathlib import Path
 from urllib.parse import urlencode
 
+# Fixtures are 10 fps, so a normal step between video packets is 0.1 s. A larger step
+# inside an export means the output has a hole in its timestamps.
+JUMP_LIMIT_S = 0.5
+
 def C(start, dur, gop=10, bf=0, audio=False, size=(256, 144), stamp=None):
     return dict(start=start, dur=dur, gop=gop, bf=bf, audio=audio, size=size,
                 stamp=dur if stamp is None else stamp)
@@ -49,7 +53,7 @@ SCENARIOS = [
          note="media is continuous but chunk A is stamped 1 s short: planner sees a gap (#54 shape)"),
     dict(name="stamp-long-1s", control=False, req=(4, 13), copy=None, accurate=None,
          chunks=[C(0, 8, stamp=9), C(9, 8)],
-         note="stamps tile but chunk A has 1 s less media than stamped; ready-BAD-OUTPUT means a silent shortfall"),
+         note="stamps tile but chunk A has 1 s less media than stamped; ready-BAD-OUTPUT means a silent shortfall or a timestamp jump"),
 ]
 
 def cam_id(s): return "id_" + s["name"].replace("-", "_")
@@ -127,6 +131,23 @@ def sh(args):
     r = subprocess.run(args, capture_output=True, timeout=60)
     return r.returncode, r.stdout.decode(), r.stderr.decode()[-300:]
 
+def max_video_pts_step(path):
+    # Largest step between consecutive video packet timestamps, in seconds. None if unreadable.
+    rc, out, _ = sh(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(path)])
+    if rc != 0:
+        return None
+    pts = []
+    for line in out.splitlines():
+        try:
+            pts.append(float(line.strip().rstrip(",")))
+        except ValueError:
+            pass
+    pts.sort()
+    if len(pts) < 2:
+        return None
+    return max(b - a for a, b in zip(pts, pts[1:]))
+
 def create_with_retry(cl, req):
     # 429 means the retained-job limit is full. A canceled job keeps its record until the
     # session clears it, so clear everything this session holds and retry.
@@ -155,6 +176,7 @@ def finish_job(cl, s, mode, rec, view, evidence):
     rc_d, _, err = sh(["ffmpeg", "-nostdin", "-v", "error", "-i", str(out), "-f", "null", "-"])
     rc_p, js, _ = sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(out)])
     dur = float(json.loads(js)["format"]["duration"]) if rc_p == 0 else None
+    step = max_video_pts_step(out)
     # Compare against the range the server says it will save. Copy may widen the
     # request to safe cuts, so the requested length is only the fallback.
     span = s["req"][1] - s["req"][0]
@@ -165,11 +187,15 @@ def finish_job(cl, s, mode, rec, view, evidence):
         pass
     delta = None if dur is None else round(dur - span, 3)
     rec.update(download_status=st, bytes=len(data), duration=dur, span=span, delta=delta,
+               max_pts_step=None if step is None else round(step, 3),
                decode_ok=rc_d == 0, decode_err=err)
     short = dur is not None and dur < span - 0.6
     long_ = mode == "accurate" and dur is not None and dur > span + 0.6
-    bad = rc_d != 0 or dur is None or short or long_
+    jump = step is not None and step > JUMP_LIMIT_S
+    bad = rc_d != 0 or dur is None or short or long_ or jump
     rec["outcome"] = "ready-BAD-OUTPUT" if bad else "ready"
+    if jump:
+        rec["bad_reason"] = f"timestamp jump: largest video packet step {step:.3f} s"
     return rec
 
 def run_one(cl, s, mode, day, evidence):
@@ -210,13 +236,14 @@ def probe(a):
                 failed_controls.append(f"{s['name']}/{mode}: got {r['outcome']}, want {exp}")
         if pair["copy"]["outcome"] != "ready" and pair["accurate"]["outcome"] == "ready":
             repro.append(s["name"])
-    md = ["| scenario | mode | outcome | plan-status | duration delta (s) | expected | match | note |",
-          "|---|---|---|---|---|---|---|---|"]
+    md = ["| scenario | mode | outcome | plan-status | duration delta (s) | max video pts step (s) | expected | match | note |",
+          "|---|---|---|---|---|---|---|---|---|"]
     notes = {s["name"]: s["note"] for s in SCENARIOS}
     for r in rows:
         m = {True: "yes", False: "NO", None: "n/a"}[r["matches"]]
         d = f"{r['delta']:+.2f}" if r.get("delta") is not None else ""
-        md.append(f"| {r['scenario']} | {r['mode']} | `{r['outcome']}` | {r['plan_status'] or ''} | {d} | "
+        p = f"{r['max_pts_step']:.2f}" if r.get("max_pts_step") is not None else ""
+        md.append(f"| {r['scenario']} | {r['mode']} | `{r['outcome']}` | {r['plan_status'] or ''} | {d} | {p} | "
                   f"{r['expected'] or ''} | {m} | {notes[r['scenario']]} |")
     md += ["", "Copy-only failures (issue signature: Copy fails, Accurate succeeds): " + (", ".join(repro) or "none")]
     md += ["Control or harness failures: " + ("; ".join(failed_controls) or "none")]
