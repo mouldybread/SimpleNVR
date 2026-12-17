@@ -365,7 +365,7 @@ function resetCameraRemovalConfirmation() {
     const code = document.getElementById('delete-cameras-code');
     if (code) code.textContent = 'Reopen this dialog to confirm another attempt';
     const btn = document.getElementById('delete-cameras-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Delete All Cameras'; btn.classList.remove('confirm'); }
+    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); }
 }
 function cameraRemovalCodeValid() {
     const modal = document.getElementById('delete-cameras-modal');
@@ -381,7 +381,7 @@ function updateCameraRemovalInput() {
     if (!btn) return;
     const valid = cameraRemovalCodeValid();
     btn.disabled = !valid;
-    btn.textContent = deleteCamerasPending ? 'Deleting...' : (valid ? 'Click to Confirm' : 'Delete All Cameras');
+    btn.textContent = deleteCamerasPending ? 'Deleting...' : 'Confirm';
     btn.classList.remove('confirm');
 }
 function openDeleteAllCamerasModal() {

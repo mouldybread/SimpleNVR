@@ -484,7 +484,7 @@ function resetEventClearConfirmation() {
     const code = document.getElementById('clear-events-code');
     if (code) code.textContent = 'Reopen this dialog to confirm another attempt';
     const btn = document.getElementById('clear-events-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Clear All Events'; btn.classList.remove('confirm'); }
+    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); }
 }
 function eventClearCodeValid() {
     const modal = document.getElementById('clear-events-modal');
@@ -500,7 +500,7 @@ function updateEventClearInput() {
     if (!btn) return;
     const valid = eventClearCodeValid();
     btn.disabled = !valid;
-    btn.textContent = clearEventsPending ? 'Clearing...' : (valid ? 'Click to Confirm' : 'Clear All Events');
+    btn.textContent = clearEventsPending ? 'Clearing...' : 'Confirm';
     btn.classList.remove('confirm');
 }
 function openClearEventsModal() {
