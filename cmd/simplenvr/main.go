@@ -115,6 +115,7 @@ func main() {
  if appCtx.Err()!=nil {return}
  exports,err:=configuredExportJobHTTP(auth,nvr);if err!=nil {log.Fatal("Failed to initialize prepared exports: ",err)}
  if exports.store==nil {log.Println("Prepared export jobs disabled: NVR_EXPORT_SCRATCH_DIR not configured")}
+ exports.plan=resStatTimedExportPlan(exports.plan)
  http.HandleFunc("/api/cameras",camerasHandler)
  http.HandleFunc("/api/cameras/add",addCameraHandler)
  http.HandleFunc("/api/cameras/delete",deleteCameraHandler)
@@ -130,7 +131,7 @@ func main() {
  http.HandleFunc("/api/storage/status",storageStatusHandler)
  http.HandleFunc("/api/storage/ceiling",filesystemCeilingHandler)
  http.HandleFunc("/api/recovery/status",recoveryStatusHandler)
- http.HandleFunc("/api/timeline/recordings",timelineRecordingsHandler)
+ http.HandleFunc("/api/timeline/recordings",resStatTimedHandler(resStatHTTPTimeline,timelineRecordingsHandler))
  http.HandleFunc("/api/recordings/delete-all",deleteAllRecordingsHandler)
  http.HandleFunc("/api/download",handleDownload)
  http.HandleFunc("/recordings/",serveRecordingHandler)
