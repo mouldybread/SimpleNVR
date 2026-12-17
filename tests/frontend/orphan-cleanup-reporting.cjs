@@ -84,7 +84,7 @@ function harness(body, options = {}) {
                 assert.notEqual(panel.heading.textContent, 'Cleanup Complete');
                 assert.ok(panel.style.borderLeftColor);
                 if (notices[0].level !== 'success') {
-                    assert.notEqual(panel.style.borderLeftColor, '#4CAF50');
+                    assert.notEqual(panel.style.borderLeftColor, 'var(--accent)');
                     assert.notEqual(panel.heading.textContent, 'Cleanup pass complete');
                 }
             }

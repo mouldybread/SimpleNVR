@@ -44,7 +44,7 @@ function loadCameraList() {
             console.error('Error loading cameras:', error);
             const cameraList = document.getElementById('camera-list');
             if (cameraList) {
-                cameraList.innerHTML = '<p style="color: #f44336;">Failed to load cameras. Please refresh.</p>';
+                cameraList.innerHTML = '<p style="color: var(--danger);">Failed to load cameras. Please refresh.</p>';
             }
         });
 }
@@ -493,8 +493,8 @@ function orphanCleanupOutcome(data) {
 }
 
 function renderOrphanCleanupOutcome(outcome) {
-    const color = outcome.level === 'success' ? '#4CAF50' :
-        (outcome.level === 'warning' ? '#ffb300' : '#f44336');
+    const color = outcome.level === 'success' ? 'var(--accent)' :
+        (outcome.level === 'warning' ? 'var(--warn-text)' : 'var(--danger)');
     for (const prefix of ['', 'modal-']) {
         const panel = document.getElementById(prefix + 'cleanup-results');
         const text = document.getElementById(prefix + 'cleanup-results-text');
