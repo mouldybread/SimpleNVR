@@ -59,6 +59,10 @@ function playSession(session) {
   } catch (_) {rejected();}
 }
 // This first continuation policy deliberately excludes multi-camera playback.
+// At the end of a chunk it continues with the one later chunk of the same camera that starts no more than
+// TIMELINE_JOIN_GAP_MS after this one ends. Stamped names can overlap by up to a second and separate FFmpeg
+// runs leave a gap of about a keyframe interval (issue 54), so an exact match would stop playback at almost
+// every boundary. Playback resumes at the later of the end of this chunk and the start of the next one.
 function attachSingleCameraContinuation(video,index,segment,generation) {
   const cameras=getOrderedSelectedCameras();
   if (cameras.length!==1 || cameras[0]!==segment.camera_id) return;
@@ -81,12 +85,17 @@ function attachSingleCameraContinuation(video,index,segment,generation) {
   const ended=()=>{
     if (!valid() || !isPlaying || !video.ended) return;
     if (end>=dayEnd) {stop(dayEnd,'Selected playback day ended; select another day to continue');return;}
-    const next=timelineSegments.filter(item=>item.camera_id===segment.camera_id && Date.parse(item.start_time)<=end && Date.parse(item.end_time)>end);
-    if (next.length!==1 || Date.parse(next[0].start_time)!==end || !next[0].file_path || next[0].file_path===segment.file_path) {
+    const next=timelineSegments.filter(item=>{
+      const itemStart=Date.parse(item.start_time),itemEnd=Date.parse(item.end_time);
+      return item.camera_id===segment.camera_id && item.file_path!==segment.file_path && itemStart>start && itemStart-end<=TIMELINE_JOIN_GAP_MS && itemEnd>end;
+    });
+    if (next.length!==1 || !next[0].file_path) {
       stop(end,'No unique contiguous recording; select another time to continue');return;
     }
-    cancelPlaybackTasks();currentTimePosition=end;lastSeekTime=end;
-    performSeek(new Date(end),seekGeneration);
+    const resume=Math.max(end,Date.parse(next[0].start_time));
+    if (resume>=dayEnd) {stop(dayEnd,'Selected playback day ended; select another day to continue');return;}
+    cancelPlaybackTasks();currentTimePosition=resume;lastSeekTime=resume;
+    performSeek(new Date(resume),seekGeneration);
   };
   const session=playbackSessions.get(video);
   if (session) session.resumeEnded=ended;
