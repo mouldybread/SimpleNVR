@@ -1,6 +1,6 @@
 # Spec: long-term resource instrumentation (stats)
 
-Status: decisions confirmed by the owner on 2026-12-18. This document is the first commit of the integration PR for the work. Each checkpoint below is built on its own branch cut from `feat/stats-instrumentation`, opened as a PR back into it and squash merged. When all checkpoints are merged and the required checks pass, `feat/stats-instrumentation` is merged into `main`.
+Status: decisions confirmed by the owner on 2026-12-18. This document is the first commit of the integration PR for the work. Each checkpoint below is built on its own branch cut from `feat/stats-instrumentation`, opened as a PR back into it and squash merged. When all checkpoints are merged and the required checks pass, `feat/stats-instrumentation` is merged into `main`. ST1 to ST3 are built and ST4 is in progress; this text describes what they do.
 
 ## Goal
 
@@ -20,26 +20,26 @@ Confirmed by the owner:
 - The day boundary is UTC midnight, the same as the recording day folders.
 - The stats folder is inside the recordings folder, so no new mount is needed: `SIMPLENVR_STATS_DIR` defaults to `/recordings/.stats`.
 - Thresholds only mark a day ok or warn in the summary. There are no alerts, no notifications and no change to recorder behaviour.
-- The sample interval is 60 seconds.
+- The sample interval is 60 seconds by default.
+- Raw samples are kept only as long as they are needed to build the summary: a day's raw file is deleted once its daily summary and history row are written. Today's file stays. A safety cap of 3 days deletes a raw file even if its summary keeps failing, so a stuck day cannot fill the disk. There is no setting for this.
+- The switch is `SIMPLENVR_STATS=1`, off by default.
 
 Set by this spec, not changed by the owner:
 
 - Switch: `SIMPLENVR_STATS=1` turns it on, the same style as the existing `SIMPLENVR_*` variables (a value of `1` means on, anything else means off).
-- Interval: `SIMPLENVR_STATS_INTERVAL`, default `60s`, allowed 10s to 10m.
-- Raw samples are kept for `SIMPLENVR_STATS_RAW_DAYS`, default 7, allowed 1 to 60, then deleted.
+- Interval: `SIMPLENVR_STATS_INTERVAL`, default `60s`, allowed 10s to 10m. A value that is not a duration with a unit, or is outside that range, stops the sampler from starting, logs why, and leaves the application running. `SIMPLENVR_STATS_DIR`, when set, must be an absolute path, with the same result if it is not.
 - Counters are stored as per-interval deltas, not running totals, so an app restart does not break a day.
-- Failure policy: a stats failure never touches recording. If the folder cannot be written, log once and stop the sampler. No retries that spin.
+- Failure policy: a stats failure never touches recording. Each failing source or file is logged once, and the sampler carries on. It runs once per interval, so a failure cannot spin. A panic inside a sample is recovered and logged. Nothing in the sampler blocks recording or shutdown.
 - Linux only, read from `/proc` and the cgroup files. Where a file is missing the field is left empty, not zero.
 - No new dependencies. Parsing uses the standard library.
 
 ### The stats folder inside recordings
 
-The folder is `/recordings/.stats`, a hidden folder like the existing `/recordings/.auth`. Orphan cleanup already skips hidden folders. Everything else that walks or serves `/recordings` must also ignore it, and ST3 proves that with tests against the real code before the sampler writes anything:
+The folder is `/recordings/.stats`, a hidden folder like the existing `/recordings/.auth`. Orphan cleanup already skips hidden folders. Everything else that walks or serves `/recordings` must also ignore it. Tests pin this:
 
-- the pruner and the filesystem ceiling,
-- timeline and export scans,
-- the `/recordings/` file server (a request for `/recordings/.stats/...` must return 404),
-- orphan cleanup (a test that pins the existing behaviour).
+- orphan cleanup leaves it alone while cleaning a visible orphan folder,
+- the `/recordings/` file server returns 404 for `/recordings/.stats/...`,
+- the timeline, disk usage, export planning, retention and the filesystem pruner open only registered camera folders and never list the recordings root, so they cannot reach it.
 
 Because the folder is on the recordings dataset, the sampler's own writes share the disk it is measuring. They are tiny (see Files) and ST5 measures them.
 
@@ -93,7 +93,7 @@ Every interval, one sample is taken. Fields are named as they appear in the raw 
 | cg_mem_file_dirty, cg_mem_file_writeback | cgroup `memory.stat` | Data waiting to be written. A growing backlog means the disk is not keeping up. |
 | pub_ms_p50, pub_ms_p95, pub_ms_max | app counter | Time for validate, fsync and rename of one finished file. PR #82 measured about 0.03 s on a CI runner, so a real disk will be higher. |
 | pub_count, pub_bytes, pub_failed | app counter | Files and bytes published and failed. |
-| pub_queue_refused, pub_queue_max | app counter | After PR #72 lands: times the publish queue was full, and its highest depth. Empty before that. |
+| pub_queue_refused, pub_queue_max | app counter | Times the publish queue was full, and its highest depth. |
 
 ### CPU and memory
 
@@ -115,17 +115,17 @@ Every interval, one sample is taken. Fields are named as they appear in the raw 
 | Field | Source | Notes |
 |---|---|---|
 | net_rx_bytes, net_tx_bytes | `/proc/net/dev`, all interfaces except `lo` | Camera ingest through go2rtc plus web traffic. This is the self-calibrating baseline: disk writes should track ingest, whatever the bitrates are. |
-| fs_free_bytes, fs_used_pct, fs_inodes_free | statfs of `/recordings` | The same figures the filesystem ceiling uses. |
-| pruned_files, pruned_bytes | app counter | What the pruner removed. |
+| fs_free_bytes, fs_used_pct, fs_inodes_free | statfs of `/recordings` | `fs_used_pct` is the same figure the filesystem pruner and ceiling use. If it cannot be read, the sampler's own df-style figure (used over used plus available) is written instead. |
+| pruned_files, pruned_bytes | app counter | What the pruner removed. Age-based retention and manual deletion are not counted. |
 | recorder_restarts, watchdog_stalls | app counter | Per interval, with the camera id in the raw file only if non-zero. |
-| http_timeline_ms_p95, http_export_ms_p95 | app counter | Timeline and export requests scan directories, so they show metadata read cost. |
+| http_timeline_ms_p95, http_export_ms_p95 | app counter | Timeline requests, and the planning step of export requests. They scan directories, so they show metadata read cost. |
 
 ### Derived values in the daily summary
 
 - write_amplification = sum of io_wchar divided by sum of net_rx_bytes. Expected about 1.0 if each byte is written once, about 2.0 with the faststart rewrite.
 - ingest_ratio = sum of pub_bytes divided by sum of net_rx_bytes. Expected a little under 1.0. A falling ratio means data arrives and is not being stored.
 - avg_cores = sum of cg_cpu_usec divided by seconds in the day, divided by 1,000,000.
-- retention_days_held = the age of the oldest day folder, as the pruner sees it.
+- app_starts = the number of gaps of more than 3 intervals between neighbouring samples. A restart or stall shorter than that is not counted.
 
 ## Thresholds
 
@@ -133,7 +133,7 @@ These are starting points. They are my estimates, not measurements, and they are
 
 | Metric | Expected here | Warn when |
 |---|---|---|
-| net_rx_bytes per day | about 177 GB (4 cameras) | more than 25 percent from the 7-day median |
+| net_rx_bytes per day | about 177 GB (4 cameras) | more than 25 percent from the 7-day median (needs 3 earlier days) |
 | write_amplification | about 1.0, or about 2.0 with faststart | above 2.5 |
 | ingest_ratio | 0.95 to 1.0 | below 0.9 |
 | pub_ms_p95 | well under 1 s | above 1 s |
@@ -146,7 +146,9 @@ These are starting points. They are my estimates, not measurements, and they are
 | avg_cores | low (stream copy) | above 2 times the 7-day median |
 | recorder_restarts | 0 to a few per camera | above 10 per camera per day |
 | fds_open | well under the limit | above 70 percent of the limit |
-| fs_used_pct | below the ceiling | within 2 points of the ceiling for 3 days |
+| fs_used_pct | below the ceiling | at or above the ceiling for 3 days running |
+
+The filesystem rule uses a margin of 0 on purpose. The filesystem pruner starts deleting 2 points below the ceiling and then holds usage near that line, so a 2-point margin would warn every day on a healthy full disk. Three days at or above the ceiling itself means pruning is not holding.
 
 CPU has no sourced per-stream figure. Stream copy skips decoding and encoding, so it is expected to be low, and the first week sets the real number.
 
@@ -154,25 +156,25 @@ CPU has no sourced per-stream figure. Stream copy skips decoding and encoding, s
 
 ```
 /recordings/.stats/
-  raw/YYYYMMDD.csv        one line per interval, deleted after SIMPLENVR_STATS_RAW_DAYS
+  raw/YYYYMMDD.csv        one line per interval, deleted once its summary is written
   daily/YYYYMMDD.json     one per day, at most 120 kept
   history.csv             one line per day, last 120 days, for plotting
   state.json              last written day and app start time, so a gap is detected
 ```
 
-- Raw file: a header line, then one line per sample, UTC timestamps, deltas for counters, gauges as they are. About 1,440 lines a day, roughly 0.5 MB. Written with an append and no fsync. A power cut loses at most the last few samples.
+- Raw file: a header line, then one line per sample, UTC timestamps, deltas for counters, gauges as they are. About 1,440 lines a day, roughly 0.5 MB. Written with an append and no fsync. A power cut loses at most the last few samples. Only today's file and any earlier day not yet summarised exist, and never more than 3 days.
 - Daily summary: JSON with `date`, `samples`, `expected_samples`, `app_starts`, then for each metric min, mean, p95 and max, then the derived values, then a `status` of `ok` or `warn` and a list of the warnings with the metric, value and threshold. Written to a temporary file and renamed, so it is never half written. About 4 KB.
-- history.csv: one line per day with the key figures (bytes in, bytes written, write amplification, average cores, peak memory, p95 publish time, peak io pressure, warnings). Rewritten through a temporary file when it is trimmed.
-- Total size is bounded: 7 raw days at about 0.5 MB, plus 120 summaries at about 4 KB, is under 5 MB. Writes are about 1 KB a minute, which is under 0.1 percent of the recording write rate; ST5 measures it.
+- history.csv: one line per day with the key figures (`date`, `status`, `samples`, `net_rx_bytes`, `io_wchar_bytes`, `write_amplification`, `avg_cores`, `mem_anon_max`, `pub_ms_p95`, `psi_io_some_avg60_max`, `warnings`). A figure that was not available is an empty field. Rewritten through a temporary file when it is trimmed.
+- Total size is bounded: up to 3 raw days at about 0.5 MB, plus 120 summaries at about 4 KB, is under 3 MB. Writes are about 1 KB a minute, which is under 0.1 percent of the recording write rate; ST5 measures it.
 
 ## Design
 
-- New files in `cmd/simplenvr/`: `stats.go` (switch, config, sampler loop, rollover), `stats_collect_proc.go`, `stats_collect_cgroup.go`, `stats_collect_net.go`, `stats_collect_runtime.go`, `stats_counters.go`, `stats_summary.go`, `stats_files.go`. Final names are set in ST1 and ST3. Identifiers in the collectors carry a `resStat` prefix so they cannot collide with the many existing names in package main.
+- Files in `cmd/simplenvr/`: `stats_collect_*.go` (the readers), `stats_counters.go` and the hook calls (the app counters), `stats_files.go` (raw file and state), `stats_summary.go` (daily summary, thresholds, history), `stats_sampler.go` (the loop and rollover) and `stats_config.go` (the variables). Identifiers carry a `resStat` prefix so they cannot collide with the many existing names in package main.
 - Collectors take their root path as an argument (`/proc`, `/sys/fs/cgroup`), so tests run against fixture folders. They return a struct with an empty marker for fields they could not read.
-- Counters in `stats_counters.go` are atomic and kept in one package-level value that is nil when stats are off. Every hook is a one-line call that returns at once when the value is nil, so the disabled path costs one pointer check.
-- One goroutine, started from startup only when the switch is on, stopped on shutdown through the same context the other workers use. Shutdown writes the final partial sample and the day's summary so far.
-- Rollover: on the first sample after UTC midnight, close yesterday's raw file, build its summary, append history.csv, delete raw files past retention, and delete summaries beyond the newest 120. On startup, any day with a raw file and no summary gets a summary, so a stop across midnight loses nothing.
-- Hook points, to be confirmed by reading the code in ST2: the publish step (`publishStampedRecordingLeased`), the pruner, the recorder retry loop, the recorder watchdog, and the HTTP timeline and export handlers. After PR #72 merges, the publish queue in `continuous_segments.go` gets its counters too.
+- Counters are atomic and kept in one package-level value that is nil when stats are off. Every hook is a one-line call that returns at once when the value is nil, so the disabled path costs one pointer check.
+- One goroutine, started from startup only when the switch is on, stopped on shutdown through the same context the other workers use. Stopping ends the loop and writes nothing more. Today's raw file stays and is continued after a restart.
+- Rollover: on the first sample after UTC midnight, build a summary for each earlier day that still has a raw file, write the daily file and the history row, trim to 120, then delete that day's raw file. At start the same pass runs, so a stop across midnight loses nothing.
+- Hook points: the publish step (`publishStampedRecordingLeased`), the pruner, the recorder retry loop, the recorder watchdog, the publish queue in `continuous_segments.go`, and the HTTP timeline and export handlers.
 - Process list: all processes are the container's own (the compose file uses `init: true`), so `/proc` shows only this app, its init, FFmpeg and ffprobe. Other live processes are read by listing `/proc` and skipping the app.
 
 ## Compose and README
@@ -184,16 +186,15 @@ No new mount, no new `mkdir` and no new `chown`: the stats folder is created by 
 ```
       # Optional. Save resource statistics (disk I/O, CPU, memory) to /recordings/.stats. Off by default.
       # SIMPLENVR_STATS: "1"
-      # SIMPLENVR_STATS_DIR: /recordings/.stats
-      # SIMPLENVR_STATS_INTERVAL: 60s
-      # SIMPLENVR_STATS_RAW_DAYS: 7
+      # SIMPLENVR_STATS_DIR: /recordings/.stats   # an absolute path; inside /recordings needs no new mount
+      # SIMPLENVR_STATS_INTERVAL: 60s             # time between samples, 10s to 10m
 ```
 
 The README gets a short Monitoring section: what it records, where the files are, how to read `history.csv`, and the thresholds table.
 
 ## Checkpoints
 
-Branch names: `feat/stats-instrumentation-st1-collectors`, `-st2-counters`, `-st3-sampler`, `-st4-docs`, `-st5-acceptance`. Each is cut from `feat/stats-instrumentation`, opened as a PR back into it and squash merged, in order.
+Branch names: `feat/stats-instrumentation-st1-collectors`, `-st2-counters`, `-st3c-sampler` (the ST3 work was built in parts; the last one holds the sampler), `-st4-docs`, `-st5-acceptance`. Each is cut from `feat/stats-instrumentation` (ST4 was cut from the ST3 branch while that was still open), opened as a PR back into it and squash merged, in order.
 
 ### ST1: collectors (no behaviour change)
 
@@ -209,15 +210,15 @@ Branch names: `feat/stats-instrumentation-st1-collectors`, `-st2-counters`, `-st
 
 ### ST3: sampler, raw file, daily summary
 
-- The loop, the raw writer, the summary and history writers, rollover, retention (7 raw days, 120 summaries), the threshold table, start and stop.
-- Tests with a fake clock: midnight rollover, an app restart mid-day, a stop across midnight, an unwritable folder (logs once, stops, recording unaffected), a full disk, a corrupt state file, retention deleting only old raw files, trimming to 120 summaries and 120 history lines, the summary values on a known raw file.
-- Tests that `/recordings/.stats` is ignored by the pruner, the filesystem ceiling, the timeline and export scans and orphan cleanup, and that the file server returns 404 for it.
-- Risks: the day boundary, the sampler holding a file open across a remount, and any scanner that does not skip hidden folders.
+- The loop, the raw writer, the summary and history writers, rollover, retention (raw files deleted once summarised with a 3-day cap, 120 summaries), the threshold table, start and stop.
+- Tests with a fake clock: midnight rollover, an app restart mid-day, a day left over from before a start, a raw file that cannot be summarised (kept for a retry, then removed by the cap), a missing source, a panic in a sample, a corrupt state file, trimming to 120 summaries and 120 history lines, the summary values on a known raw file.
+- Tests that `/recordings/.stats` is ignored by orphan cleanup and not served by the file server.
+- Risks: the day boundary, and any scanner that does not skip hidden folders.
 
 ### ST4: switch, compose and docs
 
-- Variable parsing and validation (bad values refuse to start the sampler, not the app, and log why), the compose and README changes, and `docs/` notes on reading the output.
-- Tests: the variable table; the compose file parses and the stats lines are commented out; the README names every variable.
+- Variable parsing and validation (bad values refuse to start the sampler, not the app, and log why), the compose and README changes, and the spec brought in line with what ST3 built.
+- Tests: the variable table; the compose file has the stats lines commented out and the existing lines untouched; the README names every variable; the spec describes no setting that does not exist.
 
 ### ST5: acceptance and overhead
 
@@ -240,13 +241,12 @@ Branch names: `feat/stats-instrumentation-st1-collectors`, `-st2-counters`, `-st
 
 ## Risks
 
-- The stats folder is on the recordings dataset. A scanner that does not skip hidden folders could treat it as media. ST3 tests every scanner before the sampler writes anything.
+- The stats folder is on the recordings dataset. A scanner that does not skip hidden folders could treat it as media. The tests pin the two code paths that list or serve the recordings root; the others open only registered camera folders.
 - On ZFS, `write_bytes` and cgroup `io.stat` may under-report or be empty. The logical counters (`wchar`, `syscw`) always work, and the summary says which sources were available.
 - Thresholds start as estimates. A wrong threshold only mislabels a day; it changes nothing else.
 - PSI needs a kernel with it enabled. If it is missing the fields stay empty and the summary says so.
 - Counters from a process that exits between two samples are folded into the app figure, so the app against live-process split is approximate.
 - The sampler adds writes to the recordings dataset. The overhead is measured in ST5.
-- PR #72 changes the recorder. The queue counters wait for it, and the publish hook must be re-checked against its code when it merges.
 
 ## Out of scope
 
