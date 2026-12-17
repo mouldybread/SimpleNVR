@@ -205,6 +205,10 @@ covered by a recording; otherwise the request returns 409 with
 the joined footage (2.25 seconds of allowance for name rounding, tighter for a single
 Copy clip). In Accurate mode the audio is padded to the video that exists.
 
+A file can also hold less media than its name says, because the name is rounded up to whole seconds and set when the file closes. The Copy join follows the media's real length, so a short file does not leave a pause in the output's timestamps. When a file is more than 0.25 seconds shorter than its name, the shortfall is written to the server log.
+
+Copy moves a cut to the nearest safe keyframe, by at most `NVR_EXPORT_COPY_MAX_EXTENSION` at each end (default 30 seconds, range 1 second to 10 minutes). Beyond that limit, create returns 422 with `X-Export-Plan-Status: unsafe-cut`, the message gives the distance and the limit, and the browser offers Retry as Accurate. A profile mismatch returns 422 with `X-Export-Plan-Status: profile` and no retry, because Accurate refuses it too.
+
 An incorrect stamped end can produce incorrect timeline coverage or an incorrect
 export range; name-based selection does not establish actual media completeness.
 

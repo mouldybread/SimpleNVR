@@ -74,7 +74,7 @@ func configuredExportJobHTTP(a *authManager,n *NVR)(*exportJobHTTP,error){
  for _,cam:=range n.cameras{if cam==nil{continue};path,err:=filepath.Abs(cam.RecordDir);if err!=nil{overlap=true;break};path=filepath.Clean(path);if path==directory || strings.HasPrefix(directory,path+string(os.PathSeparator)) || strings.HasPrefix(path,directory+string(os.PathSeparator)){overlap=true;break}}
  n.mu.RUnlock();if overlap{return nil,errors.New("export scratch overlaps a camera directory")}
  store,err:=newExportJobStore(context.Background(),directory,limits);if err!=nil{return nil,err};service:=newExportJobHTTP(a,store,nil)
- service.plan=func(ctx context.Context,req exportCreateRequest)(exportJobRenderer,error){return planExistingExportJob(ctx,n,store.directory,req)};return service,nil
+ service.plan=func(ctx context.Context,req exportCreateRequest)(exportJobRenderer,error){return planExistingExportJob(withCopyExtensionLimit(ctx,limits.CopyMaxExtension),n,store.directory,req)};return service,nil
 }
 func exportJobRoute(path string)bool{return path==exportCreatePath || path==exportCancelPath || path==exportStatusPath || path==exportDownloadPath || path==exportListPath || path==exportClearPath}
 func(s *exportJobHTTP)owner(r *http.Request)(string,error){
@@ -130,7 +130,10 @@ func(s *exportJobHTTP)clearRequest(w http.ResponseWriter,r *http.Request,owner s
  cleared,err:=s.store.clearOwner(owner);if err!=nil{writeExportJobHTTPError(w,err);return}
  w.Header().Set("Content-Type","application/json");w.WriteHeader(200);json.NewEncoder(w).Encode(struct{Cleared int `json:"cleared"`}{cleared})
 }
-func writeExportJobHTTPError(w http.ResponseWriter,err error){status,message:=404,"Export unavailable, expired, or not ready";if errors.Is(err,errExportJobsBusy){status,message=429,"Export capacity exhausted; release prepared exports or wait for expiry";w.Header().Set("Retry-After","5")};if errors.Is(err,errExportJobsClosed){status,message=503,"Export service stopping"};http.Error(w,message,status)}
+// A full job table means every retained export is ready or still preparing: finished
+// (failed, canceled and expired) records are evicted to make room, so the message says
+// what is actually holding the slots.
+func writeExportJobHTTPError(w http.ResponseWriter,err error){status,message:=404,"Export unavailable, expired, or not ready";if errors.Is(err,errExportJobsBusy){status,message=429,"Export capacity exhausted: every retained export is ready or still preparing. Release a prepared export or wait for one to expire";w.Header().Set("Retry-After","5")};if errors.Is(err,errExportJobsClosed){status,message=503,"Export service stopping"};http.Error(w,message,status)}
 func validExportSelection(req exportCreateRequest)bool{
  start,e1:=time.Parse(time.RFC3339Nano,req.Start);end,e2:=time.Parse(time.RFC3339Nano,req.End)
  return req.CameraID!="" && len(req.CameraID)<=256 && e1==nil && e2==nil && end.After(start) && (req.Mode=="copy" || req.Mode=="accurate")
@@ -139,7 +142,11 @@ func(s *exportJobHTTP)create(w http.ResponseWriter,r *http.Request,owner string)
  var req exportCreateRequest;if !decodeExportJobJSON(w,r,&req){return};if req.Mode==""{req.Mode="copy"};if !validExportSelection(req){http.Error(w,"Valid camera, interval and copy/accurate mode required",400);return}
  if s.plan==nil{http.Error(w,"Export renderer unavailable",503);return};var saved exportSavedRange;render,err:=s.plan(context.WithValue(r.Context(),exportSavedRangeKey{},&saved),req)
  if err!=nil{var requestErr *exportPlanHTTPError
-  if errors.As(err,&requestErr){http.Error(w,requestErr.message,requestErr.status)}else if errors.Is(err,errCopyUnsafeCut) || errors.Is(err,errPreparedMediaProfile){message:="Unsupported or incompatible export tracks";if errors.Is(err,errCopyUnsafeCut){message=errCopyUnsafeCut.Error()};http.Error(w,message,422)}else if errors.Is(err,errExportPlanGap) || errors.Is(err,errExportPlanOverlap) || errors.Is(err,errExportInputLimit) || errors.Is(err,errExportPlanInvalid){writeExportPlanError(w,err)}else{writeRecordingIntervalError(w,r,err)};return
+  // The two 422 reasons are told apart by X-Export-Plan-Status: unsafe-cut (no safe keyframe cut
+  // within reach; Accurate can still export the range) and profile (the recordings differ in
+  // resolution or audio, which Accurate refuses too). The only typed 422 the planner raises is the
+  // Copy extension limit (validateCopyExtension), which is an unsafe cut.
+  if errors.As(err,&requestErr){if requestErr.status==422{w.Header().Set("X-Export-Plan-Status","unsafe-cut")};http.Error(w,requestErr.message,requestErr.status)}else if errors.Is(err,errCopyUnsafeCut) || errors.Is(err,errPreparedMediaProfile){message,kind:="Unsupported or incompatible export tracks","profile";if errors.Is(err,errCopyUnsafeCut){message,kind=errCopyUnsafeCut.Error(),"unsafe-cut"};w.Header().Set("X-Export-Plan-Status",kind);http.Error(w,message,422)}else if errors.Is(err,errExportPlanGap) || errors.Is(err,errExportPlanOverlap) || errors.Is(err,errExportInputLimit) || errors.Is(err,errExportPlanInvalid){writeExportPlanError(w,err)}else{writeRecordingIntervalError(w,r,err)};return
  }
  saved.CameraID=req.CameraID;saved.Mode=req.Mode
  if requestedStart,parseErr:=time.Parse(time.RFC3339Nano,req.Start);parseErr==nil{saved.RequestStart=requestedStart.UTC().Format(time.RFC3339Nano)}

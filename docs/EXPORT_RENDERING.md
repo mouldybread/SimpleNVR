@@ -10,9 +10,9 @@ Recordings are joined with the concat demuxer. Gaps between recordings are skipp
 
 ### Part of a recording
 
-Subsection copy supports non-reordered video with usable decoded keyframe timestamps. The server plans an earlier video start and later video end at available keyframe or file boundaries, at most 30 seconds beyond the request at each end, and plans the expanded range again from the recordings it covers. If those recordings differ from the first selection, the export is refused, so overlapping media outside the original selection cannot become an implicit source choice. The job is created without an approval step and reports the range it will save. The browser displays that saved range and marks it when it differs from the requested range.
+Subsection copy supports non-reordered video with usable decoded keyframe timestamps. The server plans an earlier video start and later video end at available keyframe or file boundaries, at most the Copy extension limit (30 seconds by default, `NVR_EXPORT_COPY_MAX_EXTENSION`) beyond the request at each end, and plans the expanded range again from the recordings it covers. If those recordings differ from the first selection, the export is refused, so overlapping media outside the original selection cannot become an implicit source choice. The job is created without an approval step and reports the range it will save. The browser displays that saved range and marks it when it differs from the requested range.
 
-Reordered video, missing keyframe information, incompatible tracks, an extension beyond 30 seconds or undecodable candidate output are refused; the user must explicitly choose Accurate (or a wider range) instead.
+Reordered video, missing keyframe information, incompatible tracks, an extension beyond the Copy extension limit or undecodable candidate output are refused; the user must explicitly choose Accurate instead.
 
 AAC packet boundaries can extend outside the video-aligned interval by up to one AAC frame. Candidate copy output is duration-probed and externally decoded before readiness. A prepared copy is not zero-copy HTTP delivery of the original recording.
 

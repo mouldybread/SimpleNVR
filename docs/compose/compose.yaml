@@ -29,6 +29,7 @@ services:
       # NVR_EXPORT_PARALLEL: 1                  # exports prepared at once
       # NVR_EXPORT_TTL: 30m                     # how long a finished export is kept
       # NVR_EXPORT_PREPARE_TIMEOUT: 30m         # give up on an export after this long
+      # NVR_EXPORT_COPY_MAX_EXTENSION: 30s     # farthest Copy may move a cut to a safe keyframe, per end (1s to 10m)
 
       # Optional. Refuse to start recording when free space is below this many bytes.
       # Off by default.

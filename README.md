@@ -102,7 +102,7 @@ Disk Usage per camera shows "Unavailable" if the folders could not be fully read
 
 Modes:
 
-- **Copy** (default) does not re-encode, so it is fast and loses no quality. To cut cleanly, the range may grow by up to 30 seconds at each end. The saved range is shown. If no clean cut is possible, the export is refused and you can use Accurate.
+- **Copy** (default) does not re-encode, so it is fast and loses no quality. To cut cleanly, the range may grow at each end, by up to 30 seconds by default. The saved range is shown. If no clean cut is possible, the export is refused and you can use Accurate.
 - **Accurate** re-encodes to cut at the exact times. It is slower and not lossless.
 
 SimpleNVR makes one export per camera and prepares them in order. When one is ready, click Download. Files are kept for 30 minutes and are lost on restart. Exports need the `exports` folder from the Compose file.
