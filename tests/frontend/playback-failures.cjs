@@ -43,7 +43,11 @@ async function settle(){await new Promise(resolve=>setImmediate(resolve));}
  {const h=harness();h.seek();const stale=h.video.handlers('error')[0];h.c.invalidateTimelineLoad();h.video.style.display='sentinel';stale();assert.equal(h.video.style.display,'sentinel');assert.equal(h.errors.length,0);assert.equal(h.video.handlers('error').length,0);}
  {const h=harness();h.seek();const stale=h.video.handlers('error')[0];h.c.replacement=new Video();h.run('videoPlayers=[replacement]');stale();assert.equal(h.errors.length,0);}
  {const h=harness();h.seek();h.c.togglePlayPause();h.end();assert.equal(h.video.assignments.length,1);h.c.togglePlayPause();h.load();assert.deepEqual(h.video.assignments,['/first.mp4','/second.mp4']);assert.equal(h.run('isPlaying'),true);assert.equal(h.errors.length,0);}
- for(const extra of [[],[[61,120,'/gap.mp4']],[[59,120,'/overlap.mp4']],[[60,120,'/one.mp4'],[60,130,'/two.mp4']],[[60,120,'/first.mp4']]]){
+ // A gap of 1 s or an overlap of 1 s now rolls over (issue 54), also when playback was paused at the end of the chunk.
+ for(const [extra,second] of [[[[61,120,'/gap.mp4']],'/gap.mp4'],[[[59,120,'/overlap.mp4']],'/overlap.mp4']]){
+  const h=harness(extra);h.seek();h.c.togglePlayPause();h.end();h.c.togglePlayPause();h.load();assert.deepEqual(h.video.assignments,['/first.mp4',second]);assert.equal(h.run('isPlaying'),true);assert.equal(h.errors.length,0);
+ }
+ for(const extra of [[],[[66,126,'/far.mp4']],[[60,120,'/one.mp4'],[60,130,'/two.mp4']],[[60,120,'/first.mp4']]]){
   const h=harness(extra);h.seek();h.c.togglePlayPause();h.end();h.c.togglePlayPause();h.load();assert.equal(h.run('isPlaying'),false);assert.equal(h.video.assignments.length,1);assert.equal(h.errors.length,1);
  }
  {const h=harness();h.seek();h.end();h.c.togglePlayPause();h.load();assert.equal(h.run('isPlaying'),false);assert.equal(h.video.plays,1);}
