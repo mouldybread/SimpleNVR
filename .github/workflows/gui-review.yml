@@ -9,8 +9,9 @@ name: GUI review pictures
 # dialogs, the export panel, and the three delete and clear confirmations.
 #
 # Inputs
-#   baseline_ref  Optional branch, tag or commit. When set, it is drawn too and each picture is
-#                 compared with the one from the chosen branch. Use it to show that dark mode did not change.
+#   baseline_ref  Optional branch, tag or commit (a short commit is fine). When set, it is drawn too and
+#                 each picture is compared with the one from the chosen branch. Use it to show that
+#                 dark mode did not change.
 #   schemes       Browser colour scheme: dark, light or both.
 #
 # Nothing from a real camera is used. No secrets are used. The job can only read the repository.
@@ -51,11 +52,23 @@ jobs:
         with:
           persist-credentials: false
 
+      # actions/checkout cannot fetch a short commit, so the baseline is turned into a full one first.
+      - name: Find the baseline commit
+        id: baseline
+        if: ${{ inputs.baseline_ref != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.baseline_ref }}
+        run: |
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${REF}" --jq .sha)
+          echo "Baseline ${REF} is commit ${sha}"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout the baseline
         if: ${{ inputs.baseline_ref != '' }}
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.baseline_ref }}
+          ref: ${{ steps.baseline.outputs.sha }}
           path: baseline
           persist-credentials: false
 

@@ -5,6 +5,9 @@ Run by .github/workflows/gui-review.yml. It reuses the example cameras and the a
 scripts/ci/gui-snapshot.py, so the pictures use the same fixtures as the README picture. Nothing is
 pushed and no pull request is opened: the pictures are uploaded as a workflow artifact.
 
+The video pictures (their grain differs on every run) and the random confirmation codes in the delete
+and clear dialogs are hidden before each picture, so those areas are never compared.
+
 Usage: gui-review.py OUT_DIR SCHEMES LABEL=IMAGE [LABEL=IMAGE]
   SCHEMES   dark, light or both (the browser colour scheme)
   The first LABEL=IMAGE is the candidate, the second (optional) is the baseline.
@@ -37,6 +40,10 @@ SHOTS = [
     ('delete-recordings', 'openDeleteAllRecordingsModal()'),
     ('clear-events', 'openClearEventsModal()'),
 ]
+
+# Things that change on every run. They keep their space on the page but are not drawn.
+MASK_CSS = ('video { visibility: hidden !important; } '
+            '#delete-code, #delete-cameras-code, #clear-events-code { visibility: hidden !important; }')
 
 
 def ready(page, origin):
@@ -78,6 +85,7 @@ def shoot(origin, password, day, scheme, folder, notes):
                     page.evaluate('() => { if (isPlaying) togglePlayPause(); }')
                 else:
                     page.evaluate(opener)
+                page.add_style_tag(content=MASK_CSS)
                 page.evaluate('() => document.fonts.ready')
                 page.wait_for_timeout(1200)
                 page.screenshot(path=str(folder / (name + '.png')))
@@ -139,7 +147,7 @@ def main():
             summary.append('- %s: %s' % (label, note))
     if len(trees) == 2:
         summary += ['', '## Candidate against baseline', ''] + compare(out, schemes, trees[0][0], trees[1][0])
-        summary += ['', 'Small differences can come from numbers that change between runs, such as disk usage.']
+        summary += ['', 'Videos and the random delete codes are hidden, so they are not compared. Other small differences can come from numbers that change between runs, such as disk usage.']
     (out / 'summary.md').write_text('\n'.join(summary) + '\n')
 
 
