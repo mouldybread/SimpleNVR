@@ -72,7 +72,7 @@ const seek = (env, ms) => env.run(`seekToTime(new Date(${ms}))`);
   for (const [status, headers, reason] of [[503, {}, 'Prepared exports are unavailable; check NVR_EXPORT_SCRATCH_DIR, recording metadata, or a server restart.'],
     [429, {}, 'The export queue is full; release or clear prepared exports, or wait for them to expire.'],
     [422, {}, 'This range cannot be copied safely (the nearest safe cut is too far away, or the recording profile is not supported). Choose Accurate.'],
-    [422, {'X-Export-Plan-Status': 'gap'}, 'Recordings do not cover the whole range; gaps are never silently skipped.']]) {
+    [422, {'X-Export-Plan-Status': 'gap'}, 'The start or end of the range has no recording; choose a range that begins and ends inside recorded footage.']]) {
     const j = await failure(() => Promise.resolve(response(status, 'refused', headers)));
     assert.equal(j.state, 'failed'); assert.equal(j.status.textContent, reason, `HTTP ${status} shows only the plain reason`);
     assert.ok(!j.status.textContent.includes('Creation may be unknown'), `HTTP ${status} has no unknown-creation sentence`);

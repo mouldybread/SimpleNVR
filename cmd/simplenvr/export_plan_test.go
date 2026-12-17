@@ -29,21 +29,18 @@ func TestExportPlanIntersectionsAndOrdering(t *testing.T) {
   if tc.clips[0].Path!=first || len(plan.Parts)!=tc.parts || plan.NeedsTrim!=tc.trim || plan.Parts[0].In!=tc.in || plan.Parts[0].Out!=tc.out {t.Fatalf("bad plan: %+v",plan)}
   var total time.Duration
   for _,part:=range plan.Parts {total+=part.End.Sub(part.Start);if part.In<0 || part.Out<=part.In {t.Fatal("invalid offsets")}}
-  if total!=10*time.Second || plan.clips()[0].Path!="a" {t.Fatal("plan is not ordered exact requested coverage")}
+  if total!=10*time.Second || plan.clips()[0].Path!="a" || len(plan.Notes)!=0 || plan.expectedDuration()!=10*time.Second {t.Fatal("plan is not ordered exact requested coverage")}
  })}
  window=timelineWindow{Start:base.Add(500*time.Millisecond),End:base.Add(1500*time.Millisecond)}
  plan,err:=buildExportPlan([]recordingInterval{planClip(base,"a",0,2*time.Second)},window)
  if err!=nil || plan.Parts[0].In!=500*time.Millisecond || plan.Parts[0].Out!=1500*time.Millisecond {t.Fatal(plan,err)}
 }
-func TestExportPlanRejectsMissingAndAmbiguousCoverage(t *testing.T) {
+func TestExportPlanRejectsMissingEdgesAndInvalidInput(t *testing.T) {
  base:=time.Date(2026,11,10,0,0,0,0,time.UTC);window:=timelineWindow{Start:base,End:base.Add(10*time.Second)}
  for _,tc:=range []struct{name string;clips []recordingInterval;want error}{
   {"none",nil,errExportPlanGap},
   {"leading",[]recordingInterval{planClip(base,"a",time.Second,10*time.Second)},errExportPlanGap},
   {"trailing-partial",[]recordingInterval{planClip(base,"partial",0,9*time.Second)},errExportPlanGap},
-  {"interior",[]recordingInterval{planClip(base,"a",0,4*time.Second),planClip(base,"b",5*time.Second,10*time.Second)},errExportPlanGap},
-  {"overlap",[]recordingInterval{planClip(base,"a",0,6*time.Second),planClip(base,"b",5*time.Second,10*time.Second)},errExportPlanOverlap},
-  {"duplicate",[]recordingInterval{planClip(base,"a",0,10*time.Second),planClip(base,"b",0,10*time.Second)},errExportPlanOverlap},
   {"zero-clip",[]recordingInterval{planClip(base,"a",0,0)},errExportPlanInvalid},
  } {t.Run(tc.name,func(t *testing.T){if _,err:=buildExportPlan(tc.clips,window);!errors.Is(err,tc.want) {t.Fatal(err)}})}
  a:=planClip(base,"a",0,5*time.Second);b:=planClip(base,"b",5*time.Second,10*time.Second);b.CameraID="other"
@@ -52,18 +49,38 @@ func TestExportPlanRejectsMissingAndAmbiguousCoverage(t *testing.T) {
  many:=make([]recordingInterval,maxPinnedExportInputs+1)
  if _,err:=buildExportPlan(many,window);!errors.Is(err,errExportInputLimit) {t.Fatal("input bound missing")}
 }
+
+// Between recordings nothing is refused: a gap is joined, a name overlap of up to a second is just rounding,
+// a longer overlap keeps both recordings whole and a recording inside another is left out. Every repair except
+// the rounding overlap is noted, and the expected duration follows the joined footage.
+func TestExportPlanJoinsGapsAndOverlapsAndNotesThem(t *testing.T) {
+ base:=time.Date(2026,11,10,0,0,0,0,time.UTC);window:=timelineWindow{Start:base,End:base.Add(10*time.Second)}
+ s:=time.Second
+ for _,tc:=range []struct{name string;clips []recordingInterval;parts int;notes string;expected time.Duration}{
+  {"name-overlap-of-one-second",[]recordingInterval{planClip(base,"a",0,6*s),planClip(base,"b",5*s,10*s)},2,"",10*s},
+  {"interior-gap",[]recordingInterval{planClip(base,"a",0,4*s),planClip(base,"b",5*s,10*s)},2,"gap",9*s},
+  {"larger-overlap",[]recordingInterval{planClip(base,"a",0,7*s),planClip(base,"b",5*s,10*s)},2,"overlap",12*s},
+  {"duplicate",[]recordingInterval{planClip(base,"a",0,10*s),planClip(base,"b",0,10*s)},1,"contained",10*s},
+  {"inside-another",[]recordingInterval{planClip(base,"a",0,10*s),planClip(base,"b",2*s,5*s)},1,"contained",10*s},
+ } {t.Run(tc.name,func(t *testing.T){
+  plan,err:=buildExportPlan(tc.clips,window);if err!=nil {t.Fatal(err)}
+  kinds:=make([]string,0,len(plan.Notes));for _,note:=range plan.Notes {kinds=append(kinds,note.Kind)}
+  if len(plan.Parts)!=tc.parts || strings.Join(kinds,",")!=tc.notes || plan.expectedDuration()!=tc.expected {t.Fatalf("parts %d notes %v expected %s",len(plan.Parts),kinds,plan.expectedDuration())}
+  plan.logNotes()
+ })}
+ plan,err:=buildExportPlan([]recordingInterval{planClip(base,"a",0,4*s),planClip(base,"b",5*s,10*s)},window)
+ if err!=nil || plan.Notes[0].Length!=s || !plan.Notes[0].At.Equal(base.Add(4*s)) {t.Fatal("gap note must give where and how long",plan.Notes,err)}
+}
 func TestExportPlanRejectsBeforePinningOrVideoHeaders(t *testing.T) {
- for _,kind:=range []string{"gap","overlap"} {t.Run(kind,func(t *testing.T){
+ t.Run("uncovered-end",func(t *testing.T){
   dir:=t.TempDir();base:=time.Date(2026,11,10,0,0,0,0,time.UTC)
   scanFixture(t,dir,base,base.Add(2*time.Second),"a")
-  if kind=="overlap" {scanFixture(t,dir,base.Add(time.Second),base.Add(3*time.Second),"b")}
   n:=&NVR{cameras:map[string]*Camera{"front":{ID:"front",Name:"Front",RecordDir:dir}}}
   pool:=newExportInputPool(1,2);opened:=false
   pool.open=func(string)(*os.File,error){opened=true;return nil,os.ErrNotExist}
-  end:="2026-11-10T00:00:03Z";if kind=="gap" {end="2026-11-10T00:00:04Z"}
-  response:=httptest.NewRecorder();serveDownload(response,httptest.NewRequest("GET","/api/download?camera_id=front&start_time=2026-11-10T00:00:00Z&end_time="+end,nil),n,pool)
-  if response.Code!=409 || response.Header().Get("X-Export-Plan-Status")!=kind || opened || strings.HasPrefix(response.Header().Get("Content-Type"),"video/") || response.Header().Get("Content-Disposition")!="" {t.Fatal("invalid plan reached streaming",response.Code,response.Header())}
- })}
+  response:=httptest.NewRecorder();serveDownload(response,httptest.NewRequest("GET","/api/download?camera_id=front&start_time=2026-11-10T00:00:00Z&end_time=2026-11-10T00:00:04Z",nil),n,pool)
+  if response.Code!=409 || response.Header().Get("X-Export-Plan-Status")!="gap" || opened || strings.HasPrefix(response.Header().Get("Content-Type"),"video/") || response.Header().Get("Content-Disposition")!="" {t.Fatal("invalid plan reached streaming",response.Code,response.Header())}
+ })
 }
 func TestWholeClipExportDeclaresRangePolicy(t *testing.T) {
  dir:=t.TempDir();clips:=syntheticExportClips(t,dir)

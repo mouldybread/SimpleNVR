@@ -46,7 +46,7 @@ func TestContinuousUpstreamFailureAndCameraResponse(t *testing.T) {
  cam:=&Camera{ID:"affected",Name:"HALL2",RecordDir:t.TempDir(),RecordingMode:ModeContinuous,IsRecording:true}
  ctx,cancel:=context.WithCancel(context.Background());defer cancel()
  worker:=beginContinuousHealth(ctx,cam);defer endContinuousHealth(cam,worker)
- err:=recordSegment(ctx,cam,1)
+ err:=recordContinuousSession(ctx,cam,1)
  notice:=noticeFrom(t,err)
  if notice.Code!="upstream_rtsp_unavailable" || notice.Detail!="DESCRIBE 404" || notice.PublicationMessage!="" {t.Fatalf("%+v",notice)}
  noDiagnosticSecrets(t,err.Error())
@@ -71,19 +71,23 @@ func TestContinuousUpstreamFailureAndCameraResponse(t *testing.T) {
 }
 
 func TestContinuousPublicationOutcomes(t *testing.T) {
- for _,tc:=range []struct{name,body,code string;partial bool}{
-  {"success missing output","exit 0\n","recording_output_missing",false},
-  {"generic failure","echo 'rtsp://dummy:SECRET@example.invalid/private' >&2\nexit 8\n","recorder_failed",false},
-  {"valid partial salvage","for output do :; done\nprintf 'partial bytes' > \"$output\"\nexit 8\n","recorder_failed",true},
-  {"normal publication","for output do :; done\nprintf 'normal bytes' > \"$output\"\nexit 0\n","",false},
+ for _,tc:=range []struct{name,body,code string;partial,published bool}{
+  {"success missing output","exit 0\n","recording_output_missing",false,false},
+  {"generic failure","echo 'rtsp://dummy:SECRET@example.invalid/private' >&2\nexit 8\n","recorder_failed",false,false},
+  {"valid partial salvage",fakeSegmentShell+`printf 'partial bytes' > "$output"
+exit 8
+`,"recorder_failed",true,true},
+  {"normal publication",fakeSegmentShell+`printf 'normal bytes' > "$output"
+printf '%s,0.000000,600.000000\n' "$output"
+`,"recording_stream_ended",false,true},
  } {t.Run(tc.name,func(t *testing.T){
   fakeContinuousTools(t,tc.body)
   cam:=&Camera{ID:"test",Name:"test",RecordDir:t.TempDir()}
-  err:=recordSegment(context.Background(),cam,1)
-  if tc.code=="" {if err!=nil {t.Fatal(err)}} else if got:=noticeFrom(t,err);got.Code!=tc.code {t.Fatalf("%+v",got)}
-  if err!=nil {noDiagnosticSecrets(t,err.Error())}
+  err:=recordContinuousSession(context.Background(),cam,1)
+  if got:=noticeFrom(t,err);got.Code!=tc.code {t.Fatalf("%+v",got)}
+  noDiagnosticSecrets(t,err.Error())
   files,globErr:=filepath.Glob(filepath.Join(cam.RecordDir,"????????","*.mp4"));if globErr!=nil {t.Fatal(globErr)}
-  want:=0;if tc.partial || tc.code=="" {want=1}
+  want:=0;if tc.published {want=1}
   if len(files)!=want {t.Fatalf("published outputs=%v, want %d",files,want)}
   for _,file:=range files {
    stamp,err:=parseStampedName(filepath.Base(file));if err!=nil {t.Fatal("unstamped output",err)}
@@ -149,14 +153,13 @@ func TestContinuousTimeoutOnlyReportsCaptureDeadline(t *testing.T) {
  if !errors.Is(err,context.Canceled) {t.Fatal("intentional cancellation became failure")}
 }
 
-func TestRecordSegmentFreezesCaptureOutcomeBeforePublication(t *testing.T) {
- raw,err:=os.ReadFile("cmd/simplenvr/recorder.go");if err!=nil {t.Fatal(err)}
+func TestContinuousSessionFreezesCaptureOutcomeBeforePublication(t *testing.T) {
+ raw,err:=os.ReadFile("cmd/simplenvr/continuous_session.go");if err!=nil {t.Fatal(err)}
  source:=string(raw)
- start,end:=strings.Index(source,"func recordSegment("),strings.Index(source,"func sanitizeFilename(")
- if start<0 || end<=start {t.Fatal("recordSegment not found")}
- body:=source[start:end]
- if strings.Count(body,"segmentCtx.Err()")!=1 {t.Fatal("capture context must be observed exactly once, when FFmpeg returns")}
- captureAt,publishAt:=strings.Index(body,"captureErr:=segmentCtx.Err()"),strings.Index(body,"publishStampedRecordingLeased(")
- if captureAt<0 || publishAt<0 || captureAt>publishAt {t.Fatal("capture outcome must be fixed before stamped publication")}
- if !strings.Contains(body,"continuousAttemptOutcome(ctx.Err(),captureErr,") || strings.Contains(body,"continuousAttemptResult(") {t.Fatal("recordSegment must classify with the frozen capture outcome")}
+ start:=strings.Index(source,"func recordContinuousSession(")
+ if start<0 {t.Fatal("recordContinuousSession not found")}
+ body:=source[start:]
+ captureAt,closeAt:=strings.Index(body,"captureErr"),strings.Index(body,"publisher.close()")
+ if captureAt<0 || closeAt<0 || captureAt>closeAt {t.Fatal("capture outcome must be fixed before the publisher is drained")}
+ if !strings.Contains(body,"continuousAttemptOutcome(ctx.Err(),captureErr,") || strings.Contains(body,"continuousAttemptResult(") {t.Fatal("the session must classify with the frozen capture outcome")}
 }
