@@ -72,7 +72,7 @@ const seek = (env, ms) => env.run(`seekToTime(new Date(${ms}))`);
   for (const [status, headers, reason] of [[503, {}, 'Prepared exports are unavailable; check NVR_EXPORT_SCRATCH_DIR, recording metadata, or a server restart.'],
     [429, {}, 'Every retained export is ready or still preparing. Download and release one, or wait for one to expire.'],
     [422, {'X-Export-Plan-Status': 'profile'}, 'These recordings differ in resolution or audio settings, so they cannot be joined in either mode. Choose a range within one set of settings.'],
-    [422, {}, 'Copy cannot cut this range safely: the nearest keyframe is too far away. Choose Accurate or a wider range.'],
+    [422, {}, 'Copy cannot cut this range safely: the nearest keyframe is too far away. Accurate can export this range.'],
     [422, {'X-Export-Plan-Status': 'gap'}, 'The start or end of the range has no recording; choose a range that begins and ends inside recorded footage.']]) {
     const j = await failure(() => Promise.resolve(response(status, 'refused', headers)));
     assert.equal(j.state, 'failed'); assert.equal(j.status.textContent, reason, `HTTP ${status} shows only the plain reason`);
