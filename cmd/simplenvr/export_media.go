@@ -128,6 +128,7 @@ func renderPreparedMedia(ctx context.Context,pins *pinnedExport,plan exportPlan,
  if err:=ctx.Err();err!=nil{return err}
  if mode!="copy" && mode!="accurate"{return errExportPlanInvalid}
  canonical,err:=buildExportPlan(plan.clips(),timelineWindow{Start:plan.Start,End:plan.End});if err!=nil{return err}
+ canonical.logNotes()
  if pins==nil || output==nil || len(pins.files)!=len(canonical.Parts) || len(pins.identities)!=len(pins.files) || limit<1{return errExportPlanInvalid}
  info,err:=output.Stat();if err!=nil || !info.Mode().IsRegular() || info.Size()!=0{return errors.New("export output must be a new empty regular file")}
  if _,err:=output.Seek(0,io.SeekStart);err!=nil{return err}
@@ -163,12 +164,15 @@ func renderPreparedMedia(ctx context.Context,pins *pinnedExport,plan exportPlan,
   audio:=produced.Streams[1]
   if audio.SampleRate!=profiles[0].Streams[1].SampleRate || audio.Channels!=profiles[0].Streams[1].Channels{return errors.New("export audio configuration changed")}
  }
+ // The joined footage is the reference, not the requested window: a joined gap makes the export shorter than
+ // the window, and the names round the window's outer edges by up to a couple of seconds.
+ expected:=canonical.expectedDuration()
  duration,err:=probeVideoDuration(ctx,output);if err!=nil{return err}
- difference:=duration-canonical.End.Sub(canonical.Start);if difference<0{difference=-difference}
- if duration<=0 || difference>250*time.Millisecond{return errors.New("export video duration differs from selected interval")}
+ difference:=duration-expected;if difference<0{difference=-difference}
+ if duration<=0 || difference>exportDurationSlack{return errors.New("export video duration differs from selected interval")}
  if len(produced.Streams)==2{
   seconds,err:=preparedMediaSeconds(produced.Streams[1].Duration);if err!=nil{return err}
-  if math.Abs(seconds-canonical.End.Sub(canonical.Start).Seconds())>0.25{return errors.New("export audio duration differs from selected interval")}
+  if math.Abs(seconds-expected.Seconds())>exportDurationSlack.Seconds(){return errors.New("export audio duration differs from selected interval")}
  }
  if _,err:=output.Seek(0,io.SeekStart);err!=nil{return err}
  return ctx.Err()
