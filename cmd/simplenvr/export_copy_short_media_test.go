@@ -43,7 +43,8 @@ func TestCopyJoinFollowsMediaOfRecordingShorterThanItsName(t *testing.T) {
  if len(actual.Parts)!=2 {t.Fatalf("want 2 parts, got %d",len(actual.Parts))}
  output:=preparedMediaOutput(t)
  if err:=renderKeyframeCopy(ctx,pins,actual,indices,output,16<<20);err!=nil {t.Fatal(err)}
- decodePreparedMedia(t,ctx,output.Name())
+ // The fixtures have no audio, so decode the video stream only.
+ if decoded,decodeErr:=exec.CommandContext(ctx,"ffmpeg","-hide_banner","-loglevel","error","-nostdin","-xerror","-i",output.Name(),"-map","0:v:0","-f","null","-").CombinedOutput();decodeErr!=nil {t.Fatalf("video decode: %v %s",decodeErr,decoded)}
  raw,err:=exec.CommandContext(ctx,"ffprobe","-v","error","-select_streams","v:0","-show_entries","packet=pts_time","-of","csv=p=0",output.Name()).Output()
  if err!=nil {t.Fatal(err)}
  var pts []float64
