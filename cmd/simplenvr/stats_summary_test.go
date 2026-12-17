@@ -137,13 +137,23 @@ func TestResStatWarningRules(t *testing.T) {
 		{"oom kill", "cg_oom_kill", func(i int, s *resStatSample) { s.set("cg_oom_kill", float64(i/9)) }, true},
 		{"io pressure sustained", "psi_io_some_avg60", func(i int, s *resStatSample) { s.set("psi_io_some_avg60", 30) }, true},
 		{"io pressure low", "psi_io_some_avg60", func(i int, s *resStatSample) { s.set("psi_io_some_avg60", 5) }, false},
-		{"io pressure one spike", "psi_io_some_avg60", func(i int, s *resStatSample) {
-			if i == 4 {
+		// One spike of 50 in every 5-minute bucket and 0 elsewhere: the day mean is 10, but the mean of the
+		// 5-minute peaks is 50, so this warns.
+		{"io pressure one spike per bucket", "psi_io_some_avg60", func(i int, s *resStatSample) {
+			if i%5 == 4 {
 				s.set("psi_io_some_avg60", 50)
 			} else {
 				s.set("psi_io_some_avg60", 0)
 			}
 		}, true},
+		// One spike in one bucket out of eight: the mean of the peaks is 6.25, so this does not warn.
+		{"io pressure one spike in the day", "psi_io_some_avg60", func(i int, s *resStatSample) {
+			if i == 4 {
+				s.set("psi_io_some_avg60", 50)
+			} else {
+				s.set("psi_io_some_avg60", 0)
+			}
+		}, false},
 		{"io full high", "psi_io_full_avg60", func(i int, s *resStatSample) { s.set("psi_io_full_avg60", 3) }, true},
 		{"io full low", "psi_io_full_avg60", func(i int, s *resStatSample) { s.set("psi_io_full_avg60", 1) }, false},
 		{"dirty grows", "cg_mem_file_dirty", func(i int, s *resStatSample) { s.set("cg_mem_file_dirty", float64(i)*(1<<20)) }, true},
@@ -167,7 +177,7 @@ func TestResStatWarningRules(t *testing.T) {
 			if got := resStatHasWarning(summary, tc.metric); got != tc.want {
 				t.Fatalf("warning %s = %v, want %v; warnings: %+v", tc.metric, got, tc.want, summary.Warnings)
 			}
-			if tc.want != (summary.Status == "warn") && len(summary.Warnings) > 0 == tc.want {
+			if (summary.Status == "warn") != (len(summary.Warnings) > 0) {
 				t.Fatalf("status %q does not match warnings %+v", summary.Status, summary.Warnings)
 			}
 		})
@@ -258,20 +268,20 @@ func TestResStatRulesNeedingHistory(t *testing.T) {
 
 func TestResStatFilesystemCeiling(t *testing.T) {
 	samples := resStatSamplesFor(10, func(i int, s *resStatSample) { s.set("fs_used_pct", 89) })
-	close := resStatDerived{FSUsedPctMax: resStatFloatPtr(88.5)}
+	nearCeiling := resStatDerived{FSUsedPctMax: resStatFloatPtr(88.5)}
 	build := func(ceiling int, prior ...resStatDaySummary) resStatDaySummary {
 		return buildResStatDaySummary(resStatSummaryInput{Day: resStatTestDay, Samples: samples, IntervalSeconds: 60, Prior: prior, FilesystemCeiling: ceiling})
 	}
-	if s := build(90, resStatPriorDay(1, close), resStatPriorDay(2, close)); !resStatHasWarning(s, "fs_used_pct") {
+	if s := build(90, resStatPriorDay(1, nearCeiling), resStatPriorDay(2, nearCeiling)); !resStatHasWarning(s, "fs_used_pct") {
 		t.Error("three days within 2 points of the ceiling should warn")
 	}
-	if s := build(90, resStatPriorDay(1, close)); resStatHasWarning(s, "fs_used_pct") {
+	if s := build(90, resStatPriorDay(1, nearCeiling)); resStatHasWarning(s, "fs_used_pct") {
 		t.Error("two days is not enough")
 	}
-	if s := build(0, resStatPriorDay(1, close), resStatPriorDay(2, close)); resStatHasWarning(s, "fs_used_pct") {
+	if s := build(0, resStatPriorDay(1, nearCeiling), resStatPriorDay(2, nearCeiling)); resStatHasWarning(s, "fs_used_pct") {
 		t.Error("an unknown ceiling must not warn")
 	}
-	if s := build(95, resStatPriorDay(1, close), resStatPriorDay(2, close)); resStatHasWarning(s, "fs_used_pct") {
+	if s := build(95, resStatPriorDay(1, nearCeiling), resStatPriorDay(2, nearCeiling)); resStatHasWarning(s, "fs_used_pct") {
 		t.Error("6 points under the ceiling should not warn")
 	}
 }
@@ -386,7 +396,7 @@ func TestResStatHistory(t *testing.T) {
 	if rows, err := readResStatHistory(dir); err != nil || rows != nil {
 		t.Fatalf("missing history: %v, %v", rows, err)
 	}
-	make := func(date string, rx float64) resStatDaySummary {
+	daySummary := func(date string, rx float64) resStatDaySummary {
 		day, _ := time.Parse("20060102", date)
 		return buildResStatDaySummary(resStatSummaryInput{
 			Day:             day,
@@ -400,7 +410,7 @@ func TestResStatHistory(t *testing.T) {
 		})
 	}
 	for _, date := range []string{"20261216", "20261218", "20261217"} {
-		if err := upsertResStatHistory(dir, make(date, 1000), 120); err != nil {
+		if err := upsertResStatHistory(dir, daySummary(date, 1000), 120); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -408,14 +418,14 @@ func TestResStatHistory(t *testing.T) {
 	if err != nil || len(rows) != 3 || rows[0][0] != "20261216" || rows[2][0] != "20261218" {
 		t.Fatalf("rows should be sorted by date: %v, %v", rows, err)
 	}
-	if err := upsertResStatHistory(dir, make("20261217", 5000), 120); err != nil {
+	if err := upsertResStatHistory(dir, daySummary("20261217", 5000), 120); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ = readResStatHistory(dir)
 	if len(rows) != 3 || rows[1][3] != "5000" || rows[1][4] != "10000" || rows[1][5] != "2.000" || rows[1][6] != "" {
 		t.Fatalf("the same date should be replaced, with unavailable figures left empty: %v", rows[1])
 	}
-	if err := upsertResStatHistory(dir, make("20261219", 1000), 2); err != nil {
+	if err := upsertResStatHistory(dir, daySummary("20261219", 1000), 2); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ = readResStatHistory(dir)
@@ -426,7 +436,7 @@ func TestResStatHistory(t *testing.T) {
 	if len(lines) != 3 || lines[0] != strings.Join(resStatHistoryHeader, ",") {
 		t.Fatalf("want a header and 2 rows, got %v", lines)
 	}
-	if err := upsertResStatHistory(dir, make("20261219", 1), 0); err == nil {
+	if err := upsertResStatHistory(dir, daySummary("20261219", 1), 0); err == nil {
 		t.Fatal("keeping 0 rows must be refused")
 	}
 	if err := upsertResStatHistory(dir, resStatDaySummary{Date: "x"}, 5); err == nil {
