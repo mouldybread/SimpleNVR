@@ -96,6 +96,8 @@ func TestResStatRunnerWithBadSettingsReturnsAtOnce(t *testing.T) {
 	}
 }
 
+// resStatReadRepoFile reads a file by its path from the repository root. TestMain (testmain_test.go) changes the
+// working directory to the repository root before any test runs, so these paths must not start with ../..
 func resStatReadRepoFile(t *testing.T, rel string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.FromSlash(rel))
@@ -106,7 +108,7 @@ func resStatReadRepoFile(t *testing.T, rel string) string {
 }
 
 func TestResStatComposeLinesAreCommentedOut(t *testing.T) {
-	text := resStatReadRepoFile(t, "../../docs/compose/compose.yaml")
+	text := resStatReadRepoFile(t, "docs/compose/compose.yaml")
 	seen := map[string]bool{}
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -133,13 +135,13 @@ func TestResStatComposeLinesAreCommentedOut(t *testing.T) {
 }
 
 func TestResStatReadmeAndSpecNameTheVariables(t *testing.T) {
-	readme := resStatReadRepoFile(t, "../../README.md")
+	readme := resStatReadRepoFile(t, "README.md")
 	for _, name := range []string{resStatEnvEnable, resStatEnvDir, resStatEnvInterval, "history.csv", ".stats"} {
 		if !strings.Contains(readme, name) {
 			t.Errorf("README must mention %s", name)
 		}
 	}
-	spec := resStatReadRepoFile(t, "../../docs/specs/instrumentation.md")
+	spec := resStatReadRepoFile(t, "docs/specs/instrumentation.md")
 	if strings.Contains(spec, "SIMPLENVR_STATS_RAW_DAYS") {
 		t.Error("the spec must not describe a raw-days setting that does not exist")
 	}
