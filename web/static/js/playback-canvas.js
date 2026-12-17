@@ -29,6 +29,25 @@ function timelineEventClusters(events,viewport,width) {
   });
   return clusters;
 }
+// Recording chunks are cut by separate FFmpeg runs, so consecutive chunks of one camera meet, overlap by
+// up to a second (stamped names have second precision) or leave a gap of about one keyframe interval
+// (issue 54). The timeline draws chunks that are at most this far apart as one block. Only drawing
+// changes: timelineSegments, playback and exports still see the real boundaries.
+const TIMELINE_JOIN_GAP_MS=5000;
+// Merges the segments of one camera into {start,end} spans in milliseconds. Segments that are not
+// valid, or have no length, are dropped; the input is not changed.
+function joinTimelineSegments(segments,maxGap=TIMELINE_JOIN_GAP_MS) {
+  const spans=segments.map(segment=>({start:Date.parse(segment.start_time),end:Date.parse(segment.end_time)}))
+    .filter(span=>Number.isFinite(span.start) && Number.isFinite(span.end) && span.end>span.start)
+    .sort((a,b)=>a.start-b.start);
+  const joined=[];
+  spans.forEach(span=>{
+    const last=joined.length?joined[joined.length-1]:null;
+    if (last && span.start-last.end<=maxGap) last.end=Math.max(last.end,span.end);
+    else joined.push({start:span.start,end:span.end});
+  });
+  return joined;
+}
 // Canvas drawing cannot read CSS variables, so timeline icons are always white. They use the same path data as the page icons, scaled from the 24 by 24 grid to the size given.
 function drawTimelineIcon(ctx,name,x,y,size) {
   if (!iconKnown(name) || typeof Path2D!=='function') return;
@@ -69,8 +88,8 @@ function renderTimeline() {
     cluster.events.forEach(event=>{event._canvasX=x;event._canvasY=y;event._radius=6;event._cluster=cluster.events;});
   });
   const cameras=[...new Set(timelineSegments.map(segment=>segment.camera_id))],blockHeight=(height-32)/Math.max(cameras.length,1);
-  cameras.forEach((id,index)=>timelineSegments.filter(segment=>segment.camera_id===id).forEach(segment=>{
-    const span=TimelineGeometry.clip(Date.parse(segment.start_time),Date.parse(segment.end_time),viewport);if (!span) return;
+  cameras.forEach((id,index)=>joinTimelineSegments(timelineSegments.filter(segment=>segment.camera_id===id)).forEach(joined=>{
+    const span=TimelineGeometry.clip(joined.start,joined.end,viewport);if (!span) return;
     ctx.fillStyle=cameraColorMap[id] || '#888';ctx.fillRect(span.left*width,32+index*blockHeight,(span.right-span.left)*width,blockHeight-2);
   }));
   if (Number.isFinite(currentTimePosition) && currentTimePosition>=viewport.start && currentTimePosition<viewport.end) {
