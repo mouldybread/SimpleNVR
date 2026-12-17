@@ -16,3 +16,8 @@ h1 > .icon { margin-right: 0.2em; }
 /* Toasts, camera list drag handle and camera dropdown caret (CP3). */
 .toast-icon { display: flex; align-items: center; }
 .drag-handle .icon, .dropdown-arrow .icon { display: block; }
+
+/* Theme switch (CP5): the button shows the icon for the current choice. No data-theme means System. */
+.icon-theme-light, .icon-theme-dark { display: none; }
+:root[data-theme="light"] .icon-theme-system, :root[data-theme="dark"] .icon-theme-system { display: none; }
+:root[data-theme="light"] .icon-theme-light, :root[data-theme="dark"] .icon-theme-dark { display: inline; }

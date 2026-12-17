@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SimpleNVR</title>
+    <script src="/static/js/theme.js"></script>
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="/static/modal-titlebar.css">
     <link rel="stylesheet" href="/static/header-layout.css">
@@ -36,6 +37,7 @@
                     <button onclick="openSessionSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Session Settings" aria-label="Session Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-lock"/></svg></button>
                     <button type="button" onclick="openMQTTSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="MQTT Settings" aria-label="MQTT Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-radio"/></svg></button>
                     <button type="button" onclick="openESPHomeSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="ESPHome Settings" aria-label="ESPHome Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-house"/></svg></button>
+                    <button id="theme-btn" type="button" onclick="cycleTheme()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Theme: System. Switch to Light." aria-label="Theme: System. Switch to Light."><svg class="icon icon-lg icon-theme-system" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"/></svg><svg class="icon icon-lg icon-theme-light" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-sun"/></svg><svg class="icon icon-lg icon-theme-dark" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-moon"/></svg></button>
                 </div>
             </div>
             <div class="section-content" id="playback-content"><div id="fullscreen-wrapper"><div id="video-grid" class="video-grid"></div><div class="timeline-container"><canvas id="timeline-canvas"></canvas><div id="timeline-range-overlay" class="timeline-range-overlay" hidden></div></div></div>

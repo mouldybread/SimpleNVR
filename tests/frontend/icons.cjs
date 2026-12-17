@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '..', '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-const MAPPED = ['circle-dot','play','pause','volume-x','volume-2','maximize','minimize','clipboard-list','upload','video','lock','radio','house','x','camera','chevron-down','link','plus','check','triangle-alert','grip-vertical','trash-2','refresh-cw','skip-back','skip-forward','chevron-left','chevron-right','clock','timer','monitor-play','bell','eye','user','car','package','backpack','arrow-right','siren','info','circle-x'];
+const MAPPED = ['circle-dot','play','pause','volume-x','volume-2','maximize','minimize','clipboard-list','upload','video','lock','radio','house','x','camera','chevron-down','link','plus','check','triangle-alert','grip-vertical','trash-2','refresh-cw','skip-back','skip-forward','chevron-left','chevron-right','clock','timer','monitor-play','bell','eye','user','car','package','backpack','arrow-right','siren','info','circle-x','sun','moon','monitor'];
 
 const spriteSource = read('web/static/icons.svg');
 const scriptSource = read('web/static/js/icons.js');
