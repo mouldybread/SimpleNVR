@@ -70,9 +70,11 @@ If you lose your password, stop SimpleNVR and run `docker compose run --rm simpl
 
 Recordings are saved to `recordings/<camera>/<YYYYMMDD>/`. The day folder uses the UTC date, not your local date.
 
+A continuous camera is recorded by one long-running FFmpeg process that keeps the camera connection open and starts a new file about every 10 minutes, at the next keyframe. Files join with no gap between them. A file appears on the timeline and can be played only once it is finished, so the newest part of a recording is not available until then. If the camera drops, SimpleNVR reconnects after 5 seconds, and the time in between is a real gap in the recording.
+
 ## Play back
 
-Use the timeline to find recordings and events. Playback does not skip gaps, and it can pause briefly where one clip ends and the next begins.
+Use the timeline to find recordings and events. Recordings that meet, overlap or are less than 5 seconds apart are drawn as one block, and playback carries on into the next recording. A longer gap, such as a camera restart or an outage, shows as a gap, and playback stops there. Playback can pause briefly while the next recording loads.
 
 ## Light and dark theme
 
@@ -103,7 +105,9 @@ Modes:
 - **Copy** (default) does not re-encode, so it is fast and loses no quality. To cut cleanly, the range may grow by up to 30 seconds at each end. The saved range is shown. If no clean cut is possible, the export is refused and you can use Accurate.
 - **Accurate** re-encodes to cut at the exact times. It is slower and not lossless.
 
-SimpleNVR makes one export per camera and prepares them in order. When one is ready, click Download. Files are kept for 30 minutes and are lost on restart. Exports need the `exports` folder from the Compose file. Gaps in recordings are never skipped: an export with a gap is refused.
+SimpleNVR makes one export per camera and prepares them in order. When one is ready, click Download. Files are kept for 30 minutes and are lost on restart. Exports need the `exports` folder from the Compose file.
+
+An export that crosses several recordings joins them. A gap between two recordings is skipped, so the exported video is shorter than the range by the length of the gap. The server log notes each gap and overlap it joined. The start and end of the range must fall inside recordings, or the export is refused.
 
 Copy cannot cut inside a single recording longer than about two hours. Use Accurate for those. See [large exports](docs/LARGE_MEDIA_EXPORTS.md) for limits and settings.
 

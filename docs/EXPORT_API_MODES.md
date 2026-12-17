@@ -6,15 +6,31 @@ The HTTP planner and browser use prepared Copy and Accurate exports. Copy is the
 
 Source recordings are selected from UTC start-day folders using stamped start/end filenames, not duration probes. Timeline and export interval selection trust the stamped end. `/api/download` reports `X-Recording-Duration-Policy: name-end`. Profile and keyframe inspection remain separate export-rendering checks. A wrong stamped end can therefore give a wrong timeline or export range. Clients must use timeline `file_path` values including their day segment; `/api/recordings/list` is retired (410 Gone). See [recording layout and window selection](RECORDING_LAYOUT.md) for the filename format, API bounds, skipped-name reporting and retention rules.
 
+## Gaps and overlaps between recordings
+
+An export that crosses recordings is planned from the stamped names, and the planner joins what it finds instead of refusing.
+
+- The start and the end of the requested range must be covered by a recording. If either is not, create returns `409` with `X-Export-Plan-Status: gap` and no job is queued.
+- A gap between two recordings is skipped. The output is shorter than the requested range by the missing time.
+- An overlap of up to one second is accepted without comment. Names truncate the start and round the end up to the second, so two recordings whose media meet exactly can overlap by up to a second in their names.
+- A longer overlap keeps both recordings whole, so that footage is repeated.
+- A recording that lies entirely inside another one is left out.
+
+Each gap, longer overlap and omitted recording is written to the server log when the export renders, with the camera, the requested range, the time and the length. The direct download (`/api/download`) also sets `X-Export-Plan-Notes` to their number. Overlapping recordings no longer produce a `409` with `X-Export-Plan-Status: overlap`.
+
+After rendering, the output duration is compared with the joined footage, not the requested range, because a joined gap makes the output shorter than the range. The job fails if the difference is more than 2.25 seconds, or more than 0.1 seconds for a single trimmed Copy clip. Audio is checked the same way.
+
+Copy joins recordings with the concat demuxer, which places each recording after the stamped length of the one before it. A recording whose media is shorter than its name says, which name rounding allows by up to a second and older recordings can exceed, therefore leaves a pause of that length in the output's timestamps. The duration allowance does not catch it. Accurate re-encodes and does not have this pause.
+
 ## Subsection copy and range extension
 
-Copy of part of a recording supports non-reordered video with usable keyframe timestamps. The server moves the video start earlier and the end later to the nearest safe keyframe or file boundaries, by at most 30 seconds per end, and rechecks the expanded range for gaps/overlaps. There is no approval step: the first create request is accepted with `202`, and the job reports the range it will save as `saved_start` and `saved_end`. The browser shows that saved range and marks it when it is wider than the request.
+Copy of part of a recording supports non-reordered video with usable keyframe timestamps. The server moves the video start earlier and the end later to the nearest safe keyframe or file boundaries, by at most 30 seconds per end, then plans the expanded range again from the recordings it covers and refuses the export if those recordings changed. There is no approval step: the first create request is accepted with `202`, and the job reports the range it will save as `saved_start` and `saved_end`. The browser shows that saved range and marks it when it is wider than the request.
 
 If the nearest safe cut is more than 30 seconds away, the request is refused with `422`; choose a wider range or Accurate. Unsupported copy must be changed to Accurate explicitly. AAC packet edges may extend slightly outside the video-aligned interval, by up to one AAC frame.
 
 ## Accurate and timing
 
-Accurate uses libx264 CRF 18 and AAC encoding, sharing the video/cut origin between tracks and preserving supported audio offsets. Full-range input becomes limited-range `yuv420p`, so the result is neither byte-identical nor lossless. Leading/trailing silence can maintain the selected window without stretching audio. Mixed audio configurations, extra tracks, rotation and higher bit depths are unsupported.
+Accurate uses libx264 CRF 18 and AAC encoding, sharing the video/cut origin between tracks and preserving supported audio offsets. Full-range input becomes limited-range `yuv420p`, so the result is neither byte-identical nor lossless. Leading/trailing silence can maintain the selected window without stretching audio. Where a recording's media ends before its stamped end, its audio is padded and cut to the video that exists, so audio and video keep the same length across a join. Mixed audio configurations, extra tracks, rotation and higher bit depths are unsupported.
 
 Timing is frame/packet-granular, not calibrated camera-clock time. Duration probes and candidate copy decode do not prove completeness or fidelity of every frame/sample.
 

@@ -125,6 +125,7 @@ func planKeyframeCopy(ctx context.Context,pins *pinnedExport,requested exportPla
 }
 func renderKeyframeCopy(ctx context.Context,pins *pinnedExport,plan exportPlan,indices []copyFrameIndex,output *os.File,limit int64)error{
  if len(indices)!=len(plan.Parts) || len(pins.files)!=len(indices){return errExportPlanInvalid}
+ plan.logNotes()
  if err:=pins.validate(ctx);err!=nil{return err}
  info,err:=output.Stat();if err!=nil || info.Size()!=0 || !info.Mode().IsRegular(){return errExportPlanInvalid}
  profiles:=make([]preparedMediaProfile,len(indices))
@@ -150,7 +151,11 @@ func renderKeyframeCopy(ctx context.Context,pins *pinnedExport,plan exportPlan,i
  cmd:=ffmpegCommand(ctx,args...);cmd.ExtraFiles=append([]*os.File{manifest},pins.files...);cmd.Stdout=writer;cmd.Stderr=io.Discard
  err=cmd.Run();if writer.exceeded{return errExportJobSize};if ctx.Err()!=nil{return ctx.Err()};if err!=nil{return err}
  produced,err:=inspectPreparedMediaProfile(ctx,output);if err!=nil{return err};if len(produced.Streams)!=len(profiles[0].Streams){return errPreparedMediaProfile}
- duration,err:=probeVideoDuration(ctx,output);if err!=nil{return err};delta:=duration-plan.End.Sub(plan.Start);if delta<0{delta=-delta};if delta>100*time.Millisecond{return errCopyUnsafeCut}
+ // One trimmed clip is cut at exact offsets, so it keeps the tight limit. Several clips are joined by names that
+ // round at each end, so they get the name rounding allowance. The reference is the joined footage, which a
+ // joined gap makes shorter than the window.
+ tolerance:=100*time.Millisecond;if len(plan.Parts)>1{tolerance=exportDurationSlack}
+ duration,err:=probeVideoDuration(ctx,output);if err!=nil{return err};delta:=duration-plan.expectedDuration();if delta<0{delta=-delta};if delta>tolerance{return errCopyUnsafeCut}
  // Decode the candidate without changing it. No undecodable random-access
  // start is advertised as a ready download. Time/resource limits still apply.
  validate:=ffmpegCommand(ctx,"-hide_banner","-loglevel","error","-nostdin","-xerror","-protocol_whitelist","file,pipe","-format_whitelist","mov","-f","mov","-i","/proc/self/fd/3","-map","0:v:0","-map","0:a:0?","-f","null","-")

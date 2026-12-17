@@ -19,6 +19,8 @@ Python acceptance helper tests: `python3 -m unittest discover -s tests/acceptanc
 
 Go 1.26 is required.
 
+The `cmd/simplenvr` package uses `golang.org/x/sys/unix`, so it builds on Linux and macOS only. On Windows, run the Go tests in WSL, a container or CI. `GOOS=linux go vet ./cmd/simplenvr` checks that the code compiles from Windows but runs nothing.
+
 ## Build an image
 
 Use the `Dockerfile` in the repository root:
@@ -69,7 +71,18 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 - Files with invalid names are left out and counted.
 - A correctly named file that is empty, not a regular file or missing makes an export or download fail. The timeline leaves it out and shows a gap, with a warning.
 - If a folder cannot be read fully within its limits, the request fails with 503 or 504 instead of returning less.
-- Recordings left directly in a camera folder (not in a day folder) are not shown or exported.
+- Recordings left directly in a camera folder (not in a day folder) are not shown or exported. The one exception is the open `.mp4.tmp` file of a continuous recording, which sits there until it is published.
+
+## Continuous recording
+
+`recordContinuousSession` runs one FFmpeg segment muxer per continuous camera. It replaced the old one-process-per-chunk recorder outright. There is no setting and no fallback. See [recording layout](RECORDING_LAYOUT.md#continuous-recording) for the file lifecycle.
+
+- Segments are 600 seconds in production. With `-c copy` a cut waits for the next keyframe, so a file is up to one keyframe interval longer than that.
+- FFmpeg is given explicit maps (`0:v:0` and an optional `0:a:0`). It cannot pick streams for an output named `*.mp4.tmp` and exits with code 234 ("Output file does not contain any stream") if it has to. A fake FFmpeg in a unit test cannot show this, only a real one.
+- A worker publishes closed files, so the segment list pipe never blocks. If its queue is full the file stays on disk for startup recovery.
+- Names are stamped by `anchoredAt` in `continuous_segments.go`, not from the second in the temporary file name. A segment ends when its row arrives from FFmpeg's segment list, which is when the muxer closed the file. It starts where the previous segment of the session ended, or, if there is none or it is more than a second away, one media length before its end. The muxer opens its first file only after FFmpeg has probed the input, so that name second can be several seconds late; that made the first boundary look like a 2 to 4 s overlap. Anchoring to each arrival also stops camera clock drift from adding up.
+- Tests: `continuous_recovery_test.go` covers startup recovery, failed validation and a killed FFmpeg. `continuous_anchor_test.go` covers the stamping. `continuous_measure_test.go` measures the real recorder against a synthetic RTSP camera.
+- The `issue-54-recorder-measure.yml` workflow runs that measurement in CI. Its reports give each boundary's name overlap and the wall time minus file length. The synthetic camera is a loopback, so it shows nothing about real camera clocks or packet loss.
 
 ## Retention and disk usage details
 
@@ -81,6 +94,8 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 ## Exports
 
 For Copy exports the server widens the range by up to 30 seconds at each end to reach a safe cut. If it cannot, create returns 422. See [export rendering](EXPORT_RENDERING.md) and [large exports](LARGE_MEDIA_EXPORTS.md).
+
+Between recordings the planner (`buildExportPlan` in `export_plan.go`) joins instead of refusing: an overlap of up to 1 second is accepted silently, a longer overlap keeps both recordings whole, a recording inside another is left out, and a gap is skipped. Each repair other than the rounding overlap is logged when the export renders, and a direct download sets `X-Export-Plan-Notes` to the number of them. The first and last instants of the range must be inside recordings, or the create returns 409 with `X-Export-Plan-Status: gap`. The finished output must match the joined footage to within 2.25 seconds, with a tighter 0.1 second check for a single trimmed Copy clip. See [export modes](EXPORT_API_MODES.md#gaps-and-overlaps-between-recordings).
 
 ## Events
 

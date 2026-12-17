@@ -295,7 +295,7 @@ function exportUiHTTPMessage(response) {
   if (response.status === 401 || response.status === 403) return 'Authentication expired or access denied; sign in again.';
   if (response.status === 503) return 'Prepared exports are unavailable; check NVR_EXPORT_SCRATCH_DIR, recording metadata, or a server restart.';
   if (response.status === 429) return 'The export queue is full; release or clear prepared exports, or wait for them to expire.';
-  if (response.headers.get('X-Export-Plan-Status') === 'gap') return 'Recordings do not cover the whole range; gaps are never silently skipped.';
+  if (response.headers.get('X-Export-Plan-Status') === 'gap') return 'The start or end of the range has no recording; choose a range that begins and ends inside recorded footage.';
   if (response.status === 422) return 'This range cannot be copied safely (the nearest safe cut is too far away, or the recording profile is not supported). Choose Accurate.';
   if (response.status === 404) return 'The export no longer exists on the server.';
   return `Export request failed (HTTP ${response.status}).`;

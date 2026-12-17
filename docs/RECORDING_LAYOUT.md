@@ -18,6 +18,41 @@ name does not understate the interval. A stamped interval must be positive and n
 longer than 24 hours. This development layout does not provide a legacy-file
 migration mechanism.
 
+The names carry whole seconds, so two files that follow each other in the media can
+show an overlap of up to one second in their names, a clean join, or a gap of a
+second or more. They cannot show a gap smaller than a second.
+
+## Continuous recording
+
+Each continuous camera has one long-lived FFmpeg segment muxer. The camera connection
+stays open, so nothing is lost at a boundary between two files.
+
+- **Open file.** The file being written is `<start>_<label>.mp4.tmp` directly in the
+  camera folder, not in a day folder. The timeline, exports and cleanup ignore it.
+- **Cut.** FFmpeg closes a file at the first keyframe after 600 seconds, so a file is
+  up to one keyframe interval longer than that.
+- **Stamping.** A file is named from when FFmpeg closed it, not from the second in the
+  temporary file name, so consecutive files of one session overlap by 0 or 1 second
+  and never show a gap.
+- **Publication.** A closed file is validated and renamed to its stamped name by a
+  worker, so a slow publication never blocks FFmpeg. If the worker's queue is full the
+  file stays on disk and startup recovery handles it. A failed publication sets a
+  notice on the camera, and the next published file clears it.
+- **Shutdown.** FFmpeg finalizes its open file and that file is published with the
+  `_partial` suffix. A file that FFmpeg closes itself after the camera drops gets a
+  normal name.
+- **Crash.** A file left open by a crash is found at the next start. If it validates it
+  is published as partial. If not, it stays on disk. A killed FFmpeg leaves an mp4
+  with no index, so up to one segment of that session cannot be played.
+- **Watchdog.** If no file closes within the segment time plus 60 seconds, FFmpeg is
+  interrupted, killed after 8 seconds, and restarted.
+- **Restart.** After a camera drop or any FFmpeg exit the session restarts after a 5
+  second wait. The reconnect time is a real gap in the recording, and it is the only
+  place one remains.
+
+A file is not available until it is published. Playing a file while it is still being
+written is tracked in issue #53.
+
 ## Timeline API and browser paths
 
 Use `GET /api/timeline/recordings` with one `start_time` and one `end_time`, encoded
@@ -56,6 +91,11 @@ Response headers include:
 Unparseable names are excluded from timeline coverage and returned segment sizes,
 and interval selection never probes them. The older `date` query remains an HKT
 calendar-day compatibility interface; the browser uses explicit absolute bounds.
+
+The API returns each recording separately. Joining is done in the browser:
+`joinTimelineSegments` in `playback-canvas.js` draws recordings of one camera that
+meet, overlap or are at most 5 seconds apart (`TIMELINE_JOIN_GAP_MS`) as one block, and
+playback rolls over to the next recording across the same limit.
 
 The playback page shows a warning when `X-Timeline-Unreadable-Count` is above zero,
 because a skipped recording otherwise looks like a gap in the footage.
@@ -150,6 +190,21 @@ media duration. Track/profile checks, keyframe inspection, rendering and output
 validation are separate export steps and remain in place. See
 [export modes](EXPORT_API_MODES.md).
 
+An export that crosses recordings joins them instead of refusing at the boundary:
+
+- An overlap of up to 1 second is accepted silently, because it is only the rounding
+  of the names.
+- A longer overlap keeps both recordings whole.
+- A recording that lies inside another is left out.
+- A gap is skipped, so the output is shorter than the range by the gap.
+
+Each joined gap or overlap is written to the server log, and a direct download lists
+them in `X-Export-Plan-Notes`. The start and end of the requested range must still be
+covered by a recording; otherwise the request returns 409 with
+`X-Export-Plan-Status: gap`. After rendering, the output duration is compared with
+the joined footage (2.25 seconds of allowance for name rounding, tighter for a single
+Copy clip). In Accurate mode the audio is padded to the video that exists.
+
 An incorrect stamped end can produce incorrect timeline coverage or an incorrect
 export range; name-based selection does not establish actual media completeness.
 
@@ -224,16 +279,24 @@ exact candidate/folder limits, boundaries, offsets, malformed/wrong-day names,
 metadata failures and cancellation. Checkpoint 5 adds 34-camera retention work
 comparisons, exact deletion bounds and day-level failure/preservation evidence.
 
+The recorder's boundaries were measured against a synthetic RTSP camera in CI:
+every boundary overlapped by exactly 1 second by name, and the wall time minus file
+length summed to within 0.03 seconds over each run (2 s and 4 s keyframe intervals at
+640x360 with 10 s segments, and 1080p at 8 Mbit/s with 60 s segments).
+
 Limits that remain:
 
 - The design target is 34 cameras and 365 days of 10-minute segments. Tests use
   tens of thousands of directory entries, not the roughly 1.79 million files of
   that target, and no run at that scale is claimed. 256 cameras were not measured.
+- The recorder measurements are synthetic loopback. They show nothing about real
+  camera clocks or packet loss, and they used segments of 10 and 60 seconds, not the
+  production 600 seconds.
 - The name end is wall-clock. An event's end is its planned end, and a recovered
   file's end comes from its modification time, so those intervals are approximate.
-- Playback continues to the next clip only when its start equals the previous
-  clip's end exactly. A wall-clock end will often differ slightly, so continuation
-  across clips is not guaranteed. The playback script is unchanged.
+- Playback continues to the next clip when it starts within 5 seconds of the previous
+  clip's end, and the timeline draws such clips as one block. A longer gap stops
+  playback and is shown as a gap.
 - The timeline skips an unusable recording and the playback page reports it only as
   a transient warning, so the recording looks like a gap. Downloads and exports
   still fail if they need that recording.

@@ -10,13 +10,18 @@ import (
 )
 
 func TestContinuousProducerPublishesStampedDayFile(t *testing.T) {
- installRecoveryContractTools(t,0,0,false)
+ fakeContinuousTools(t,fakeSegmentShell+`printf 'synthetic assembly evidence\n' > "$output"
+printf '%s,0.000000,0.400000\n' "$output"
+`)
  camera:=&Camera{ID:"a",Name:"Front",RecordDir:t.TempDir(),RTSPUrl:"rtsp://fixture"}
- before:=time.Now().UTC().Truncate(time.Second)
- if err:=recordSegment(context.Background(),camera,600);err!=nil {t.Fatal(err)}
+ before:=time.Now().UTC()
+ err:=recordContinuousSession(context.Background(),camera,600)
+ after:=time.Now().UTC()
+ if notice:=noticeFrom(t,err);notice.Code!="recording_stream_ended" {t.Fatal(notice)}
  files,err:=filepath.Glob(filepath.Join(camera.RecordDir,"*","*.mp4"));if err!=nil || len(files)!=1 {t.Fatal(files,err)}
  stamp,err:=parseStampedName(filepath.Base(files[0]));if err!=nil {t.Fatal(err)}
- if stamp.Start.Before(before) || stamp.End.After(stampedCeilSecond(time.Now())) || filepath.Base(filepath.Dir(files[0]))!=stampedDayName(stamp.Start) {t.Fatal("wrong producer timestamps or day",stamp,files[0])}
+ // The segment ended when its row arrived and lasted 0.4 s, so the name spans that moment.
+ if stamp.End.Before(before.Truncate(time.Second)) || stamp.End.After(stampedCeilSecond(after)) || !stamp.End.After(stamp.Start) || stamp.Start.Before(before.Add(-time.Second).Truncate(time.Second)) || filepath.Base(filepath.Dir(files[0]))!=stampedDayName(stamp.Start) {t.Fatal("wrong producer timestamps or day",stamp,files[0])}
  assertPublicationBytes(t,files[0],"synthetic assembly evidence\n")
  loose,err:=filepath.Glob(filepath.Join(camera.RecordDir,"*.mp4*"));if err!=nil || len(loose)!=0 {t.Fatal("loose published or temporary output",loose,err)}
 }

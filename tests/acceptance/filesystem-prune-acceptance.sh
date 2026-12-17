@@ -74,7 +74,7 @@ for arg do
   last=$arg
 done
 if test "$segment" -eq 1; then
-  exec /usr/bin/ffmpeg -nostdin -v error -re -stream_loop -1 -i /fixture/source.mp4 -c copy -f segment -segment_time 5 -segment_format mp4 -reset_timestamps 1 -strftime 1 -segment_list pipe:1 -segment_list_type csv -segment_list_size 0 "$last"
+  exec /usr/bin/ffmpeg -nostdin -v error -re -stream_loop -1 -i /fixture/source.mp4 -map 0:v:0 -c copy -f segment -segment_time 5 -segment_format mp4 -reset_timestamps 1 -strftime 1 -segment_list pipe:1 -segment_list_type csv -segment_list_size 0 "$last"
 fi
 exec /usr/bin/ffmpeg -nostdin -v error -re -stream_loop -1 -i /fixture/source.mp4 -t 600 -c copy -f mp4 -movflags faststart -y "$last"
 SH
