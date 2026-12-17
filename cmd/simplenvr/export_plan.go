@@ -2,8 +2,10 @@ package main
 
 import (
  "errors"
+ "log"
  "net/http"
  "sort"
+ "strconv"
  "time"
 )
 
@@ -11,6 +13,20 @@ var errExportPlanInvalid=errors.New("invalid export intervals")
 var errExportPlanGap=errors.New("requested export has missing coverage")
 var errExportPlanOverlap=errors.New("requested export has ambiguous overlapping coverage")
 
+// Stamped names floor the start and round the end up to the second, so two recordings whose media meet
+// exactly still show up to a second of name overlap. That is rounding, not repeated footage, and is joined
+// without a note. Longer overlaps and gaps are joined as well and recorded in plan.Notes.
+const exportNameOverlapAllowance=time.Second
+
+// The window is measured in stamped names and the media in real time, so the produced duration can differ from
+// the window by the rounding at its two outer edges, which is just under two seconds.
+const exportDurationSlack=2*time.Second+250*time.Millisecond
+
+type exportPlanNote struct {
+ Kind string
+ At time.Time
+ Length time.Duration
+}
 type exportPlanPart struct {
  Clip recordingInterval
  Start,End time.Time
@@ -21,10 +37,18 @@ type exportPlan struct {
  MediaStart,MediaEnd time.Time
  Parts []exportPlanPart
  NeedsTrim bool
+ // Notes lists what was repaired: "gap" (footage missing between two recordings), "overlap" (more than a
+ // second of footage repeated) and "contained" (a recording inside another one, left out).
+ Notes []exportPlanNote
+ // Expected is the media duration the export should produce: the parts, less the name rounding overlaps.
+ Expected time.Duration
 }
 
 // Planning is metadata-only. Offsets are not sent to the stream-copy encoder
 // until a separately verified trim execution policy is implemented.
+// The window edges must be covered. Between recordings a gap is joined, an overlap of up to a second is joined,
+// a longer overlap keeps both recordings whole, and a recording inside another is left out. Each repair but the
+// rounding overlap is recorded in the plan.
 func buildExportPlan(clips []recordingInterval,window timelineWindow) (exportPlan,error) {
  plan:=exportPlan{Start:window.Start,End:window.End}
  span:=window.End.Sub(window.Start)
@@ -47,15 +71,31 @@ func buildExportPlan(clips []recordingInterval,window timelineWindow) (exportPla
   return a.Start.Before(b.Start)
  })
  cursor:=window.Start
+ var kept []exportPlanPart
+ var expected time.Duration
  for _,part:=range plan.Parts {
-  if part.Start.Before(cursor) {return exportPlan{},errExportPlanOverlap}
-  if part.Start.After(cursor) {return exportPlan{},errExportPlanGap}
+  if part.Start.Before(cursor) {
+   overlap:=cursor.Sub(part.Start)
+   if !part.End.After(cursor) {
+    plan.Notes=append(plan.Notes,exportPlanNote{"contained",part.Start,part.End.Sub(part.Start)})
+    continue
+   }
+   if overlap>exportNameOverlapAllowance {plan.Notes=append(plan.Notes,exportPlanNote{"overlap",part.Start,overlap})} else {expected-=overlap}
+  } else if part.Start.After(cursor) {
+   if len(kept)==0 {return exportPlan{},errExportPlanGap}
+   plan.Notes=append(plan.Notes,exportPlanNote{"gap",cursor,part.Start.Sub(cursor)})
+  }
   if !part.Start.Equal(part.Clip.Start) || !part.End.Equal(part.Clip.End) {plan.NeedsTrim=true}
-  cursor=part.End
+  expected+=part.End.Sub(part.Start)
+  kept=append(kept,part)
+  if part.End.After(cursor) {cursor=part.End}
  }
- if cursor.Before(window.End) || len(plan.Parts)==0 {return exportPlan{},errExportPlanGap}
- plan.MediaStart=plan.Parts[0].Clip.Start
- plan.MediaEnd=plan.Parts[len(plan.Parts)-1].Clip.End
+ if len(kept)==0 || cursor.Before(window.End) {return exportPlan{},errExportPlanGap}
+ plan.Parts=kept
+ plan.Expected=expected
+ plan.MediaStart=kept[0].Clip.Start
+ plan.MediaEnd=kept[0].Clip.End
+ for _,part:=range kept {if part.Clip.End.After(plan.MediaEnd) {plan.MediaEnd=part.Clip.End}}
  return plan,nil
 }
 func (plan exportPlan) clips() []recordingInterval {
@@ -63,11 +103,32 @@ func (plan exportPlan) clips() []recordingInterval {
  for _,part:=range plan.Parts {result=append(result,part.Clip)}
  return result
 }
+
+// expectedDuration is what the finished export should last. Without a computed value it is the window.
+func (plan exportPlan) expectedDuration() time.Duration {
+ if plan.Expected>0 {return plan.Expected}
+ return plan.End.Sub(plan.Start)
+}
+
+// logNotes writes one line per repair, so an export that joined a gap or repeated footage is traceable.
+func (plan exportPlan) logNotes() {
+ if len(plan.Notes)==0 || len(plan.Parts)==0 {return}
+ camera:=plan.Parts[0].Clip.CameraID
+ window:=plan.Start.UTC().Format(time.RFC3339)+" to "+plan.End.UTC().Format(time.RFC3339)
+ for _,note:=range plan.Notes {
+  at:=note.At.UTC().Format(time.RFC3339)
+  switch note.Kind {
+  case "gap":log.Printf("Export of camera %s, %s, is underlapped: %s of footage is missing at %s and the recordings on either side were joined",camera,window,note.Length,at)
+  case "overlap":log.Printf("Export of camera %s, %s, is overlapped: %s of footage is repeated at %s",camera,window,note.Length,at)
+  default:log.Printf("Export of camera %s, %s: a %s recording at %s lies inside another recording and was left out",camera,window,note.Length,at)
+  }
+ }
+}
 func writeExportPlanError(w http.ResponseWriter,err error) {
  status,kind,message:=http.StatusBadRequest,"invalid","Invalid recording intervals for export"
  switch {
  case errors.Is(err,errExportInputLimit):status,kind,message=413,"input-limit","Too many export clips; reduce the requested time range"
- case errors.Is(err,errExportPlanGap):status,kind,message=409,"gap","Requested range has missing recording coverage; no export was started"
+ case errors.Is(err,errExportPlanGap):status,kind,message=409,"gap","Requested range has missing recording coverage at its start or end; no export was started"
  case errors.Is(err,errExportPlanOverlap):status,kind,message=409,"overlap","Requested range has overlapping recordings; no automatic clip choice was made"
  }
  w.Header().Set("X-Export-Plan-Status",kind)
@@ -82,4 +143,5 @@ func (plan exportPlan) setHeaders(w http.ResponseWriter) {
  w.Header().Set("X-Export-Media-End",plan.MediaEnd.UTC().Format(time.RFC3339Nano))
  trim:="false";if plan.NeedsTrim {trim="true"}
  w.Header().Set("X-Export-Trim-Required",trim)
+ if len(plan.Notes)>0 {w.Header().Set("X-Export-Plan-Notes",strconv.Itoa(len(plan.Notes)))}
 }

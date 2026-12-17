@@ -101,6 +101,14 @@ func preparedAccurateArguments(profiles []preparedMediaProfile,plan exportPlan)(
   args=append(args,"-threads","2","-noautorotate","-protocol_whitelist","file,pipe","-format_whitelist","mov","-f","mov","-i",fmt.Sprintf("/proc/self/fd/%d",index+4))
   span:=part.End.Sub(part.Start)
   if span<=0{return nil,errExportPlanInvalid}
+  // The stamped end is rounded up, so a recording's media can stop before the planned Out. The audio is padded
+  // and cut to the video that exists, so both tracks keep the same length across a join. A shortfall within
+  // name rounding (a quarter second) leaves the planned span alone.
+  audioSpan:=span
+  if seconds,err:=preparedMediaSeconds(video.Duration);err==nil && seconds>0{
+   available:=time.Duration(seconds*float64(time.Second))-part.In
+   if available>0 && available<span-250*time.Millisecond{audioSpan=available}
+  }
   rangeFilter:="format=yuv420p"
   if video.Pixel=="yuvj420p" || video.Range=="pc"{rangeFilter="scale=in_range=pc:out_range=tv,format=yuv420p"}
   // Both tracks use the VIDEO origin and the same requested cut origin. Do not
@@ -109,7 +117,7 @@ func preparedAccurateArguments(profiles []preparedMediaProfile,plan exportPlan)(
   labels=append(labels,fmt.Sprintf("[v%d]",index))
   if audio{
    rate:=profile.Streams[1].SampleRate
-   filters=append(filters,fmt.Sprintf("[%d:a:0]asetpts=PTS-(%.9f)/TB,atrim=start=%s:end=%s,asetpts=PTS-(%s)/TB,aresample=%s:async=0:first_pts=0,apad=whole_dur=%s,atrim=duration=%s[a%d]",index,origin,trimSeconds(part.In),trimSeconds(part.Out),trimSeconds(part.In),rate,trimSeconds(span),trimSeconds(span),index))
+   filters=append(filters,fmt.Sprintf("[%d:a:0]asetpts=PTS-(%.9f)/TB,atrim=start=%s:end=%s,asetpts=PTS-(%s)/TB,aresample=%s:async=0:first_pts=0,apad=whole_dur=%s,atrim=duration=%s[a%d]",index,origin,trimSeconds(part.In),trimSeconds(part.Out),trimSeconds(part.In),rate,trimSeconds(audioSpan),trimSeconds(audioSpan),index))
    labels=append(labels,fmt.Sprintf("[a%d]",index))
   }
  }
@@ -128,6 +136,7 @@ func renderPreparedMedia(ctx context.Context,pins *pinnedExport,plan exportPlan,
  if err:=ctx.Err();err!=nil{return err}
  if mode!="copy" && mode!="accurate"{return errExportPlanInvalid}
  canonical,err:=buildExportPlan(plan.clips(),timelineWindow{Start:plan.Start,End:plan.End});if err!=nil{return err}
+ canonical.logNotes()
  if pins==nil || output==nil || len(pins.files)!=len(canonical.Parts) || len(pins.identities)!=len(pins.files) || limit<1{return errExportPlanInvalid}
  info,err:=output.Stat();if err!=nil || !info.Mode().IsRegular() || info.Size()!=0{return errors.New("export output must be a new empty regular file")}
  if _,err:=output.Seek(0,io.SeekStart);err!=nil{return err}
@@ -163,12 +172,15 @@ func renderPreparedMedia(ctx context.Context,pins *pinnedExport,plan exportPlan,
   audio:=produced.Streams[1]
   if audio.SampleRate!=profiles[0].Streams[1].SampleRate || audio.Channels!=profiles[0].Streams[1].Channels{return errors.New("export audio configuration changed")}
  }
+ // The joined footage is the reference, not the requested window: a joined gap makes the export shorter than
+ // the window, and the names round the window's outer edges by up to a couple of seconds.
+ expected:=canonical.expectedDuration()
  duration,err:=probeVideoDuration(ctx,output);if err!=nil{return err}
- difference:=duration-canonical.End.Sub(canonical.Start);if difference<0{difference=-difference}
- if duration<=0 || difference>250*time.Millisecond{return errors.New("export video duration differs from selected interval")}
+ difference:=duration-expected;if difference<0{difference=-difference}
+ if duration<=0 || difference>exportDurationSlack{return errors.New("export video duration differs from selected interval")}
  if len(produced.Streams)==2{
   seconds,err:=preparedMediaSeconds(produced.Streams[1].Duration);if err!=nil{return err}
-  if math.Abs(seconds-canonical.End.Sub(canonical.Start).Seconds())>0.25{return errors.New("export audio duration differs from selected interval")}
+  if math.Abs(seconds-expected.Seconds())>exportDurationSlack.Seconds(){return errors.New("export audio duration differs from selected interval")}
  }
  if _,err:=output.Seek(0,io.SeekStart);err!=nil{return err}
  return ctx.Err()

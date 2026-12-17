@@ -1,0 +1,107 @@
+name: GUI review pictures
+
+# Takes pictures of the web interface for review. Run it by hand (Actions, GUI review pictures,
+# Run workflow, pick the branch to look at). It uses the same example cameras and app start-up as the
+# GUI snapshot workflow (scripts/ci/gui-snapshot.py), but pushes nothing and opens no pull request:
+# the pictures are an artifact on the run, and a table of differences is on the run summary.
+#
+# Pictures: the page with the example cameras, the Cameras, Events, Session, MQTT and ESPHome
+# dialogs, the export panel, and the three delete and clear confirmations.
+#
+# Inputs
+#   baseline_ref  Optional branch, tag or commit (a short commit is fine). When set, it is drawn too and
+#                 each picture is compared with the one from the chosen branch. Use it to show that
+#                 dark mode did not change.
+#   schemes       Browser colour scheme: dark, light or both.
+#
+# Nothing from a real camera is used. No secrets are used. The job can only read the repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: 'Optional branch, tag or commit to compare against'
+        required: false
+        default: ''
+        type: string
+      schemes:
+        description: 'Browser colour scheme'
+        required: true
+        default: dark
+        type: choice
+        options:
+          - dark
+          - light
+          - both
+
+concurrency:
+  group: gui-review
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Draw the web interface for review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout the chosen branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # actions/checkout cannot fetch a short commit, so the baseline is turned into a full one first.
+      - name: Find the baseline commit
+        id: baseline
+        if: ${{ inputs.baseline_ref != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.baseline_ref }}
+        run: |
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${REF}" --jq .sha)
+          echo "Baseline ${REF} is commit ${sha}"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the baseline
+        if: ${{ inputs.baseline_ref != '' }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.baseline.outputs.sha }}
+          path: baseline
+          persist-credentials: false
+
+      - name: Build the runtime image
+        run: docker build -t simplenvr-review-candidate .
+
+      - name: Build the baseline image
+        if: ${{ inputs.baseline_ref != '' }}
+        run: docker build -t simplenvr-review-baseline baseline
+
+      - name: Install pinned Chrome tooling
+        run: |
+          python3 -m venv ${RUNNER_TEMP}/review-venv
+          . ${RUNNER_TEMP}/review-venv/bin/activate
+          python -m pip install 'playwright==1.56.0' 'pillow==11.3.0'
+          python -m playwright install --with-deps chrome
+
+      - name: Draw the web interface
+        env:
+          SCHEMES: ${{ inputs.schemes }}
+          BASELINE: ${{ inputs.baseline_ref }}
+        run: |
+          args="candidate=simplenvr-review-candidate"
+          if [ -n "$BASELINE" ]; then args="$args baseline=simplenvr-review-baseline"; fi
+          mkdir -p review-out
+          ${RUNNER_TEMP}/review-venv/bin/python scripts/ci/gui-review.py review-out "$SCHEMES" $args
+          cat review-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-review
+          path: review-out
+          if-no-files-found: warn
+          retention-days: 14
