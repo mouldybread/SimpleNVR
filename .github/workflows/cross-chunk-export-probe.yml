@@ -1,0 +1,56 @@
+name: Cross-chunk export probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      fail_on_repro:
+        description: Fail the job when Copy fails but Accurate succeeds on the same range
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Copy vs Accurate across chunk boundaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Refresh Ubuntu package indexes
+        timeout-minutes: 5
+        run: bash .github/scripts/ci-media-apt.sh update
+      - name: Install media test tools
+        timeout-minutes: 8
+        run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
+      - name: Build the exact checkout runtime image
+        timeout-minutes: 8
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-safety-test
+      - name: Probe cross-chunk exports in both modes
+        timeout-minutes: 10
+        shell: bash
+        env:
+          FAIL_ON_REPRO: ${{ inputs.fail_on_repro && '--fail-on-repro' || '' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ -n "$FAIL_ON_REPRO" ]; then extra+=("$FAIL_ON_REPRO"); fi
+          bash tests/acceptance/cross-chunk-copy-probe.sh simplenvr-safety-test "$RUNNER_TEMP/cross-chunk-evidence" "${extra[@]}"
+      - name: Publish probe matrix
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/cross-chunk-evidence/summary.md" ]; then
+            cat "$RUNNER_TEMP/cross-chunk-evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Retain probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-chunk-probe-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cross-chunk-evidence
+          if-no-files-found: warn
+          retention-days: 14
