@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,14 +14,14 @@ import (
 	"time"
 )
 
-// The statistics sampler (docs/specs/instrumentation.md, ST3c part 1). Once a minute it reads the ST1 collectors
-// and the ST2 counters, appends one raw row, and at the UTC day boundary turns the finished day into a summary,
-// a history row and the trims, then deletes that day's raw file. Raw samples are kept no longer than needed:
-// only today's file stays, plus any earlier day whose summary has not been written yet, and a safety cap removes
-// raw files older than resStatRawKeepDays so a day that cannot be summarised cannot fill the disk.
+// The statistics sampler (docs/specs/instrumentation.md, ST3c). Once a minute it reads the ST1 collectors and the
+// ST2 counters, appends one raw row, and at the UTC day boundary turns the finished day into a summary, a history
+// row and the trims, then deletes that day's raw file. Raw samples are kept no longer than needed: only today's
+// file stays, plus any earlier day whose summary has not been written yet, and a safety cap removes raw files
+// older than resStatRawKeepDays so a day that cannot be summarised cannot fill the disk.
 //
-// Nothing starts the sampler yet; main.go wiring is ST3c part 2. A statistics failure must never reach recording:
-// every error is logged once and swallowed, and a panic inside a tick is recovered.
+// main.go starts it only when SIMPLENVR_STATS=1. A statistics failure must never reach recording: every error is
+// logged once and swallowed, and a panic inside a tick is recovered.
 
 const (
 	resStatEnvEnable   = "SIMPLENVR_STATS"
@@ -40,8 +41,19 @@ func resStatDirFromEnv() string {
 	return resStatDefaultDir
 }
 
+// resStatSamplerThresholds are the default thresholds with one change. The filesystem pruner starts removing days
+// 2 points below the ceiling and then holds usage near that line, so the default 2-point margin would warn on
+// every healthy full disk. With a margin of 0 the rule warns when usage has been at or above the ceiling itself
+// for 3 days running, which means pruning is not holding it.
+func resStatSamplerThresholds() resStatThresholds {
+	th := resStatDefaultThresholds
+	th.CeilingMarginPoints = 0
+	return th
+}
+
 // resStatFS is the recording filesystem as the sampler sees it. UsedPct is used over used plus available, as df
-// reports it, so blocks reserved for root do not count as free.
+// reports it, so blocks reserved for root do not count as free. The sampler replaces it with the figure the
+// filesystem pruner uses when that can be read, so the two always agree.
 type resStatFS struct {
 	FreeBytes  uint64
 	UsedPct    float64
@@ -206,7 +218,7 @@ func resStatBuildSample(prev, cur resStatReadings, havePrev bool, snap resStatCo
 	return s
 }
 
-// resStatSampler holds the sampler's state. The exported-looking fields are set by newResStatSampler; tests set
+// resStatSampler holds the sampler's state. newResStatSampler sets every field the application needs; tests set
 // them directly to use fixture folders and a fake clock.
 type resStatSampler struct {
 	dir         string
@@ -218,6 +230,7 @@ type resStatSampler struct {
 	now         func() time.Time
 	readRuntime func() resStatRuntime
 	ceiling     func() int
+	usedPct     func(path string) (float64, error)
 	logf        func(format string, args ...any)
 	counters    *resStatCounterSet
 
@@ -233,12 +246,17 @@ func newResStatSampler() *resStatSampler {
 		dir:         resStatDirFromEnv(),
 		procRoot:    "/proc",
 		cgroupRoot:  "/sys/fs/cgroup",
-		fsPath:      "/recordings",
+		fsPath:      recordingsRoot,
 		pid:         os.Getpid(),
 		interval:    resStatInterval,
 		now:         time.Now,
 		readRuntime: readResStatRuntime,
-		logf:        log.Printf,
+		ceiling:     recordingFilesystemCeiling.get,
+		usedPct: func(path string) (float64, error) {
+			usage, err := readFilesystemUsage(path)
+			return usage.UsedPercent, err
+		},
+		logf: log.Printf,
 	}
 }
 
@@ -293,6 +311,11 @@ func (s *resStatSampler) read(now time.Time) resStatReadings {
 	if fs, err := collectResStatFS(s.fsPath); err != nil {
 		s.warnOnce("filesystem", err)
 	} else {
+		if s.usedPct != nil {
+			if pct, perr := s.usedPct(s.fsPath); perr == nil && !math.IsNaN(pct) && !math.IsInf(pct, 0) {
+				fs.UsedPct = pct
+			}
+		}
 		r.FS, r.HasFS = fs, true
 	}
 	return r
@@ -339,6 +362,7 @@ func (s *resStatSampler) finishDay(day string, now time.Time) bool {
 		IntervalSeconds:   int(s.interval / time.Second),
 		Prior:             readResStatPriorDailies(s.dir, dayTime, resStatPriorDays),
 		FilesystemCeiling: ceiling,
+		Thresholds:        resStatSamplerThresholds(),
 	})
 	if err := writeResStatDaily(s.dir, summary); err != nil {
 		s.warnOnce("write daily "+day, err)
