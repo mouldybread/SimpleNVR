@@ -45,10 +45,10 @@ function createSessionSettingsModal() {
     close.addEventListener('click', closeSessionSettings);
     content.appendChild(close);
     content.appendChild(sessionSettingsNode('h2', 'Session Settings'));
-    content.appendChild(sessionSettingsNode('p', 'Saving restarts SimpleNVR so the new values take effect. Live views and exports stop, recording pauses until it is back, and everyone is signed out.', 'color: #ccc; margin: 10px 0;'));
+    content.appendChild(sessionSettingsNode('p', 'Saving restarts SimpleNVR so the new values take effect. Live views and exports stop, recording pauses until it is back, and everyone is signed out.', 'color: var(--text-2); margin: 10px 0;'));
     content.appendChild(sessionSettingsField('session-idle-minutes', 'Idle timeout (minutes, 1 to 1440)', 1, 1440));
     content.appendChild(sessionSettingsField('session-lifetime-minutes', 'Maximum session length (minutes, 5 to 43200)', 5, 43200));
-    const status = sessionSettingsNode('p', '', 'color: #ccc; margin: 10px 0; min-height: 1.4em;');
+    const status = sessionSettingsNode('p', '', 'color: var(--text-2); margin: 10px 0; min-height: 1.4em;');
     status.id = 'session-settings-status'; status.setAttribute('aria-live', 'polite');
     content.appendChild(status);
     const save = sessionSettingsNode('button', SESSION_SAVE_LABEL);

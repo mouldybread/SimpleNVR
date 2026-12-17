@@ -30,7 +30,7 @@ function mqttInput(type, properties = {}) {
     const input = document.createElement('input');
     input.type = type;
     input.style.cssText = type === 'checkbox'
-        ? 'accent-color: #4CAF50; cursor: pointer;'
+        ? 'accent-color: var(--accent); cursor: pointer;'
         : 'width: 100%; box-sizing: border-box; margin: 0; padding: 8px;';
     Object.keys(properties).forEach(key => { input[key] = properties[key]; });
     return input;
@@ -38,7 +38,7 @@ function mqttInput(type, properties = {}) {
 
 function mqttField(id, label, input) {
     const cell = mqttNode('div', '', 'flex: 1 1 0; min-width: 0;');
-    const title = mqttNode('label', label, 'display: block; margin-bottom: 3px; font-size: 13px; color: #ccc;');
+    const title = mqttNode('label', label, 'display: block; margin-bottom: 3px; font-size: 13px; color: var(--text-2);');
     title.htmlFor = id;
     input.id = id;
     cell.appendChild(title); cell.appendChild(input);
@@ -118,16 +118,16 @@ function createMQTTSettingsModal() {
 
     const body = mqttNode('div', '', 'flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px;');
     body.id = 'mqtt-settings-body';
-    body.appendChild(mqttNode('p', 'Messages on <prefix>/<camera name>/event log an event for that camera. Saving applies at once.', 'color: #ccc; margin: 4px 0 8px 0; font-size: 13px;'));
+    body.appendChild(mqttNode('p', 'Messages on <prefix>/<camera name>/event log an event for that camera. Saving applies at once.', 'color: var(--text-2); margin: 4px 0 8px 0; font-size: 13px;'));
     body.appendChild(mqttCheckbox('mqtt-settings-enabled', 'Enabled'));
     body.appendChild(mqttRow(mqttField('mqtt-settings-broker', 'Broker address', mqttInput('text', {placeholder: 'tcp://host:1883 or ssl://host:8883', autocomplete: 'off', spellcheck: false}))));
-    body.appendChild(mqttNode('p', 'ssl:// uses the system certificate store; self-signed brokers are not supported.', 'color: #888; font-size: 12px; margin: 0 0 6px 0;'));
-    body.appendChild(mqttNode('div', 'Credentials (optional)', 'font-size: 13px; color: #ccc; margin-top: 10px;'));
+    body.appendChild(mqttNode('p', 'ssl:// uses the system certificate store; self-signed brokers are not supported.', 'color: var(--text-6); font-size: 12px; margin: 0 0 6px 0;'));
+    body.appendChild(mqttNode('div', 'Credentials (optional)', 'font-size: 13px; color: var(--text-2); margin-top: 10px;'));
     body.appendChild(mqttRow(
         mqttField('mqtt-settings-username', 'Username', mqttInput('text', {autocomplete: 'off', spellcheck: false, maxLength: 256})),
         mqttField('mqtt-settings-password', 'Password', mqttInput('password', {autocomplete: 'new-password', maxLength: 256}))));
     const stateRow = mqttNode('div', '', 'display: flex; align-items: center; gap: 10px; margin: 2px 0 6px 0;');
-    stateRow.appendChild(mqttHint('mqtt-settings-password-state', 'flex: 1; margin: 0; font-size: 12px; color: #aaa;'));
+    stateRow.appendChild(mqttHint('mqtt-settings-password-state', 'flex: 1; margin: 0; font-size: 12px; color: var(--text-4);'));
     const clear = mqttNode('button', 'Clear saved password', 'margin: 0; padding: 5px 10px; font-size: 13px; white-space: nowrap;');
     clear.id = 'mqtt-settings-clear-password'; clear.type = 'button'; clear.className = 'btn btn-danger'; clear.disabled = true;
     clear.addEventListener('click', clearMQTTPassword);
@@ -138,23 +138,23 @@ function createMQTTSettingsModal() {
     body.appendChild(mqttRow(
         mqttField('mqtt-settings-topic-prefix', 'Topic prefix', prefix),
         mqttField('mqtt-settings-duration', 'Default clip length (s, 1-3600)', mqttInput('number', {min: '1', max: '3600', step: '1'}))));
-    body.appendChild(mqttHint('mqtt-settings-topic-hint', 'color: #888; font-size: 12px; margin: 0 0 6px 0;'));
-    const connection = mqttHint('mqtt-settings-connection', 'color: #ccc; margin: 8px 0 2px 0; font-weight: bold;');
+    body.appendChild(mqttHint('mqtt-settings-topic-hint', 'color: var(--text-6); font-size: 12px; margin: 0 0 6px 0;'));
+    const connection = mqttHint('mqtt-settings-connection', 'color: var(--text-2); margin: 8px 0 2px 0; font-weight: bold;');
     connection.setAttribute('aria-live', 'polite');
     body.appendChild(connection);
-    const status = mqttHint('mqtt-settings-status', 'color: #ccc; margin: 2px 0 4px 0; min-height: 1.4em; font-size: 13px;');
+    const status = mqttHint('mqtt-settings-status', 'color: var(--text-2); margin: 2px 0 4px 0; min-height: 1.4em; font-size: 13px;');
     status.setAttribute('aria-live', 'polite');
     body.appendChild(status);
     content.appendChild(body);
 
-    const footer = mqttNode('div', '', 'display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 10px; margin-top: 6px; border-top: 1px solid #333;');
+    const footer = mqttNode('div', '', 'display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--border);');
     footer.id = 'mqtt-settings-footer';
     // Both footer buttons share one size so they line up; only the border colour differs.
     const footerButton = 'margin: 0; padding: 8px 16px; font-size: 14px; line-height: 1.2; box-sizing: border-box; ';
     const save = mqttNode('button', 'Save', footerButton + 'border: 1px solid transparent;');
     save.id = 'mqtt-settings-save'; save.type = 'button'; save.className = 'btn btn-primary';
     save.addEventListener('click', saveMQTTSettings);
-    const refresh = mqttNode('button', 'Refresh status', footerButton + 'border: 1px solid #555;');
+    const refresh = mqttNode('button', 'Refresh status', footerButton + 'border: 1px solid var(--border-control);');
     refresh.id = 'mqtt-settings-refresh'; refresh.type = 'button'; refresh.className = 'btn btn-small';
     refresh.addEventListener('click', () => { readMQTTSettings(false, false, 'Status refreshed.'); });
     footer.appendChild(save); footer.appendChild(refresh);

@@ -87,7 +87,7 @@ async function mqttCheckboxIsGreenAndFooterButtonsMatch() {
   vm.runInContext(mqtt, context, {filename: 'mqtt-settings.js'});
   context.openMQTTSettings();
   for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
-  assert.ok(body.find('mqtt-settings-enabled').style.cssText.includes('accent-color: #4CAF50'), 'Enabled is green');
+  assert.ok(body.find('mqtt-settings-enabled').style.cssText.includes('accent-color: var(--accent)'), 'Enabled is green');
   const size = css => [/padding: [^;]+;/.exec(css)[0], /font-size: [^;]+;/.exec(css)[0], /line-height: [^;]+;/.exec(css)[0], /box-sizing: [^;]+;/.exec(css)[0], /border: 1px/.test(css)];
   const saveStyle = body.find('mqtt-settings-save').style.cssText, refreshStyle = body.find('mqtt-settings-refresh').style.cssText;
   assert.deepEqual(size(saveStyle), size(refreshStyle), 'Save and Refresh status have the same size');

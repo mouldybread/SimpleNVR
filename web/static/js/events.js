@@ -30,11 +30,11 @@ function createEventsModal() {
       <div class="modal-content" style="width: 90vw !important; max-width: 1200px !important; height: 85vh !important; max-height: 85vh !important; padding: 20px; display: flex; flex-direction: column;">
         <span class="close" id="close-events-modal">&times;</span>
         <h2>${iconSvgMarkup('clipboard-list', 'icon-lg')} Event Log</h2>
-        <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #333;">
-          <select id="events-filter-camera" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Cameras</option></select>
-          <select id="events-filter-type" style="width: 150px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Types</option></select>
-          <input type="date" id="events-filter-date" style="width: 155px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
-          <select id="events-per-page" style="width: 110px; height: 29px; background: #333; border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
+        <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid var(--border);">
+          <select id="events-filter-camera" style="width: 150px; background: var(--bg-control); border: 1px solid var(--border-control); color: var(--text); padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Cameras</option></select>
+          <select id="events-filter-type" style="width: 150px; background: var(--bg-control); border: 1px solid var(--border-control); color: var(--text); padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Types</option></select>
+          <input type="date" id="events-filter-date" style="width: 155px; background: var(--bg-control); border: 1px solid var(--border-control); color: var(--text); padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
+          <select id="events-per-page" style="width: 110px; height: 29px; background: var(--bg-control); border: 1px solid var(--border-control); color: var(--text); padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
             <option value="10" selected>10 events</option><option value="25">25 events</option><option value="50">50 events</option><option value="100">100 events</option><option value="all">All events</option>
           </select>
           <div style="flex: 1;"></div>
@@ -42,13 +42,13 @@ function createEventsModal() {
           <button id="clear-filters-btn" type="button" class="btn btn-small" title="Reset the filters above; does not delete events" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Reset Filters</button>
           <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">${iconSvgMarkup('refresh-cw')} Refresh</button>
         </div>
-        <div id="events-info" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 10px; background: #1a1a1a; border-radius: 4px;">
-          <div id="events-count" style="color: #888; font-size: 14px;"></div><div id="events-pagination-info" style="color: #888; font-size: 14px;"></div>
+        <div id="events-info" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 10px; background: var(--bg-page); border-radius: 4px;">
+          <div id="events-count" style="color: var(--text-6); font-size: 14px;"></div><div id="events-pagination-info" style="color: var(--text-6); font-size: 14px;"></div>
         </div>
-        <div style="flex: 1; overflow-y: auto; margin-bottom: 15px;"><div id="events-list"><p style="text-align: center; color: #888;">Loading events...</p></div></div>
-        <div id="events-pagination" style="display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #333;">
+        <div style="flex: 1; overflow-y: auto; margin-bottom: 15px;"><div id="events-list"><p style="text-align: center; color: var(--text-6);">Loading events...</p></div></div>
+        <div id="events-pagination" style="display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border);">
           <button id="first-page-btn" class="btn btn-small">${iconSvgMarkup('skip-back')} First</button><button id="prev-page-btn" class="btn btn-small">${iconSvgMarkup('chevron-left')} Previous</button>
-          <span id="page-indicator" style="color: #888; min-width: 120px; text-align: center;">Page 1 of 1</span>
+          <span id="page-indicator" style="color: var(--text-6); min-width: 120px; text-align: center;">Page 1 of 1</span>
           <button id="next-page-btn" class="btn btn-small">Next ${iconSvgMarkup('chevron-right')}</button><button id="last-page-btn" class="btn btn-small">Last ${iconSvgMarkup('skip-forward')}</button>
         </div>
       </div>
@@ -74,7 +74,7 @@ function loadEventsList() {
     allEvents = events || []; window.allEvents = allEvents; populateFilterDropdowns(); applyFilters();
   }).catch(error => {
     console.error('Failed to load events:', error);
-    document.getElementById('events-list').innerHTML = '<p style="text-align: center; color: #f44336;">Failed to load events</p>';
+    document.getElementById('events-list').innerHTML = '<p style="text-align: center; color: var(--danger);">Failed to load events</p>';
   });
 }
 function refreshEventsList() {
@@ -200,25 +200,25 @@ function renderEventsList(events) {
   if (!listDiv) return;
   listDiv.replaceChildren();
   if (!events || events.length === 0) {
-    listDiv.appendChild(eventTextElement('p', 'No events to display', 'text-align:center;color:#888;padding:40px 0;')); return;
+    listDiv.appendChild(eventTextElement('p', 'No events to display', 'text-align:center;color:var(--text-6);padding:40px 0;')); return;
   }
   const list = document.createElement('div'); list.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
   events.forEach(event => {
     const startTime = new Date(event.start_time);
     const cameraName = String(event.camera_name ?? ''); const startTimeStr = String(event.start_time ?? '');
     const item = document.createElement('div'); item.className = 'event-item';
-    item.style.cssText = 'background:#2a2a2a;padding:15px;border-radius:6px;border-left:4px solid #4CAF50;transition:transform 0.2s,box-shadow 0.2s;';
+    item.style.cssText = 'background:var(--bg-surface);padding:15px;border-radius:6px;border-left:4px solid var(--accent);transition:transform 0.2s,box-shadow 0.2s;';
     const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:space-between;align-items:start;gap:15px;';
     const details = document.createElement('div'); details.style.flex = '1';
     const heading = document.createElement('div'); heading.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:8px;';
     const marker = document.createElement('div'); marker.style.cssText = 'font-size:20px;line-height:1;'; marker.appendChild(iconElement(eventIconName(event.label), 'icon-lg')); heading.appendChild(marker);
-    heading.appendChild(eventTextElement('div', event.label || 'Event', 'font-size:16px;font-weight:bold;color:#4CAF50;'));
-    heading.appendChild(eventTextElement('div', event.id, 'font-size:11px;color:#666;background:#1a1a1a;padding:3px 8px;border-radius:3px;'));
+    heading.appendChild(eventTextElement('div', event.label || 'Event', 'font-size:16px;font-weight:bold;color:var(--accent);'));
+    heading.appendChild(eventTextElement('div', event.id, 'font-size:11px;color:var(--text-8);background:var(--bg-page);padding:3px 8px;border-radius:3px;'));
     details.appendChild(heading);
-    const camera = eventIconLine('div', 'video', 'Camera: ', 'font-size:14px;color:#ccc;margin-bottom:3px;');
+    const camera = eventIconLine('div', 'video', 'Camera: ', 'font-size:14px;color:var(--text-2);margin-bottom:3px;');
     camera.appendChild(eventTextElement('strong', cameraName)); details.appendChild(camera);
-    details.appendChild(eventIconLine('div', 'clock', `${startTime.toLocaleDateString()} at ${startTime.toLocaleTimeString()}`, 'font-size:13px;color:#888;'));
-    details.appendChild(eventIconLine('div', 'timer', `Duration: ${event.duration_seconds || event.duration || 0} seconds`, 'font-size:13px;color:#888;margin-top:3px;'));
+    details.appendChild(eventIconLine('div', 'clock', `${startTime.toLocaleDateString()} at ${startTime.toLocaleTimeString()}`, 'font-size:13px;color:var(--text-6);'));
+    details.appendChild(eventIconLine('div', 'timer', `Duration: ${event.duration_seconds || event.duration || 0} seconds`, 'font-size:13px;color:var(--text-6);margin-top:3px;'));
     const actions = document.createElement('div'); actions.style.flexShrink = '0';
     const button = eventIconLine('button', 'monitor-play', 'View Recording', 'white-space:nowrap;');
     button.type = 'button'; button.className = 'btn btn-small';

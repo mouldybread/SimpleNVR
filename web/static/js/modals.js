@@ -328,9 +328,9 @@ function createCameraSettingsModal() {
                 </div>
                 
                 <!-- Cleanup Results Display -->
-                <div id="modal-cleanup-results" style="display: none; background: #1f1f1f; padding: 15px; margin: 15px 0; border-radius: 8px; border-left: 4px solid #4CAF50;">
-                    <h4 style="margin: 0 0 10px 0; color: #4CAF50;">${iconSvgMarkup('check')} Cleanup Complete</h4>
-                    <p id="modal-cleanup-results-text" style="margin: 0; color: #ccc;"></p>
+                <div id="modal-cleanup-results" style="display: none; background: var(--bg-panel); padding: 15px; margin: 15px 0; border-radius: 8px; border-left: 4px solid var(--accent);">
+                    <h4 style="margin: 0 0 10px 0; color: var(--accent);">${iconSvgMarkup('check')} Cleanup Complete</h4>
+                    <p id="modal-cleanup-results-text" style="margin: 0; color: var(--text-2);"></p>
                 </div>
 
                 <div class="config-subsection">
