@@ -106,15 +106,16 @@ def sh(args):
     r = subprocess.run(args, capture_output=True, timeout=60)
     return r.returncode, r.stdout.decode(), r.stderr.decode()[-300:]
 
-def run_one(cl, s, mode, day, evidence):
-    req = dict(camera_id=cam_id(s), start_time=iso(day, s["req"][0]), end_time=iso(day, s["req"][1]), mode=mode)
-    st, hd, body = cl.post_json("/api/exports/create", req)
-    rec = dict(scenario=s["name"], mode=mode, http_status=st,
-               plan_status=hd.get("x-export-plan-status"), message=body.decode("utf-8", "replace")[:300].strip())
-    if st != 202:
-        rec["outcome"] = f"{st}:{rec['plan_status'] or '-'}"
-        return rec
-    view = json.loads(body)
+def create_with_retry(cl, req):
+    # 429 means export capacity is exhausted; honour Retry-After a few times.
+    for _ in range(6):
+        st, hd, body = cl.post_json("/api/exports/create", req)
+        if st != 429:
+            break
+        time.sleep(int(hd.get("retry-after", "5")))
+    return st, hd, body
+
+def finish_job(cl, s, mode, rec, view, evidence):
     rec["saved_start"], rec["saved_end"] = view.get("saved_start"), view.get("saved_end")
     deadline = time.monotonic() + 120
     while view.get("state") in ("queued", "preparing") and time.monotonic() < deadline:
@@ -138,6 +139,24 @@ def run_one(cl, s, mode, day, evidence):
     rec["outcome"] = "ready-BAD-OUTPUT" if bad else "ready"
     return rec
 
+def run_one(cl, s, mode, day, evidence):
+    req = dict(camera_id=cam_id(s), start_time=iso(day, s["req"][0]), end_time=iso(day, s["req"][1]), mode=mode)
+    st, hd, body = create_with_retry(cl, req)
+    rec = dict(scenario=s["name"], mode=mode, http_status=st,
+               plan_status=hd.get("x-export-plan-status"), message=body.decode("utf-8", "replace")[:300].strip())
+    if st == 429:
+        rec["outcome"] = "harness-429"
+        return rec
+    if st != 202:
+        rec["outcome"] = f"{st}:{rec['plan_status'] or '-'}"
+        return rec
+    view = json.loads(body)
+    try:
+        return finish_job(cl, s, mode, rec, view, evidence)
+    finally:
+        # Release the job so later scenarios are not starved of capacity.
+        cl.post_json("/api/exports/cancel", {"id": view["id"]})
+
 def probe(a):
     cl = Client(a.origin)
     cl.login(a.user, os.environ["SIMPLENVR_PROBE_PASSWORD"])
@@ -152,7 +171,9 @@ def probe(a):
             r["matches"] = None if exp is None else r["outcome"] == exp
             pair[mode] = r
             rows.append(r)
-            if s["control"] and r["matches"] is False:
+            if r["outcome"] == "harness-429":
+                failed_controls.append(f"{s['name']}/{mode}: export capacity still exhausted after retries; result not trustworthy")
+            elif s["control"] and r["matches"] is False:
                 failed_controls.append(f"{s['name']}/{mode}: got {r['outcome']}, want {exp}")
         if pair["copy"]["outcome"] != "ready" and pair["accurate"]["outcome"] == "ready":
             repro.append(s["name"])
@@ -163,7 +184,7 @@ def probe(a):
         md.append(f"| {r['scenario']} | {r['mode']} | `{r['outcome']}` | {r['plan_status'] or ''} | "
                   f"{r['expected'] or ''} | {m} | {notes[r['scenario']]} |")
     md += ["", "Copy-only failures (issue signature: Copy fails, Accurate succeeds): " + (", ".join(repro) or "none")]
-    md += ["Control failures: " + ("; ".join(failed_controls) or "none")]
+    md += ["Control or harness failures: " + ("; ".join(failed_controls) or "none")]
     (Path(a.evidence) / "report.json").write_text(json.dumps(
         dict(rows=rows, copy_only_failures=repro, failed_controls=failed_controls), indent=2))
     (Path(a.evidence) / "summary.md").write_text("\n".join(md) + "\n")
