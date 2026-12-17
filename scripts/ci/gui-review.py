@@ -10,6 +10,7 @@ and clear dialogs are hidden before each picture, so those areas are never compa
 
 Usage: gui-review.py OUT_DIR SCHEMES LABEL=IMAGE [LABEL=IMAGE]
   SCHEMES   dark, light or both (the browser colour scheme)
+  THEME     (environment variable) system, light or dark: the saved choice of the header switch, set before each page loads
   The first LABEL=IMAGE is the candidate, the second (optional) is the baseline.
 '''
 import datetime
@@ -46,6 +47,10 @@ MASK_CSS = ('video { visibility: hidden !important; } '
             '#delete-code, #delete-cameras-code, #clear-events-code { visibility: hidden !important; }')
 
 
+# The saved theme choice. The header switch keeps it in localStorage; system leaves it unset.
+THEME = os.environ.get('THEME', 'system')
+
+
 def ready(page, origin):
     page.goto(origin + '/', wait_until='load')
     page.wait_for_function('typeof allCameras !== "undefined" && allCameras.length === %d' % len(snap.CAMERAS))
@@ -58,6 +63,8 @@ def shoot(origin, password, day, scheme, folder, notes):
         context = browser.new_context(ignore_https_errors=True, timezone_id='UTC', viewport=snap.VIEWPORT,
                                       color_scheme=scheme, device_scale_factor=1)
         context.set_default_timeout(30000)
+        if THEME in ('light', 'dark'):
+            context.add_init_script("try { localStorage.setItem('simplenvr-theme', '%s'); } catch (e) {}" % THEME)
         page = context.new_page()
         page.on('pageerror', lambda error: notes.append('page error: ' + str(error)[:300]))
         page.goto(origin + '/auth/login')
@@ -141,7 +148,7 @@ def main():
     out = Path(sys.argv[1])
     schemes = ['dark', 'light'] if sys.argv[2] == 'both' else [sys.argv[2]]
     trees = [arg.split('=', 1) for arg in sys.argv[3:5]]
-    summary = ['# GUI review pictures', '', 'Candidate: `%s`. Schemes: %s.' % (trees[0][0], ', '.join(schemes)), '']
+    summary = ['# GUI review pictures', '', 'Candidate: `%s`. Schemes: %s. Saved theme: %s.' % (trees[0][0], ', '.join(schemes), THEME), '']
     for label, image in trees:
         for note in run_tree(label, image, schemes, out):
             summary.append('- %s: %s' % (label, note))
