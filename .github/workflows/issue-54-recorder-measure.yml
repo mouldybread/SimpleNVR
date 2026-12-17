@@ -6,7 +6,7 @@ on:
     branches: [fix/timeline-chunk-gaps-b4e-measure]
     paths:
       - .github/workflows/issue-54-recorder-measure.yml
-      - cmd/simplenvr/continuous_measure_test.go
+      - cmd/simplenvr/continuous_*.go
 
 permissions:
   contents: read
