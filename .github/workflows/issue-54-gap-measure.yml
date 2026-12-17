@@ -31,11 +31,12 @@ jobs:
           tar xzf mediamtx.tgz mediamtx
       - name: Start RTSP server and synthetic camera
         run: |
-          ./mediamtx > mediamtx.log 2>&1 &
+          printf 'paths:\n  all_others:\n' > mediamtx-measure.yml
+          ./mediamtx mediamtx-measure.yml > mediamtx.log 2>&1 &
           sleep 2
           G=$(( 25 * ${{ matrix.gop }} ))
           ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=25 \
-            -c:v libx264 -preset ultrafast -tune zerolatency -g $G -keyint_min $G -sc_threshold 0 \
+            -c:v libx264 -pix_fmt yuv420p -preset ultrafast -tune zerolatency -g $G -keyint_min $G -sc_threshold 0 \
             -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/cam > publisher.log 2>&1 &
           ready=0
           for i in $(seq 1 30); do
