@@ -42,7 +42,7 @@ Files not yet read in full: `esphome-settings.js`, `filesystem-ceiling.js`, and 
 
 ### Variables
 
-Names are by role. In the dark set each variable has the exact value used today. Several roles share one dark value on purpose (for example `--bg-control`, `--bg-hover` and `--bg-card` are all `#333`); they split in the light set. Do not merge roles in CP0.
+Names are by role. In the dark set each variable has the exact value used today. Several roles share one dark value on purpose (for example `--bg-control`, `--bg-hover`, `--border` and `--tl-tick-minor` are all `#333`); they split in the light set. Do not merge roles in CP0.
 
 | Variable | Dark | Light | Used for |
 |---|---|---|---|
@@ -121,7 +121,7 @@ The order differs from the suggested one: the light set (CP4) comes after all in
 ### CP2: timeline canvas
 
 - `renderTimeline()` reads the theme: background, ticks, labels, playhead, event line, marker, badge. Redraw on `themechange` and on the `matchMedia` change event. White icon stroke stays.
-- Files: `web/static/js/playback-canvas.js`, `tests/frontend/timeline-canvas.cjs` (lines 31 and 69 assert `#fff`), `web/static/style.css` (`--tl-*` already defined in CP0).
+- Files: `web/static/js/playback-canvas.js`, `tests/frontend/timeline-canvas.cjs` (lines 31 and 69 assert `#fff`; both still hold, because the test fake has no computed style and the canvas falls back to the dark literals; new asserts cover the fallback, the light values and the redraw), `web/static/style.css` (`--tl-*` already defined in CP0).
 - Risks: the test fake has no `getComputedStyle`; the redraw loop; reading a variable before the stylesheet loads; the 8 px icon on a darker marker disc.
 
 ### CP3: login page

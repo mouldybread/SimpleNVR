@@ -10,11 +10,11 @@ class Element {
  remove(){if(this.parent){this.parent.children=this.parent.children.filter(child=>child!==this);this.parent=null;}}
 }
 const body=new Element('body');
-const listeners={},rectangles=[],labels=[],lines=[],iconStrokes=[],timers=new Map(),seeks=[];let timerID=0,path=[];
-const ctx={fillRect(...a){rectangles.push(a);},fillText(s){labels.push(s);},measureText(s){return {width:s.length*5};},beginPath(){path=[];},moveTo(...a){path.push(a);},lineTo(...a){path.push(a);},stroke(shape){if(shape){iconStrokes.push({d:shape.d,color:this.strokeStyle,width:this.lineWidth});return;}lines.push({color:this.strokeStyle,path:[...path]});},arc(){},fill(){},save(){},restore(){},translate(){},scale(){}};
+const listeners={},rectangles=[],labels=[],lines=[],iconStrokes=[],timers=new Map(),seeks=[],fills=[],textColors=[],markerFills=[],docListeners={},mediaListeners={};let timerID=0,path=[];
+const ctx={fillRect(...a){rectangles.push(a);fills.push(this.fillStyle);},fillText(s){labels.push(s);textColors.push(this.fillStyle);},measureText(s){return {width:s.length*5};},beginPath(){path=[];},moveTo(...a){path.push(a);},lineTo(...a){path.push(a);},stroke(shape){if(shape){iconStrokes.push({d:shape.d,color:this.strokeStyle,width:this.lineWidth});return;}lines.push({color:this.strokeStyle,path:[...path]});},arc(){},fill(){markerFills.push(this.fillStyle);},save(){},restore(){},translate(){},scale(){}};
 const rect={left:10,top:20,width:500,height:170};
 const canvas={offsetWidth:1000,width:1000,height:85,style:{},getContext(){return ctx;},getBoundingClientRect(){return rect;},addEventListener(k,fn){listeners[k]=fn;}};
-const context=vm.createContext({console,document:{readyState:'loading',body,createElement:tag=>new Element(tag),createElementNS:(ns,tag)=>new Element(tag),addEventListener(){},getElementById:id=>id==='timeline-canvas'?canvas:null},window:{},Path2D:class{constructor(d){this.d=d;}},setTimeout(fn,delay){const id=++timerID;timers.set(id,{fn,delay});return id;},clearTimeout(id){timers.delete(id);}});
+const context=vm.createContext({console,document:{readyState:'loading',body,createElement:tag=>new Element(tag),createElementNS:(ns,tag)=>new Element(tag),addEventListener(type,fn){docListeners[type]=fn;},getElementById:id=>id==='timeline-canvas'?canvas:null},window:{matchMedia:()=>({addEventListener(type,fn){mediaListeners[type]=fn;}})},Path2D:class{constructor(d){this.d=d;}},setTimeout(fn,delay){const id=++timerID;timers.set(id,{fn,delay});return id;},clearTimeout(id){timers.delete(id);}});
 for(const file of ['web/static/js/icons.js','web/static/js/events.js','web/static/js/timeline-geometry.js','web/static/js/playback-state.js','web/static/js/playback-camera-date.js','web/static/js/playback-timeline-load.js','web/static/js/playback-canvas.js','web/static/js/playback-seek-session.js','web/static/js/playback-video-controls.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
 const run=code=>vm.runInContext(code,context);context.performSeek=time=>seeks.push(time.getTime());
 function flush(){for(const [id,timer] of [...timers])if(timer.delay===100){timers.delete(id);timer.fn();}}
@@ -77,4 +77,31 @@ hover(event);assert.equal(body.children.length,1);listeners.mouseleave();assert.
 rect.width=0;const count=seeks.length;click(0.5);assert.equal(seeks.length,count);
 const page=fs.readFileSync('web/templates/index.html','utf8'),scripts=[...page.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match=>match[1]);
 assert.equal(scripts.filter(src=>src==='/static/js/timeline-geometry.js').length,1);assert.ok(scripts.indexOf('/static/js/timeline-geometry.js')<scripts.indexOf('/static/js/playback-state.js'));
+{
+ // Theme: with no computed style the dark literals are drawn; with a computed style the variables are drawn.
+ const css=fs.readFileSync('web/static/style.css','utf8'),flat=s=>String(s).replace(/\s+/g,'').toLowerCase();
+ const darkValue=name=>{const found=new RegExp('(^|[\\s;{])'+name+':\\s*([^;]+);').exec(css);assert.ok(found,name+' is defined in style.css');return found[2];};
+ const names={bg:'--tl-bg',tickMajor:'--tl-tick-major',tickMinor:'--tl-tick-minor',label:'--tl-label',playhead:'--tl-playhead',accent:'--accent',accentLine:'--accent-shadow',danger:'--danger',onFill:'--on-fill'};
+ const fallback=run('timelineTheme()');
+ for(const [key,name] of Object.entries(names)) assert.equal(flat(fallback[key]),flat(darkValue(name)),key+' fallback equals the dark value of '+name);
+ const light={'--tl-bg':'#ffffff','--tl-tick-major':'#7a818a','--tl-tick-minor':'#d0d5db','--tl-label':'#545c65','--tl-playhead':'#14181c','--accent':'#256b29','--accent-shadow':'rgba(37,107,41,0.3)','--danger':'#bd2222','--on-fill':'#ffffff'};
+ context.document.documentElement={};context.getComputedStyle=()=>({getPropertyValue:name=>' '+(light[name]||'')+' '});
+ run(`currentDate=new Date(2026,10,10);timelineZoomLevel=1;timelineOffset=0;timelineSegments=[];`);
+ const view=run('timelineViewport()'),msPerPx=(view.dayEnd-view.dayStart)/canvas.width,base=view.dayStart+10*3600000;
+ const pair=[0,3].map(px=>({label:'Custom',camera_name:'c',start_time:new Date(base+px*msPerPx).toISOString(),duration_seconds:5}));
+ run(`timelineEvents=${JSON.stringify(pair)};currentTimePosition=${base};`);
+ const draw=()=>{fills.length=0;textColors.length=0;markerFills.length=0;lines.length=0;iconStrokes.length=0;context.renderTimeline();};
+ draw();
+ assert.equal(fills[0],'#ffffff','background reads --tl-bg');
+ for(const color of ['#7a818a','#d0d5db','#14181c','rgba(37,107,41,0.3)']) assert.ok(lines.some(line=>line.color===color),'a line is drawn in '+color);
+ assert.equal(lines.some(line=>line.color==='#fff'),false,'no dark literal is left in light');
+ assert.ok(textColors.includes('#545c65'),'tick labels read --tl-label');assert.ok(textColors.includes('#ffffff'),'the badge count reads --on-fill');
+ assert.ok(markerFills.includes('#256b29'),'the marker reads --accent');assert.ok(markerFills.includes('#bd2222'),'the badge reads --danger');
+ assert.ok(iconStrokes.length>0&&iconStrokes.every(stroke=>stroke.color==='#fff'),'icons stay white in light');
+ assert.equal(typeof docListeners.themechange,'function','themechange is listened for');
+ light['--tl-bg']='#fafafa';fills.length=0;docListeners.themechange();assert.equal(fills[0],'#fafafa','themechange redraws the timeline');
+ assert.equal(typeof mediaListeners.change,'function','a change of the system setting is listened for');
+ light['--tl-bg']='#f0f0f0';fills.length=0;mediaListeners.change();assert.equal(fills[0],'#f0f0f0','a change of the system setting redraws the timeline');
+ delete context.getComputedStyle;delete context.document.documentElement;draw();assert.equal(fills[0],'#1a1a1a','dark literals return when there is no computed style');
+}
 console.log('Real-script timeline canvas regressions passed in '+process.env.TZ);
