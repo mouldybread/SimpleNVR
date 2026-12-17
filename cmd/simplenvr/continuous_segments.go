@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// Issue 54, batch B4b. The core of the recorder that replaces one FFmpeg per chunk with one long-lived
-// FFmpeg that cuts files with the segment muxer. It is not wired into the recorder yet (B4c does that).
+// Issue 54. The core of the recorder that replaces one FFmpeg per chunk with one long-lived FFmpeg that cuts
+// files with the segment muxer (continuous_session.go runs it).
 //
 // FFmpeg writes every segment to a root-level file named by its own strftime pattern,
 // <YYYYMMDD_HHMMSS>_<label>.mp4.tmp. That is the shape startup recovery already adopts after a crash
@@ -54,11 +54,13 @@ func parseContinuousSegmentRow(record []string) (continuousSegmentRow, error) {
 	return continuousSegmentRow{Path: record[0], Begin: begin, End: end}, nil
 }
 
-// continuousSegment is a closed segment that is ready to be published.
+// continuousSegment is a closed segment that is ready to be published. Partial marks a file that was closed
+// because the session was interrupted, so it is shorter than requested.
 type continuousSegment struct {
 	Path       string
 	Start, End time.Time
 	Label      string
+	Partial    bool
 }
 
 // newContinuousSegment accepts only a file named by continuousSegmentPattern(label). Any directory part of
@@ -114,7 +116,7 @@ func readContinuousSegmentList(r io.Reader, cameraDir, label string, handle func
 
 // continuousSegmentPublisher publishes closed segments one at a time, in order, on its own goroutine, so the
 // reader of FFmpeg's segment list never waits for validation or the disk. When the queue is full submit
-// returns false and the caller leaves the file where it is; startup recovery adopts it.
+// returns false and the caller leaves the file where it is; recovery adopts it.
 type continuousSegmentPublisher struct {
 	mu      sync.Mutex
 	closed  bool
@@ -167,8 +169,8 @@ func (p *continuousSegmentPublisher) close() {
 }
 
 // publishContinuousSegment validates a closed segment and publishes it under its stamped name, with the same
-// lease and finalize deadline that recordSegment uses. It keeps working after ctx is cancelled so that the
-// file open at shutdown is still published. A failed segment is left for startup recovery unless it is empty.
+// lease and finalize deadline that the old per-chunk recorder used. It keeps working after ctx is cancelled so
+// that the file open at shutdown is still published. A failed segment is left for recovery unless it is empty.
 func publishContinuousSegment(ctx context.Context, cameraDir string, segment continuousSegment) error {
 	finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordingFinalizeGrace)
 	defer cancel()
@@ -178,7 +180,7 @@ func publishContinuousSegment(ctx context.Context, cameraDir string, segment con
 			return err
 		}
 		defer lease.release()
-		_, err = publishStampedRecordingLeased(finalizeCtx, lease, segment.Path, cameraDir, segment.Start, segment.End, segment.Label, false)
+		_, err = publishStampedRecordingLeased(finalizeCtx, lease, segment.Path, cameraDir, segment.Start, segment.End, segment.Label, segment.Partial)
 		return err
 	}()
 	if err != nil {
