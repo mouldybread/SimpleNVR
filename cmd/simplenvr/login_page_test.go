@@ -3,8 +3,10 @@ package main
 import (
  "crypto/sha256"
  "encoding/base64"
+ "math"
  "net/http"
  "net/http/httptest"
+ "strconv"
  "strings"
  "testing"
 )
@@ -25,6 +27,53 @@ func TestThemedLoginDocumentAndPolicy(t *testing.T) {
   if !strings.Contains(policy,rule) { t.Errorf("missing policy rule %q",rule) }
  }
  if strings.Contains(policy,"unsafe-inline") { t.Fatal("inline styles must use a hash") }
+}
+
+func TestThemedLoginFollowsSystemSetting(t *testing.T) {
+ css := themedLoginCSS
+ if !strings.Contains(css,"html { color-scheme: dark light; }") { t.Error("the login page must declare both colour schemes") }
+ marker := "@media (prefers-color-scheme: light) {"
+ start := strings.Index(css,marker)
+ if start < 0 { t.Fatal("missing light colour scheme block") }
+ dark, light := css[:start], css[start:]
+ for _, rule := range []string{"background: #1a1a1a; color: #fff;", "background: #2a2a2a; border: 1px solid #444;", "background: #333; color: #fff; border: 1px solid #555;", "background: #4CAF50; color: #fff;", "button:hover { background: #45a049; }", "outline: 2px solid #4CAF50;"} {
+  if !strings.Contains(dark,rule) { t.Errorf("dark rule changed or moved: %q",rule) }
+ }
+ for name, page := range map[string]string{"login": themedLoginHTML, "setup": firstRunHTML} {
+  if !strings.Contains(page,marker) { t.Errorf("%s page has no light colour scheme block",name) }
+ }
+ for _, pair := range []struct{name, foreground, background string; need float64}{
+  {"text on page", "#14181c", "#f3f4f6", 4.5},
+  {"label on card", "#30363d", "#ffffff", 4.5},
+  {"input text", "#14181c", "#ffffff", 4.5},
+  {"button text", "#ffffff", "#256b29", 4.5},
+  {"button text on hover", "#ffffff", "#1b5e20", 4.5},
+  {"input border", "#7a818a", "#ffffff", 3},
+  {"focus ring on page", "#256b29", "#f3f4f6", 3},
+  {"focus ring on card", "#256b29", "#ffffff", 3},
+ } {
+  if !strings.Contains(light,pair.foreground) || !strings.Contains(light,pair.background) { t.Errorf("%s: %s or %s is not in the light block",pair.name,pair.foreground,pair.background) }
+  if ratio := contrastRatio(t,pair.foreground,pair.background); ratio < pair.need { t.Errorf("%s: contrast %.2f is below %.1f",pair.name,ratio,pair.need) }
+ }
+}
+
+func relativeLuminance(t *testing.T, hex string) float64 {
+ t.Helper()
+ value, err := strconv.ParseUint(strings.TrimPrefix(hex,"#"),16,32)
+ if err != nil || len(hex) != 7 { t.Fatalf("bad colour %q",hex) }
+ channel := func(shift uint) float64 {
+  c := float64((value>>shift)&0xff) / 255
+  if c <= 0.03928 { return c / 12.92 }
+  return math.Pow((c+0.055)/1.055,2.4)
+ }
+ return 0.2126*channel(16) + 0.7152*channel(8) + 0.0722*channel(0)
+}
+
+func contrastRatio(t *testing.T, a, b string) float64 {
+ t.Helper()
+ la, lb := relativeLuminance(t,a), relativeLuminance(t,b)
+ if la < lb { la, lb = lb, la }
+ return (la+0.05)/(lb+0.05)
 }
 
 func TestThemedLoginPassesOtherRequestsThrough(t *testing.T) {

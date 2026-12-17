@@ -136,7 +136,7 @@
         usage.textContent = 'Checking filesystem usage...';
 
         const note = document.createElement('p');
-        note.style.cssText = 'margin: 8px 0 0 0; color: #ccc;';
+        note.style.cssText = 'margin: 8px 0 0 0; color: var(--text-2);';
         note.textContent = 'This percentage covers the whole recordings filesystem, including data that is not SimpleNVR media.';
 
         row.append(label, input, button, usage);

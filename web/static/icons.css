@@ -1,13 +1,11 @@
-/* Vector icons. Colour comes from --icon-color (white on the current dark interface).
-   Light theme (#60): override the variable, for example [data-theme="light"] { --icon-color: #1f1f1f; } */
-:root { --icon-color: #fff; }
+/* Vector icons. Colour comes from --icon-color, which is set with the other theme variables at the top of style.css (docs/specs/theme.md, #60). */
 .icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; color: var(--icon-color); }
 .icon-lg { width: 24px; height: 24px; }
 .icon-sm { width: 0.875em; height: 0.875em; }
 
 /* Brand mark and header buttons (CP1). */
 h1 > .icon { margin-right: 0.2em; }
-.header-icon-box button:hover .icon, .header-icon-box button:focus-visible .icon { color: #4CAF50; }
+.header-icon-box button:hover .icon, .header-icon-box button:focus-visible .icon { color: var(--accent); }
 
 /* Toggle buttons show one of two icons, chosen by data-state. */
 #play-pause[data-state="paused"] .icon-state-playing,
@@ -18,3 +16,8 @@ h1 > .icon { margin-right: 0.2em; }
 /* Toasts, camera list drag handle and camera dropdown caret (CP3). */
 .toast-icon { display: flex; align-items: center; }
 .drag-handle .icon, .dropdown-arrow .icon { display: block; }
+
+/* Theme switch (CP5): the button shows the icon for the current choice. No data-theme means System. */
+.icon-theme-light, .icon-theme-dark { display: none; }
+:root[data-theme="light"] .icon-theme-system, :root[data-theme="dark"] .icon-theme-system { display: none; }
+:root[data-theme="light"] .icon-theme-light, :root[data-theme="dark"] .icon-theme-dark { display: inline; }

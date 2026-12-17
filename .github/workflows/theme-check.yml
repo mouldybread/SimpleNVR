@@ -1,0 +1,66 @@
+name: Theme check
+
+# Opens the web interface in Chrome and checks the light and dark theme (#60, docs/specs/theme.md). Unlike
+# "GUI review pictures" it passes or fails: see scripts/ci/theme-check.py for the list of checks.
+#
+# It runs only when a pull request changes the web interface (web/), the sign-in page
+# (cmd/simplenvr/login_page.go), the example cameras it uses (docs/fixtures/) or the check itself. It can also be
+# run by hand (Actions, Theme check, Run workflow, pick the branch). It uses the same example cameras and app
+# start-up as the GUI snapshot workflow, uses no secrets, and can only read the repository. It is not a required
+# check. The pictures of each state are an artifact on the run, and the list of checks is on the run summary.
+
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'cmd/simplenvr/login_page.go'
+      - 'docs/fixtures/**'
+      - 'scripts/ci/theme-check.py'
+      - 'scripts/ci/gui-snapshot.py'
+      - '.github/workflows/theme-check.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: theme-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the light and dark theme in Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build the runtime image
+        run: docker build -t simplenvr-theme-check .
+
+      - name: Install pinned Chrome tooling
+        run: |
+          python3 -m venv ${RUNNER_TEMP}/theme-venv
+          . ${RUNNER_TEMP}/theme-venv/bin/activate
+          python -m pip install 'playwright==1.56.0'
+          python -m playwright install --with-deps chrome
+
+      - name: Check the theme
+        run: ${RUNNER_TEMP}/theme-venv/bin/python scripts/ci/theme-check.py theme-out simplenvr-theme-check
+
+      - name: Show the checks on the run summary
+        if: ${{ always() }}
+        run: |
+          if [ -f theme-out/summary.md ]; then cat theme-out/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload the pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: theme-check
+          path: theme-out
+          if-no-files-found: warn
+          retention-days: 14

@@ -57,10 +57,35 @@ function drawTimelineIcon(ctx,name,x,y,size) {
   ICON_PATHS[name].forEach(d=>ctx.stroke(new Path2D(d)));
   ctx.restore();
 }
+// Canvas drawing cannot use CSS variables directly, so the timeline reads them from the root element. The
+// fallback is the dark set. It is used when the page has no computed style (the test fake) or a variable is empty.
+const TIMELINE_THEME_FALLBACK={bg:'#1a1a1a',tickMajor:'#555',tickMinor:'#333',label:'#888',playhead:'#fff',accent:'#4CAF50',accentLine:'rgba(76, 175, 80, 0.3)',danger:'#f44336',onFill:'#fff'};
+const TIMELINE_THEME_VARIABLES={bg:'--tl-bg',tickMajor:'--tl-tick-major',tickMinor:'--tl-tick-minor',label:'--tl-label',playhead:'--tl-playhead',accent:'--accent',accentLine:'--accent-shadow',danger:'--danger',onFill:'--on-fill'};
+function timelineTheme() {
+  const theme={...TIMELINE_THEME_FALLBACK};
+  if (typeof getComputedStyle!=='function' || typeof document!=='object' || !document || !document.documentElement) return theme;
+  let style=null; try {style=getComputedStyle(document.documentElement);} catch (_) {return theme;}
+  if (!style || typeof style.getPropertyValue!=='function') return theme;
+  Object.keys(TIMELINE_THEME_VARIABLES).forEach(key=>{const value=String(style.getPropertyValue(TIMELINE_THEME_VARIABLES[key])||'').trim();if (value) theme[key]=value;});
+  return theme;
+}
+function redrawTimelineTheme() {
+  if (typeof document!=='object' || !document || typeof document.getElementById!=='function' || !document.getElementById('timeline-canvas')) return;
+  try {renderTimeline();} catch (error) {console.error('Timeline redraw after a theme change failed:',error);}
+}
+// The theme switch fires themechange on the document; a change of the system setting reaches the media query.
+function setupTimelineTheme() {
+  if (typeof document==='object' && document && typeof document.addEventListener==='function') document.addEventListener('themechange',redrawTimelineTheme);
+  if (typeof window==='object' && window && typeof window.matchMedia==='function') {
+    const query=window.matchMedia('(prefers-color-scheme: light)');
+    if (query && typeof query.addEventListener==='function') query.addEventListener('change',redrawTimelineTheme);
+  }
+}
+setupTimelineTheme();
 function renderTimeline() {
   const canvas=document.getElementById('timeline-canvas'); if (!canvas) return;
   const ctx=canvas.getContext('2d'),width=canvas.width=canvas.offsetWidth,height=canvas.height=85,viewport=timelineViewport();
-  ctx.fillStyle='#1a1a1a'; ctx.fillRect(0,0,width,height); ctx.lineWidth=1;
+  const theme=timelineTheme();ctx.fillStyle=theme.bg; ctx.fillRect(0,0,width,height); ctx.lineWidth=1;
   ctx.font='10px monospace'; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
   const steps=viewport.visibleHours>=12?[2,1]:viewport.visibleHours>=4?[1,0.5]:viewport.visibleHours>=2?[0.5,1/6]:[1/6,1/60];
   function ticks(step,major) {
@@ -68,22 +93,22 @@ function renderTimeline() {
     for (let index=Math.ceil((viewport.start-viewport.dayStart)/stepMs);;index++) {
       const time=viewport.dayStart+index*stepMs; if (time>viewport.end) break;
       const x=TimelineGeometry.fractionAt(time,viewport)*width;
-      ctx.strokeStyle=major?'#555':'#333';ctx.beginPath();ctx.moveTo(x,major?0:height-10);ctx.lineTo(x,height);ctx.stroke();
+      ctx.strokeStyle=major?theme.tickMajor:theme.tickMinor;ctx.beginPath();ctx.moveTo(x,major?0:height-10);ctx.lineTo(x,height);ctx.stroke();
       if (major) {
         const label=TimelineGeometry.label(time),labelWidth=ctx.measureText(label).width;
-        if (x+2>=previousLabelRight+6 && x+2+labelWidth<=width) {ctx.fillStyle='#888';ctx.fillText(label,x+2,12);previousLabelRight=x+2+labelWidth;}
+        if (x+2>=previousLabelRight+6 && x+2+labelWidth<=width) {ctx.fillStyle=theme.label;ctx.fillText(label,x+2,12);previousLabelRight=x+2+labelWidth;}
       }
     }
   }
   ticks(steps[1],false);ticks(steps[0],true);
   timelineEventClusters(timelineEvents,viewport,width).forEach(cluster=>{
     const x=cluster.x,y=23,first=cluster.events[0],count=cluster.events.length;
-    ctx.strokeStyle='rgba(76, 175, 80, 0.3)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,30);ctx.lineTo(x,height);ctx.stroke();
-    ctx.fillStyle='#4CAF50';ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle=theme.accentLine;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,30);ctx.lineTo(x,height);ctx.stroke();
+    ctx.fillStyle=theme.accent;ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fill();
     drawTimelineIcon(ctx,eventIconName(first.label),x,y,8);ctx.textAlign='center';ctx.textBaseline='middle';
     if (count>1) {
-      ctx.fillStyle='#f44336';ctx.beginPath();ctx.arc(x+7,y-7,6,0,Math.PI*2);ctx.fill();
-      ctx.font='bold 9px Arial';ctx.fillStyle='#fff';ctx.fillText(count>99?'99+':String(count),x+7,y-7);
+      ctx.fillStyle=theme.danger;ctx.beginPath();ctx.arc(x+7,y-7,6,0,Math.PI*2);ctx.fill();
+      ctx.font='bold 9px Arial';ctx.fillStyle=theme.onFill;ctx.fillText(count>99?'99+':String(count),x+7,y-7);
     }
     cluster.events.forEach(event=>{event._canvasX=x;event._canvasY=y;event._radius=6;event._cluster=cluster.events;});
   });
@@ -94,7 +119,7 @@ function renderTimeline() {
   }));
   if (Number.isFinite(currentTimePosition) && currentTimePosition>=viewport.start && currentTimePosition<viewport.end) {
     const x=TimelineGeometry.fractionAt(currentTimePosition,viewport)*width;
-    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke();ctx.lineWidth=1;
+    ctx.strokeStyle=theme.playhead;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke();ctx.lineWidth=1;
   }
   // Keep the export range bar aligned with the timeline after zoom, pan or day changes.
   if (typeof renderExportRangeOverlay==='function') renderExportRangeOverlay();
