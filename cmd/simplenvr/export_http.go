@@ -144,8 +144,9 @@ func(s *exportJobHTTP)create(w http.ResponseWriter,r *http.Request,owner string)
  if err!=nil{var requestErr *exportPlanHTTPError
   // The two 422 reasons are told apart by X-Export-Plan-Status: unsafe-cut (no safe keyframe cut
   // within reach; Accurate can still export the range) and profile (the recordings differ in
-  // resolution or audio, which Accurate refuses too).
-  if errors.As(err,&requestErr){http.Error(w,requestErr.message,requestErr.status)}else if errors.Is(err,errCopyUnsafeCut) || errors.Is(err,errPreparedMediaProfile){message,kind:="Unsupported or incompatible export tracks","profile";if errors.Is(err,errCopyUnsafeCut){message,kind=errCopyUnsafeCut.Error(),"unsafe-cut"};w.Header().Set("X-Export-Plan-Status",kind);http.Error(w,message,422)}else if errors.Is(err,errExportPlanGap) || errors.Is(err,errExportPlanOverlap) || errors.Is(err,errExportInputLimit) || errors.Is(err,errExportPlanInvalid){writeExportPlanError(w,err)}else{writeRecordingIntervalError(w,r,err)};return
+  // resolution or audio, which Accurate refuses too). The only typed 422 the planner raises is the
+  // Copy extension limit (validateCopyExtension), which is an unsafe cut.
+  if errors.As(err,&requestErr){if requestErr.status==422{w.Header().Set("X-Export-Plan-Status","unsafe-cut")};http.Error(w,requestErr.message,requestErr.status)}else if errors.Is(err,errCopyUnsafeCut) || errors.Is(err,errPreparedMediaProfile){message,kind:="Unsupported or incompatible export tracks","profile";if errors.Is(err,errCopyUnsafeCut){message,kind=errCopyUnsafeCut.Error(),"unsafe-cut"};w.Header().Set("X-Export-Plan-Status",kind);http.Error(w,message,422)}else if errors.Is(err,errExportPlanGap) || errors.Is(err,errExportPlanOverlap) || errors.Is(err,errExportInputLimit) || errors.Is(err,errExportPlanInvalid){writeExportPlanError(w,err)}else{writeRecordingIntervalError(w,r,err)};return
  }
  saved.CameraID=req.CameraID;saved.Mode=req.Mode
  if requestedStart,parseErr:=time.Parse(time.RFC3339Nano,req.Start);parseErr==nil{saved.RequestStart=requestedStart.UTC().Format(time.RFC3339Nano)}
