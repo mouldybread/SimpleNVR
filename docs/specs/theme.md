@@ -11,7 +11,7 @@ The web interface and the login page follow the browser or system setting (`pref
 ## Decisions
 
 - Variables: every fixed colour in `web/static/style.css` and `web/static/icons.css` becomes a custom property set on `:root`. One dark set (the current values, byte for byte) and one light set.
-- Dark is the base. `:root` holds the dark set and `color-scheme: dark`. The light set applies in two places: inside `@media (prefers-color-scheme: light)` for `:root:not([data-theme="dark"])`, and for `:root[data-theme="light"]`. The two light blocks must be identical; a test in CP6 checks that.
+- Dark is the base. `:root` holds the dark set. `color-scheme` is added in CP4 together with the light set, because adding it earlier would change scrollbars and form controls in dark. The light set applies in two places: inside `@media (prefers-color-scheme: light)` for `:root:not([data-theme="dark"])`, and for `:root[data-theme="light"]`. The two light blocks must be identical; a test in CP6 checks that.
 - Order of work: the light set is switched on late (CP4), after every inline colour, the canvas and the login page can follow the theme. This way a half-converted light theme never reaches `main`.
 - Inline colours move to variables. `style="..."` attributes in templates and `style.cssText` strings in JS may use `var(--name)`. This works in every browser we support and keeps one source of truth. The login page is the exception (see below).
 - Video tiles stay dark in both themes: `.video-grid`, `.video-cell`, `.video-cell video`, `.video-label`, `.playback-video-container`, `.stream-container` and the "Select cameras" and "No Recording Available" messages inside the grid keep their current literal colours. They are listed in the inventory as KEEP.
@@ -81,7 +81,8 @@ Names are by role. In the dark set each variable has the exact value used today.
 | --icon-color | #fff | #14181c | all icons |
 | --backdrop | rgba(0,0,0,0.9) | rgba(0,0,0,0.5) | modal backdrop |
 | --tint-hover | rgba(255,255,255,0.05) | rgba(0,0,0,0.05) | section header hover |
-| --shadow | rgba(0,0,0,0.3) | rgba(0,0,0,0.18) | toast and modal shadows |
+| --shadow | rgba(0, 0, 0, 0.3) | rgba(0,0,0,0.18) | dropdown and toast shadows |
+| --shadow-modal | rgba(0,0,0,0.5) | rgba(0,0,0,0.25) | modal shadow |
 | --tl-bg | #1a1a1a | #ffffff | timeline canvas |
 | --tl-tick-major | #555 | #7a818a | canvas |
 | --tl-tick-minor | #333 | #d0d5db | canvas |
@@ -106,7 +107,7 @@ The order differs from the suggested one: the light set (CP4) comes after all in
 
 ### CP0: variables and the dark set (no visible change)
 
-- Add the dark set at the top of `style.css`, replace every CONVERT literal in `style.css` with `var(...)`, remove `:root { --icon-color }` from `icons.css`, and add the dark `--icon-color` to the set.
+- Add the dark set at the top of `style.css` (without `color-scheme`, which would change dark), replace every CONVERT literal in `style.css` with `var(...)`, remove `:root { --icon-color }` from `icons.css`, and add the dark `--icon-color` to the set.
 - Files: `web/static/style.css`, `web/static/icons.css`, `tests/frontend/icons.cjs` (line 69 asserts the old `--icon-color: #fff`; update), a new `tests/frontend/theme-variables.cjs` that checks every variable used is defined and that the dark set equals the old literals.
 - Risks: a missed literal; two roles that share a dark value but later split; `rgba()` values used with `var()` need the whole colour as one variable; `!important` rules in the disabled button block.
 
@@ -131,7 +132,7 @@ The order differs from the suggested one: the light set (CP4) comes after all in
 
 ### CP4: light set and `prefers-color-scheme`
 
-- Add the light set inside the media query for `:root:not([data-theme="dark"])` and the matching `:root[data-theme="light"]` block (the latter is unused until CP5 but keeps both blocks together). Add `color-scheme: light` there.
+- Add the light set inside the media query for `:root:not([data-theme="dark"])` and the matching `:root[data-theme="light"]` block (the latter is unused until CP5 but keeps both blocks together). Add `color-scheme: dark` to `:root` and `color-scheme: light` to the light blocks.
 - Files: `web/static/style.css`, `tests/frontend/theme-variables.cjs` (light set defines every variable the dark set defines, and every pair in `theme-contrast.md` reaches its ratio).
 - Risks: the light set is first visible here; any CONVERT literal missed earlier shows as a dark patch on light; form controls and scrollbars need `color-scheme`.
 
