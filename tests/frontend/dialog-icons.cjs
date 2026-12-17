@@ -42,7 +42,7 @@ function dropdownCaretIsAnIcon() {
 function hiddenSectionAndDeleteDialogsUseIcons() {
   const index = read('web', 'templates', 'index.html');
   for (const name of ['camera', 'chevron-down', 'link', 'plus', 'check', 'video']) assert.ok(index.includes('#i-' + name + '"'), name);
-  assert.equal((index.match(/#i-triangle-alert"/g) || []).length, 2, 'both delete dialogs show the warning icon');
+  assert.equal((index.match(/#i-triangle-alert"/g) || []).length, 3, 'all three confirmation dialogs show the warning icon');
 }
 
 function legacyAppScriptIsGone() {

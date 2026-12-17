@@ -74,6 +74,12 @@ Recordings are saved to `recordings/<camera>/<YYYYMMDD>/`. The day folder uses t
 
 Use the timeline to find recordings and events. Playback does not skip gaps, and it can pause briefly where one clip ends and the next begins.
 
+## Light and dark theme
+
+The web interface follows your browser or system setting, light or dark. To choose for yourself, use the theme button, the last button on the right of the header. Each click steps through System, Light and Dark, and the icon shows the current choice (monitor, sun or moon). System follows your device. The choice is saved in your browser, so it applies to that browser only.
+
+The sign-in and first-run setup pages follow the system setting only, because they run before the web interface loads and cannot read your saved choice. Video tiles stay dark in both themes.
+
 ## Keeping disk space under control
 
 There are two limits. Whichever is reached first wins.

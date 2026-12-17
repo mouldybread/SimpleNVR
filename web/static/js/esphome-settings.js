@@ -42,7 +42,7 @@ function esphomeSetText(id, text) {
 }
 
 function esphomeButton(id, label, className, handler) {
-    const button = esphomeNode('button', label, 'margin: 0; padding: 8px 14px; font-size: 14px; line-height: 1.2; box-sizing: border-box; border: 1px solid #555;');
+    const button = esphomeNode('button', label, 'margin: 0; padding: 8px 14px; font-size: 14px; line-height: 1.2; box-sizing: border-box; border: 1px solid var(--border-control);');
     button.id = id; button.type = 'button'; button.className = className;
     button.addEventListener('click', handler);
     return button;
@@ -50,8 +50,8 @@ function esphomeButton(id, label, className, handler) {
 
 function esphomeDetail(id, label) {
     const row = esphomeNode('div', '', 'display: flex; gap: 8px; margin: 2px 0; font-size: 13px;');
-    row.appendChild(esphomeNode('span', label, 'flex: 0 0 110px; color: #aaa;'));
-    const value = esphomeNode('span', '', 'flex: 1; min-width: 0; color: #ddd; overflow-wrap: anywhere;');
+    row.appendChild(esphomeNode('span', label, 'flex: 0 0 110px; color: var(--text-4);'));
+    const value = esphomeNode('span', '', 'flex: 1; min-width: 0; color: var(--text-1); overflow-wrap: anywhere;');
     value.id = id;
     row.appendChild(value);
     return row;
@@ -132,18 +132,18 @@ function createESPHomeSettingsModal() {
 
     const body = esphomeNode('div', '', 'flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px;');
     body.id = 'esphome-settings-body';
-    body.appendChild(esphomeNode('p', 'Lets the ESPHome integration in Home Assistant connect to SimpleNVR and control recording. Live video is not included; use go2rtc in Home Assistant for that.', 'color: #ccc; margin: 4px 0 8px 0; font-size: 13px;'));
+    body.appendChild(esphomeNode('p', 'Lets the ESPHome integration in Home Assistant connect to SimpleNVR and control recording. Live video is not included; use go2rtc in Home Assistant for that.', 'color: var(--text-2); margin: 4px 0 8px 0; font-size: 13px;'));
     const toggle = esphomeNode('div', '', 'margin: 6px 0;');
     const box = document.createElement('input');
     box.type = 'checkbox'; box.id = 'esphome-settings-enabled'; box.disabled = true;
-    box.style.cssText = 'accent-color: #4CAF50; cursor: pointer;';
+    box.style.cssText = 'accent-color: var(--accent); cursor: pointer;';
     box.addEventListener('change', () => { setESPHomeEnabled(box.checked); });
     const boxLabel = esphomeNode('label', 'Enabled (applies at once)', 'margin-left: 8px;');
     boxLabel.htmlFor = 'esphome-settings-enabled';
     toggle.appendChild(box); toggle.appendChild(boxLabel);
     body.appendChild(toggle);
 
-    const state = esphomeNode('p', '', 'color: #ccc; margin: 8px 0 4px 0; font-weight: bold;');
+    const state = esphomeNode('p', '', 'color: var(--text-2); margin: 8px 0 4px 0; font-weight: bold;');
     state.id = 'esphome-settings-state'; state.setAttribute('aria-live', 'polite');
     body.appendChild(state);
     body.appendChild(esphomeDetail('esphome-settings-name', 'Device name'));
@@ -151,9 +151,9 @@ function createESPHomeSettingsModal() {
     body.appendChild(esphomeDetail('esphome-settings-clients', 'Connected clients'));
     body.appendChild(esphomeDetail('esphome-settings-discovery', 'Discovery'));
 
-    body.appendChild(esphomeNode('div', 'Encryption key', 'font-size: 13px; color: #ccc; margin-top: 14px;'));
-    body.appendChild(esphomeNode('p', "In Home Assistant: Settings, Devices & services, Add integration, ESPHome. Enter this computer's address and the port above, then the key.", 'color: #888; font-size: 12px; margin: 2px 0 4px 0;'));
-    const key = esphomeNode('div', '', 'display: none; margin: 6px 0; padding: 8px; background: #1f1f1f; border-radius: 4px; font-family: monospace; font-size: 13px; user-select: all; overflow-wrap: anywhere; color: #ddd;');
+    body.appendChild(esphomeNode('div', 'Encryption key', 'font-size: 13px; color: var(--text-2); margin-top: 14px;'));
+    body.appendChild(esphomeNode('p', "In Home Assistant: Settings, Devices & services, Add integration, ESPHome. Enter this computer's address and the port above, then the key.", 'color: var(--text-6); font-size: 12px; margin: 2px 0 4px 0;'));
+    const key = esphomeNode('div', '', 'display: none; margin: 6px 0; padding: 8px; background: var(--bg-panel); border-radius: 4px; font-family: monospace; font-size: 13px; user-select: all; overflow-wrap: anywhere; color: var(--text-1);');
     key.id = 'esphome-settings-key';
     body.appendChild(key);
     const keyRow = esphomeNode('div', '', 'display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0;');
@@ -161,12 +161,12 @@ function createESPHomeSettingsModal() {
     keyRow.appendChild(esphomeButton('esphome-settings-copy-key', 'Copy key', 'btn btn-small', copyESPHomeKey));
     keyRow.appendChild(esphomeButton('esphome-settings-replace-key', 'Replace key', 'btn btn-danger', replaceESPHomeKey));
     body.appendChild(keyRow);
-    const status = esphomeNode('p', '', 'color: #ccc; margin: 6px 0 4px 0; min-height: 1.4em; font-size: 13px;');
+    const status = esphomeNode('p', '', 'color: var(--text-2); margin: 6px 0 4px 0; min-height: 1.4em; font-size: 13px;');
     status.id = 'esphome-settings-status'; status.setAttribute('aria-live', 'polite');
     body.appendChild(status);
     content.appendChild(body);
 
-    const footer = esphomeNode('div', '', 'display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 10px; margin-top: 6px; border-top: 1px solid #333;');
+    const footer = esphomeNode('div', '', 'display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--border);');
     footer.id = 'esphome-settings-footer';
     footer.appendChild(esphomeButton('esphome-settings-refresh', 'Refresh status', 'btn btn-small', () => { readESPHomeStatus(false, 'Status refreshed.'); }));
     content.appendChild(footer);

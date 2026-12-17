@@ -44,7 +44,7 @@ function loadCameraList() {
             console.error('Error loading cameras:', error);
             const cameraList = document.getElementById('camera-list');
             if (cameraList) {
-                cameraList.innerHTML = '<p style="color: #f44336;">Failed to load cameras. Please refresh.</p>';
+                cameraList.innerHTML = '<p style="color: var(--danger);">Failed to load cameras. Please refresh.</p>';
             }
         });
 }
@@ -365,7 +365,7 @@ function resetCameraRemovalConfirmation() {
     const code = document.getElementById('delete-cameras-code');
     if (code) code.textContent = 'Reopen this dialog to confirm another attempt';
     const btn = document.getElementById('delete-cameras-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Delete All Cameras'; btn.classList.remove('confirm'); }
+    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); }
 }
 function cameraRemovalCodeValid() {
     const modal = document.getElementById('delete-cameras-modal');
@@ -381,7 +381,7 @@ function updateCameraRemovalInput() {
     if (!btn) return;
     const valid = cameraRemovalCodeValid();
     btn.disabled = !valid;
-    btn.textContent = deleteCamerasPending ? 'Deleting...' : (valid ? 'Click to Confirm' : 'Delete All Cameras');
+    btn.textContent = deleteCamerasPending ? 'Deleting...' : 'Confirm';
     btn.classList.remove('confirm');
 }
 function openDeleteAllCamerasModal() {
@@ -493,8 +493,8 @@ function orphanCleanupOutcome(data) {
 }
 
 function renderOrphanCleanupOutcome(outcome) {
-    const color = outcome.level === 'success' ? '#4CAF50' :
-        (outcome.level === 'warning' ? '#ffb300' : '#f44336');
+    const color = outcome.level === 'success' ? 'var(--accent)' :
+        (outcome.level === 'warning' ? 'var(--warn-text)' : 'var(--danger)');
     for (const prefix of ['', 'modal-']) {
         const panel = document.getElementById(prefix + 'cleanup-results');
         const text = document.getElementById(prefix + 'cleanup-results-text');
