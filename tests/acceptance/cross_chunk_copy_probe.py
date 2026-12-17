@@ -9,7 +9,7 @@ Filename stamps have whole-second resolution and the planner trusts them, so a g
 under one second cannot be represented. `stamp` below sets the stamped duration of a
 chunk independently of its real media duration.
 """
-import argparse, http.client, json, os, ssl, subprocess, sys, time
+import argparse, datetime, http.client, json, os, re, ssl, subprocess, sys, time
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -61,6 +61,11 @@ def hms(off):
 def iso(day, off):
     t = 12 * 3600 + off
     return f"{day[:4]}-{day[4:6]}-{day[6:]}T{t // 3600:02d}:{t % 3600 // 60:02d}:{t % 60:02d}Z"
+
+def parse_ts(v):
+    # The server reports RFC3339Nano; fromisoformat accepts at most microseconds.
+    v = re.sub(r"(\.\d{6})\d+", r"\1", v).replace("Z", "+00:00")
+    return datetime.datetime.fromisoformat(v)
 
 def prepare(a):
     state = Path(a.state)
@@ -142,7 +147,7 @@ def finish_job(cl, s, mode, rec, view, evidence):
         view = json.loads(b)
     rec["job"] = {k: v for k, v in view.items() if k not in ("download_url",)}
     if view.get("state") != "ready":
-        rec["outcome"] = "job-" + str(view.get("state"))
+        rec["outcome"] = "job-" + str(view.get("state")) + (":" + view["reason"] if view.get("reason") else "")
         return rec
     st, _, data = cl.call("GET", view["download_url"])[:3]
     out = Path(evidence) / f"{s['name']}.{mode}.mp4"
@@ -150,10 +155,20 @@ def finish_job(cl, s, mode, rec, view, evidence):
     rc_d, _, err = sh(["ffmpeg", "-nostdin", "-v", "error", "-i", str(out), "-f", "null", "-"])
     rc_p, js, _ = sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(out)])
     dur = float(json.loads(js)["format"]["duration"]) if rc_p == 0 else None
-    want = s["req"][1] - s["req"][0]
-    rec.update(download_status=st, bytes=len(data), duration=dur, decode_ok=rc_d == 0, decode_err=err)
-    # Copy may widen the range; Accurate must stay close to the request.
-    bad = rc_d != 0 or dur is None or dur < want - 0.6 or (mode == "accurate" and dur > want + 0.6)
+    # Compare against the range the server says it will save. Copy may widen the
+    # request to safe cuts, so the requested length is only the fallback.
+    span = s["req"][1] - s["req"][0]
+    try:
+        if rec.get("saved_start") and rec.get("saved_end"):
+            span = (parse_ts(rec["saved_end"]) - parse_ts(rec["saved_start"])).total_seconds()
+    except ValueError:
+        pass
+    delta = None if dur is None else round(dur - span, 3)
+    rec.update(download_status=st, bytes=len(data), duration=dur, span=span, delta=delta,
+               decode_ok=rc_d == 0, decode_err=err)
+    short = dur is not None and dur < span - 0.6
+    long_ = mode == "accurate" and dur is not None and dur > span + 0.6
+    bad = rc_d != 0 or dur is None or short or long_
     rec["outcome"] = "ready-BAD-OUTPUT" if bad else "ready"
     return rec
 
@@ -195,11 +210,13 @@ def probe(a):
                 failed_controls.append(f"{s['name']}/{mode}: got {r['outcome']}, want {exp}")
         if pair["copy"]["outcome"] != "ready" and pair["accurate"]["outcome"] == "ready":
             repro.append(s["name"])
-    md = ["| scenario | mode | outcome | plan-status | expected | match | note |", "|---|---|---|---|---|---|---|"]
+    md = ["| scenario | mode | outcome | plan-status | duration delta (s) | expected | match | note |",
+          "|---|---|---|---|---|---|---|---|"]
     notes = {s["name"]: s["note"] for s in SCENARIOS}
     for r in rows:
         m = {True: "yes", False: "NO", None: "n/a"}[r["matches"]]
-        md.append(f"| {r['scenario']} | {r['mode']} | `{r['outcome']}` | {r['plan_status'] or ''} | "
+        d = f"{r['delta']:+.2f}" if r.get("delta") is not None else ""
+        md.append(f"| {r['scenario']} | {r['mode']} | `{r['outcome']}` | {r['plan_status'] or ''} | {d} | "
                   f"{r['expected'] or ''} | {m} | {notes[r['scenario']]} |")
     md += ["", "Copy-only failures (issue signature: Copy fails, Accurate succeeds): " + (", ".join(repro) or "none")]
     md += ["Control or harness failures: " + ("; ".join(failed_controls) or "none")]
