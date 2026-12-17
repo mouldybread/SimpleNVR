@@ -33,8 +33,12 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 	label := sanitizeFilename(cam.Name) + "_" + generateID("segment", time.Now().UTC())
 	sessionCtx, cancelSession := context.WithCancel(ctx)
 	defer cancelSession()
+	// The explicit -map is required. With the segment muxer and an output named *.mp4.tmp, FFmpeg cannot
+	// choose streams from the file name and fails with "Output file does not contain any stream" (exit 234).
+	// Video is mapped, audio only when the camera has it.
 	cmd := ffmpegCommand(sessionCtx, "-hide_banner", "-loglevel", "error", "-nostats", "-rtsp_transport", "tcp",
-		"-fflags", "+genpts+igndts+ignidx+discardcorrupt", "-i", cam.RTSPUrl, "-c", "copy",
+		"-fflags", "+genpts+igndts+ignidx+discardcorrupt", "-i", cam.RTSPUrl,
+		"-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
 		"-f", "segment", "-segment_time", strconv.Itoa(durationSeconds), "-segment_format", "mp4",
 		"-segment_format_options", "movflags=+faststart", "-reset_timestamps", "1", "-strftime", "1",
 		"-segment_list", "pipe:1", "-segment_list_type", "csv", "-segment_list_size", "0",
