@@ -27,7 +27,15 @@ def record(i):
     t1 = time.time()
     if run.returncode != 0:
         print(f"chunk {i}: ffmpeg exit {run.returncode}\n{run.stderr[-1000:]}", file=sys.stderr)
-    return {"i": i, "path": path, "launch": t0, "exit": t1}
+    return {"i": i, "path": path, "launch": t0, "exit": t1, "rc": run.returncode,
+            "stderr": run.stderr.strip()[-300:], "cmd": " ".join(cmd)}
+
+
+def file_head(path, n=8):
+    if not os.path.exists(path):
+        return ["(file missing)"]
+    with open(path, errors="replace") as f:
+        return [next_line.rstrip() for _, next_line in zip(range(n), f)] or ["(file empty)"]
 
 
 def packet_times(path):
@@ -35,10 +43,10 @@ def packet_times(path):
         return []
     tb = 1e-6
     pts = []
-    with open(path) as f:
+    with open(path, errors="replace") as f:
         for line in f:
             line = line.strip()
-            m = re.match(r"#tb 0:\s*(\d+)/(\d+)", line)
+            m = re.match(r"#tb\s+\d+:\s*(\d+)/(\d+)", line)
             if m:
                 tb = int(m.group(1)) / int(m.group(2))
                 continue
@@ -99,6 +107,16 @@ def main():
     for r in rows:
         mg = f"{r['media_gap_s']:.3f}" if "media_gap_s" in r else "n/a"
         lines.append(f"| {r['boundary']} | {mg} | {r['name_gap_s']} |")
+
+    if any(c["packets"] < 2 for c in chunks):
+        c = chunks[0]
+        size = os.path.getsize(c["path"]) if os.path.exists(c["path"]) else -1
+        lines += ["", "<details><summary>Diagnostics for chunk 0</summary>", "",
+                  f"- Command: `{c['cmd']}`",
+                  f"- Exit code: {c['rc']}, ran {c['exit'] - c['launch']:.2f} s, output file {size} bytes",
+                  f"- FFmpeg stderr tail: `{c['stderr'] or '(none)'}`", "", "File head:", "", "```"]
+        lines += file_head(c["path"])
+        lines += ["```", "", "</details>"]
     report = "\n".join(lines) + "\n\n"
     with open(f"{OUT}/report_gop{GOP}.md", "w") as f:
         f.write(report)
