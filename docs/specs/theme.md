@@ -139,7 +139,7 @@ The order differs from the suggested one: the light set (CP4) comes after all in
 ### CP5: System, Light, Dark switch
 
 - `web/static/js/theme.js` (head, before CSS), the header button, three icons (`sun`, `moon`, `monitor`) in `icons.svg` and `icons.js`, the `themechange` event.
-- Files: `web/templates/index.html`, `web/static/js/theme.js`, `web/static/icons.svg`, `web/static/js/icons.js`, `web/static/style.css` (switch button), `tests/frontend/icons.cjs` (mapped list), a new `tests/frontend/theme-switch.cjs`, header tests that count header buttons.
+- Files: `web/templates/index.html`, `web/static/js/theme.js`, `web/static/icons.svg`, `web/static/js/icons.js`, `web/static/icons.css` (switch icons), `tests/frontend/icons.cjs` (mapped list), a new `tests/frontend/theme-switch.cjs`, `tests/frontend/header-icon-box.cjs` (the box now holds seven buttons).
 - Risks: the sprite generator script from #63 is not in the repo as far as I have seen; the three icons are added by hand with path data only; header width and the `header-*.cjs` layout tests; `localStorage` blocked in private modes.
 
 ### CP6: docs and guard test
