@@ -72,9 +72,47 @@ function rules(text) {
 const COLOUR = /#[0-9A-Fa-f]{3,8}(?![0-9A-Za-z_-])|rgba?\([^)]*\)|(?<![0-9A-Za-z_-])white(?![0-9A-Za-z_-])/g;
 const left = [];
 for (const r of rules(style)) {
-  if (r.sel === ':root') continue;
+  if (r.sel === ':root' || r.sel === ':root[data-theme="light"]' || r.sel.startsWith('@media (prefers-color-scheme: light)')) continue;
   for (const hit of r.body.replace(/\/\*[\s\S]*?\*\//g, '').match(COLOUR) || []) left.push(`${r.sel} | ${hit}`);
 }
 assert.deepEqual(left.sort(), KEEP.slice().sort(), 'style.css keeps colour literals only on video surfaces');
 
-console.log(`PASS theme-variables: ${Object.keys(defined).length} dark variables defined, ${used.size} in use, only the video surfaces keep literal colours`);
+// 4. The light set (CP4): two identical blocks, the same variables as the dark set, and every contrast pair reaches its ratio.
+const EXPECTED_LIGHT = {"--bg-page": "#f3f4f6", "--bg-surface": "#ffffff", "--bg-panel": "#e8ebef", "--bg-control": "#ffffff", "--bg-hover": "#e3e6ea", "--bg-box": "#f8f9fa", "--bg-disabled": "#d5d9de", "--border": "#c9ced4", "--border-subtle": "#b8bec6", "--border-control": "#7a818a", "--text": "#14181c", "--text-1": "#2a2f35", "--text-2": "#30363d", "--text-3": "#3a4048", "--text-4": "#434a52", "--text-5": "#4a525a", "--text-6": "#545c65", "--text-7": "#5a626c", "--text-8": "#575f69", "--accent": "#256b29", "--accent-hover": "#1b5e20", "--danger": "#bd2222", "--danger-hover": "#a51d1d", "--info": "#1565c0", "--info-hover": "#0d47a1", "--orange": "#b34700", "--orange-hover": "#8f3a00", "--warn": "#8f4e00", "--warn-hover": "#7a4200", "--warn-text": "#8a5a00", "--purple": "#7b1fa2", "--purple-hover": "#4a148c", "--neutral": "#596069", "--neutral-hover": "#434950", "--on-fill": "#ffffff", "--icon-color": "#14181c", "--backdrop": "rgba(0,0,0,0.5)", "--tint-hover": "rgba(0,0,0,0.05)", "--tint-hover-strong": "rgba(0,0,0,0.1)", "--shadow": "rgba(0,0,0,0.18)", "--shadow-modal": "rgba(0,0,0,0.25)", "--accent-ring": "rgba(37,107,41,0.25)", "--accent-shadow": "rgba(37,107,41,0.3)", "--info-tint": "rgba(21,101,192,0.15)", "--tl-bg": "#ffffff", "--tl-tick-major": "#7a818a", "--tl-tick-minor": "#d0d5db", "--tl-label": "#545c65", "--tl-playhead": "#14181c"};
+const blockBody = (re, label) => { const m = style.match(re); assert.ok(m, label + ' is present'); return m[1]; };
+const mediaBody = blockBody(/@media \(prefers-color-scheme: light\)\s*\{\s*:root:not\(\[data-theme="dark"\]\)\s*\{([^}]*)\}\s*\}/, 'the light media block');
+const attrBody = blockBody(/:root\[data-theme="light"\]\s*\{([^}]*)\}/, 'the light attribute block');
+const squash = s => s.replace(/\s+/g, ' ').trim();
+assert.equal(squash(attrBody), squash(mediaBody), 'the two light blocks are identical');
+const parseSet = body => {
+  const out = {};
+  for (const m of body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) { assert.ok(!(m[1] in out), `${m[1]} is defined twice in a light block`); out[m[1]] = m[2].trim(); }
+  return out;
+};
+const lightSet = parseSet(mediaBody);
+assert.deepEqual(Object.keys(lightSet), Object.keys(defined), 'the light set defines every dark variable, in the same order');
+assert.deepEqual(lightSet, EXPECTED_LIGHT, 'the light set matches the spec');
+assert.match(mediaBody, /color-scheme:\s*light;/, 'the light blocks declare color-scheme: light');
+assert.match(rootMatch[1], /color-scheme:\s*dark;/, ':root declares color-scheme: dark');
+const luminance = hex => {
+  assert.match(hex, /^#[0-9a-f]{6}$/i, `${hex} is a six digit colour`);
+  const v = parseInt(hex.slice(1), 16), channel = shift => { const c = ((v >> shift) & 255) / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+};
+const ratio = (a, b) => { const [x, y] = [luminance(lightSet[a]), luminance(lightSet[b])].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const TEXTS = ['--text', ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => `--text-${n}`)];
+const SURFACES = ['--bg-page', '--bg-surface', '--bg-panel', '--bg-control', '--bg-hover', '--bg-box', '--tl-bg'];
+const FILLS = ['--accent', '--accent-hover', '--danger', '--danger-hover', '--info', '--info-hover', '--orange', '--orange-hover', '--warn', '--warn-hover', '--purple', '--purple-hover', '--neutral', '--neutral-hover'];
+const PAIRS = [
+  ...TEXTS.flatMap(t => SURFACES.map(s => [t, s, 4.5])),
+  ...FILLS.map(f => ['--on-fill', f, 4.5]),
+  ...['--accent', '--danger', '--warn'].flatMap(c => SURFACES.map(s => [c, s, 4.5])),
+  ...['--bg-panel', '--bg-hover'].map(s => ['--warn-text', s, 4.5]),
+  ...['--bg-surface', '--bg-panel', '--bg-hover', '--bg-control', '--bg-page', '--bg-box'].map(s => ['--border-control', s, 3]),
+  ...['--bg-panel', '--bg-hover', '--bg-surface', '--bg-box'].map(s => ['--icon-color', s, 3]),
+  ['--tl-tick-major', '--tl-bg', 3], ['--tl-playhead', '--tl-bg', 3], ['--accent', '--tl-bg', 3], ['--tl-label', '--tl-bg', 4.5],
+  ['--accent', '--bg-hover', 3], ['--on-fill', '--accent', 3],
+];
+for (const [fg, bg, need] of PAIRS) assert.ok(ratio(fg, bg) >= need, `${fg} on ${bg} is ${ratio(fg, bg).toFixed(2)}, needs ${need}`);
+
+console.log(`PASS theme-variables: ${Object.keys(defined).length} dark variables defined, ${used.size} in use, only the video surfaces keep literal colours; the light set matches, the two light blocks are identical, ${PAIRS.length} contrast pairs reach their ratio`);

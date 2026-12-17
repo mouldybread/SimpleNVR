@@ -50,6 +50,117 @@
     --tl-tick-minor: #333;
     --tl-label: #888;
     --tl-playhead: #fff;
+    color-scheme: dark;
+}
+
+/* Light set (#60). It applies when the system asks for light and the user has not chosen Dark, or when the user has chosen Light.
+   The two blocks must stay identical; tests/frontend/theme-variables.cjs checks that. Contrast pairs: docs/specs/theme-contrast.md. */
+@media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+        color-scheme: light;
+        --bg-page: #f3f4f6;
+        --bg-surface: #ffffff;
+        --bg-panel: #e8ebef;
+        --bg-control: #ffffff;
+        --bg-hover: #e3e6ea;
+        --bg-box: #f8f9fa;
+        --bg-disabled: #d5d9de;
+        --border: #c9ced4;
+        --border-subtle: #b8bec6;
+        --border-control: #7a818a;
+        --text: #14181c;
+        --text-1: #2a2f35;
+        --text-2: #30363d;
+        --text-3: #3a4048;
+        --text-4: #434a52;
+        --text-5: #4a525a;
+        --text-6: #545c65;
+        --text-7: #5a626c;
+        --text-8: #575f69;
+        --accent: #256b29;
+        --accent-hover: #1b5e20;
+        --danger: #bd2222;
+        --danger-hover: #a51d1d;
+        --info: #1565c0;
+        --info-hover: #0d47a1;
+        --orange: #b34700;
+        --orange-hover: #8f3a00;
+        --warn: #8f4e00;
+        --warn-hover: #7a4200;
+        --warn-text: #8a5a00;
+        --purple: #7b1fa2;
+        --purple-hover: #4a148c;
+        --neutral: #596069;
+        --neutral-hover: #434950;
+        --on-fill: #ffffff;
+        --icon-color: #14181c;
+        --backdrop: rgba(0,0,0,0.5);
+        --tint-hover: rgba(0,0,0,0.05);
+        --tint-hover-strong: rgba(0,0,0,0.1);
+        --shadow: rgba(0,0,0,0.18);
+        --shadow-modal: rgba(0,0,0,0.25);
+        --accent-ring: rgba(37,107,41,0.25);
+        --accent-shadow: rgba(37,107,41,0.3);
+        --info-tint: rgba(21,101,192,0.15);
+        --tl-bg: #ffffff;
+        --tl-tick-major: #7a818a;
+        --tl-tick-minor: #d0d5db;
+        --tl-label: #545c65;
+        --tl-playhead: #14181c;
+    }
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+    --bg-page: #f3f4f6;
+    --bg-surface: #ffffff;
+    --bg-panel: #e8ebef;
+    --bg-control: #ffffff;
+    --bg-hover: #e3e6ea;
+    --bg-box: #f8f9fa;
+    --bg-disabled: #d5d9de;
+    --border: #c9ced4;
+    --border-subtle: #b8bec6;
+    --border-control: #7a818a;
+    --text: #14181c;
+    --text-1: #2a2f35;
+    --text-2: #30363d;
+    --text-3: #3a4048;
+    --text-4: #434a52;
+    --text-5: #4a525a;
+    --text-6: #545c65;
+    --text-7: #5a626c;
+    --text-8: #575f69;
+    --accent: #256b29;
+    --accent-hover: #1b5e20;
+    --danger: #bd2222;
+    --danger-hover: #a51d1d;
+    --info: #1565c0;
+    --info-hover: #0d47a1;
+    --orange: #b34700;
+    --orange-hover: #8f3a00;
+    --warn: #8f4e00;
+    --warn-hover: #7a4200;
+    --warn-text: #8a5a00;
+    --purple: #7b1fa2;
+    --purple-hover: #4a148c;
+    --neutral: #596069;
+    --neutral-hover: #434950;
+    --on-fill: #ffffff;
+    --icon-color: #14181c;
+    --backdrop: rgba(0,0,0,0.5);
+    --tint-hover: rgba(0,0,0,0.05);
+    --tint-hover-strong: rgba(0,0,0,0.1);
+    --shadow: rgba(0,0,0,0.18);
+    --shadow-modal: rgba(0,0,0,0.25);
+    --accent-ring: rgba(37,107,41,0.25);
+    --accent-shadow: rgba(37,107,41,0.3);
+    --info-tint: rgba(21,101,192,0.15);
+    --tl-bg: #ffffff;
+    --tl-tick-major: #7a818a;
+    --tl-tick-minor: #d0d5db;
+    --tl-label: #545c65;
+    --tl-playhead: #14181c;
 }
 
 /* ===== VIEWPORT CONSTRAINTS - CRITICAL FOR NO-SCROLL LAYOUT ===== */
