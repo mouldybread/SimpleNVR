@@ -13,6 +13,9 @@ name: GUI review pictures
 #                 each picture is compared with the one from the chosen branch. Use it to show that
 #                 dark mode did not change.
 #   schemes       Browser colour scheme: dark, light or both.
+#   theme         Saved theme choice: system, light or dark. Light and dark are stored the way the header switch
+#                 stores them, so the page is drawn as if that choice had been clicked. Baselines from before the
+#                 switch ignore it. Leave it at system to draw the page the way the browser colour scheme says.
 #
 # Nothing from a real camera is used. No secrets are used. The job can only read the repository.
 
@@ -33,6 +36,15 @@ on:
           - dark
           - light
           - both
+      theme:
+        description: 'Saved theme choice (the header switch); older baselines ignore it'
+        required: true
+        default: system
+        type: choice
+        options:
+          - system
+          - light
+          - dark
 
 concurrency:
   group: gui-review
@@ -89,6 +101,7 @@ jobs:
       - name: Draw the web interface
         env:
           SCHEMES: ${{ inputs.schemes }}
+          THEME: ${{ inputs.theme }}
           BASELINE: ${{ inputs.baseline_ref }}
         run: |
           args="candidate=simplenvr-review-candidate"
