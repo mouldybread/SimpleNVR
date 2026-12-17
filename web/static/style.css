@@ -1,3 +1,57 @@
+/* Theme variables (#60). This is the dark set: the colours the interface has always used.
+   Several roles share one dark value on purpose; they split in the light set (docs/specs/theme.md). */
+:root {
+    --bg-page: #1a1a1a;
+    --bg-surface: #2a2a2a;
+    --bg-panel: #1f1f1f;
+    --bg-control: #333;
+    --bg-hover: #333;
+    --bg-box: #3a3a3a;
+    --bg-disabled: #444;
+    --border: #333;
+    --border-subtle: #444;
+    --border-control: #555;
+    --text: #fff;
+    --text-1: #ddd;
+    --text-2: #ccc;
+    --text-3: #bbb;
+    --text-4: #aaa;
+    --text-5: #999;
+    --text-6: #888;
+    --text-7: #777;
+    --text-8: #666;
+    --accent: #4CAF50;
+    --accent-hover: #45a049;
+    --danger: #f44336;
+    --danger-hover: #da190b;
+    --info: #2196F3;
+    --info-hover: #0b7dda;
+    --orange: #ff6b00;
+    --orange-hover: #e65100;
+    --warn: #ff9800;
+    --warn-hover: #f57c00;
+    --warn-text: #ffb300;
+    --purple: #9C27B0;
+    --purple-hover: #7B1FA2;
+    --neutral: #666;
+    --neutral-hover: #555;
+    --on-fill: #fff;
+    --icon-color: #fff;
+    --backdrop: rgba(0,0,0,0.9);
+    --tint-hover: rgba(255, 255, 255, 0.05);
+    --tint-hover-strong: rgba(255, 255, 255, 0.1);
+    --shadow: rgba(0, 0, 0, 0.3);
+    --shadow-modal: rgba(0,0,0,0.5);
+    --accent-ring: rgba(76, 175, 80, 0.2);
+    --accent-shadow: rgba(76, 175, 80, 0.3);
+    --info-tint: rgba(33, 150, 243, 0.18);
+    --tl-bg: #1a1a1a;
+    --tl-tick-major: #555;
+    --tl-tick-minor: #333;
+    --tl-label: #888;
+    --tl-playhead: #fff;
+}
+
 /* ===== VIEWPORT CONSTRAINTS - CRITICAL FOR NO-SCROLL LAYOUT ===== */
 html, body {
     height: 100%;
@@ -8,8 +62,8 @@ html, body {
 
 body { 
     font-family: sans-serif; 
-    background: #1a1a1a; 
-    color: #fff;
+    background: var(--bg-page); 
+    color: var(--text);
     display: flex;
     flex-direction: column;
 }
@@ -34,10 +88,10 @@ body {
     padding: 20px;
 }
 
-h1 { color: #ffffff; }
+h1 { color: var(--text); }
 
 .section { 
-    background: #2a2a2a; 
+    background: var(--bg-surface); 
     padding: 20px; 
     margin: 20px 0; 
     border-radius: 8px;
@@ -66,7 +120,7 @@ h1 { color: #ffffff; }
 }
 
 .section-header:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--tint-hover);
 }
 
 .section-header h2 {
@@ -76,7 +130,7 @@ h1 { color: #ffffff; }
 .toggle-icon {
     font-size: 20px;
     transition: transform 0.3s;
-    color: #4CAF50;
+    color: var(--accent);
 }
 
 .toggle-icon.collapsed {
@@ -105,7 +159,7 @@ h1 { color: #ffffff; }
 }
 
 .config-subsection {
-    background: #1f1f1f;
+    background: var(--bg-panel);
     padding: 15px;
     border-radius: 6px;
     margin-bottom: 15px;
@@ -118,54 +172,54 @@ h1 { color: #ffffff; }
 .config-subsection h3 {
     margin: 0 0 10px 0;
     font-size: 16px;
-    color: #4CAF50;
+    color: var(--accent);
 }
 
-input, button, select { padding: 10px; margin: 5px; border-radius: 4px; border: 1px solid #444; }
+input, button, select { padding: 10px; margin: 5px; border-radius: 4px; border: 1px solid var(--border-subtle); }
 
-input, select { background: #333; color: #fff; }
+input, select { background: var(--bg-control); color: var(--text); }
 
 input[type="text"] { width: 300px; }
 
 input[type="number"] { width: 100px; }
 
-button { background: #4CAF50; color: white; cursor: pointer; border: none; }
+button { background: var(--accent); color: var(--on-fill); cursor: pointer; border: none; }
 
-button:hover { background: #45a049; }
+button:hover { background: var(--accent-hover); }
 
-.camera-card { background: #333; padding: 15px; margin: 10px 0; border-radius: 6px; }
+.camera-card { background: var(--bg-control); padding: 15px; margin: 10px 0; border-radius: 6px; }
 
-.camera-name { font-size: 18px; font-weight: bold; color: #4CAF50; margin-bottom: 8px; }
+.camera-name { font-size: 18px; font-weight: bold; color: var(--accent); margin-bottom: 8px; }
 
-.camera-info { margin: 5px 0; font-size: 14px; color: #ccc; }
+.camera-info { margin: 5px 0; font-size: 14px; color: var(--text-2); }
 
-.recording { color: #f44336; }
+.recording { color: var(--danger); }
 
-.btn-danger { background: #f44336; }
+.btn-danger { background: var(--danger); }
 
-.btn-danger:hover { background: #da190b; }
+.btn-danger:hover { background: var(--danger-hover); }
 
-.btn-danger.confirm { background: #da190b; animation: pulse 0.5s; }
+.btn-danger.confirm { background: var(--danger-hover); animation: pulse 0.5s; }
 
-.btn-view { background: #2196F3; }
+.btn-view { background: var(--info); }
 
-.btn-view:hover { background: #0b7dda; }
+.btn-view:hover { background: var(--info-hover); }
 
-.btn-remove-all { background: #ff6b00; margin-left: 10px; }
+.btn-remove-all { background: var(--orange); margin-left: 10px; }
 
-.btn-remove-all:hover { background: #e65100; }
+.btn-remove-all:hover { background: var(--orange-hover); }
 
-.btn-remove-all.confirm { background: #e65100; animation: pulse 0.5s; }
+.btn-remove-all.confirm { background: var(--orange-hover); animation: pulse 0.5s; }
 
-.btn-set-all-retention { background: #9C27B0; margin-left: 10px; }
+.btn-set-all-retention { background: var(--purple); margin-left: 10px; }
 
-.btn-set-all-retention:hover { background: #7B1FA2; }
+.btn-set-all-retention:hover { background: var(--purple-hover); }
 
 .retention-control {
     display: flex;
     align-items: center;
     gap: 8px;
-    background: #2a2a2a;
+    background: var(--bg-surface);
     padding: 8px 12px;
     border-radius: 4px;
     margin: 8px 0;
@@ -205,7 +259,7 @@ button:hover { background: #45a049; }
     left: 0;
     width: 100%;
     height: 100%;
-    background: rgba(0,0,0,0.9);
+    background: var(--backdrop);
     z-index: 1000;
     overflow: auto;
 }
@@ -218,10 +272,10 @@ button:hover { background: #45a049; }
     max-width: 1400px;
     height: 90vh;
     margin: 2.5% auto;
-    background: #1a1a1a;
+    background: var(--bg-page);
     border-radius: 8px;
     padding: 20px;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+    box-shadow: 0 4px 20px var(--shadow-modal);
 }
 
 .modal-header {
@@ -230,18 +284,18 @@ button:hover { background: #45a049; }
     align-items: center;
     margin-bottom: 20px;
     padding-bottom: 15px;
-    border-bottom: 2px solid #333;
+    border-bottom: 2px solid var(--border);
 }
 
 .modal-title {
-    color: #4CAF50;
+    color: var(--accent);
     margin: 0;
     font-size: 24px;
 }
 
 .close-btn {
-    background: #f44336;
-    color: white;
+    background: var(--danger);
+    color: var(--on-fill);
     border: none;
     padding: 10px 20px;
     border-radius: 4px;
@@ -250,7 +304,7 @@ button:hover { background: #45a049; }
     font-weight: bold;
 }
 
-.close-btn:hover { background: #da190b; }
+.close-btn:hover { background: var(--danger-hover); }
 
 .stream-container {
     width: 100%;
@@ -297,15 +351,15 @@ button:hover { background: #45a049; }
     gap: 10px;
     justify-content: flex-end;
     padding-top: 15px;
-    border-top: 2px solid #333;
+    border-top: 2px solid var(--border);
 }
 
 .btn-secondary {
-    background: #666;
+    background: var(--neutral);
 }
 
 .btn-secondary:hover {
-    background: #555;
+    background: var(--neutral-hover);
 }
 
 /* Playback Section Styles */
@@ -317,7 +371,7 @@ button:hover { background: #45a049; }
 
 .playback-sidebar {
     flex: 0 0 300px;
-    background: #1f1f1f;
+    background: var(--bg-panel);
     padding: 15px;
     border-radius: 6px;
     display: flex;
@@ -327,7 +381,7 @@ button:hover { background: #45a049; }
 .playback-sidebar h3 {
     margin: 0 0 10px 0;
     font-size: 16px;
-    color: #4CAF50;
+    color: var(--accent);
 }
 
 .playback-sidebar select {
@@ -342,7 +396,7 @@ button:hover { background: #45a049; }
 }
 
 .recording-item {
-    background: #2a2a2a;
+    background: var(--bg-surface);
     padding: 10px;
     margin-bottom: 8px;
     border-radius: 4px;
@@ -352,28 +406,28 @@ button:hover { background: #45a049; }
 }
 
 .recording-item:hover {
-    background: #333;
+    background: var(--bg-hover);
 }
 
 .recording-item.active {
-    background: #333;
-    border-color: #4CAF50;
+    background: var(--bg-hover);
+    border-color: var(--accent);
 }
 
 .recording-time {
     font-weight: bold;
-    color: #4CAF50;
+    color: var(--accent);
     margin-bottom: 4px;
 }
 
 .recording-date {
     font-size: 12px;
-    color: #999;
+    color: var(--text-5);
 }
 
 .recording-size {
     font-size: 11px;
-    color: #777;
+    color: var(--text-7);
     margin-top: 4px;
 }
 
@@ -381,18 +435,18 @@ button:hover { background: #45a049; }
     flex: 1;
     display: flex;
     flex-direction: column;
-    background: #1f1f1f;
+    background: var(--bg-panel);
     border-radius: 6px;
     overflow: hidden;
 }
 
 .btn-fullscreen {
-    background: #2196F3;
+    background: var(--info);
     padding: 8px 16px;
 }
 
 .btn-fullscreen:hover {
-    background: #0b7dda;
+    background: var(--info-hover);
 }
 
 .playback-video-container {
@@ -425,7 +479,7 @@ button:hover { background: #45a049; }
     width: 100vw;
     height: 100vh;
     z-index: 9999;
-    background: #1a1a1a;
+    background: var(--bg-page);
     margin: 0;
     border-radius: 0;
     gap: 0;
@@ -444,7 +498,7 @@ button:hover { background: #45a049; }
     display: flex;
     gap: 20px;
     padding: 15px;
-    background: #1f1f1f;
+    background: var(--bg-panel);
     border-radius: 8px;
     margin-bottom: 10px;
     flex-wrap: wrap;
@@ -460,16 +514,16 @@ button:hover { background: #45a049; }
 
 .control-group label {
     font-weight: 600;
-    color: #ccc;
+    color: var(--text-2);
     font-size: 14px;
     margin: 0;
 }
 
 .btn-small {
     padding: 5px 12px;
-    background: #333;
-    border: 1px solid #555;
-    color: #fff;
+    background: var(--bg-control);
+    border: 1px solid var(--border-control);
+    color: var(--text);
     border-radius: 4px;
     cursor: pointer;
     transition: all 0.2s;
@@ -478,13 +532,13 @@ button:hover { background: #45a049; }
 }
 
 .btn-small:hover {
-    background: #444;
-    border-color: #4CAF50;
+    background: var(--bg-disabled);
+    border-color: var(--accent);
 }
 
 .btn-small:active {
-    background: #4CAF50;
-    border-color: #4CAF50;
+    background: var(--accent);
+    border-color: var(--accent);
 }
 
 /* FIXED: Fully responsive video grid - scales to fit */
@@ -534,11 +588,11 @@ button:hover { background: #45a049; }
 
 /* FIXED: Timeline with fixed height - always visible */
 .timeline-container {
-    background: #1a1a1a;
+    background: var(--tl-bg);
     border-radius: 8px;
     padding: 10px;
     margin-bottom: 10px;
-    border: 1px solid #333;
+    border: 1px solid var(--border);
     flex: 0 0 100px;
 }
 
@@ -547,11 +601,11 @@ button:hover { background: #45a049; }
     height: 85px;
     cursor: crosshair;
     border-radius: 4px;
-    background: #1a1a1a;
+    background: var(--tl-bg);
 }
 
 .camera-selector {
-    background: #1f1f1f;
+    background: var(--bg-panel);
     padding: 15px;
     border-radius: 8px;
     margin-bottom: 10px;
@@ -561,7 +615,7 @@ button:hover { background: #45a049; }
 .camera-selector h3 {
     margin: 0 0 10px 0;
     font-size: 14px;
-    color: #ccc;
+    color: var(--text-2);
     font-weight: 600;
 }
 
@@ -575,19 +629,19 @@ button:hover { background: #45a049; }
     display: flex;
     align-items: center;
     cursor: pointer;
-    color: #ddd;
+    color: var(--text-1);
     user-select: none;
     font-size: 14px;
     padding: 5px 10px;
-    background: #2a2a2a;
+    background: var(--bg-surface);
     border-radius: 4px;
     transition: all 0.2s;
     border: 2px solid transparent;
 }
 
 .camera-checkbox:hover {
-    background: #333;
-    border-color: #444;
+    background: var(--bg-hover);
+    border-color: var(--border-subtle);
 }
 
 .camera-checkbox input[type="checkbox"] {
@@ -599,9 +653,9 @@ button:hover { background: #45a049; }
 
 #timeline-date-picker,
 #speed-control {
-    background: #333;
-    border: 1px solid #555;
-    color: #fff;
+    background: var(--bg-control);
+    border: 1px solid var(--border-control);
+    color: var(--text);
     padding: 8px 12px;
     border-radius: 4px;
     cursor: pointer;
@@ -610,14 +664,14 @@ button:hover { background: #45a049; }
 
 #timeline-date-picker:hover,
 #speed-control:hover {
-    border-color: #4CAF50;
+    border-color: var(--accent);
 }
 
 #timeline-date-picker:focus,
 #speed-control:focus {
     outline: none;
-    border-color: #4CAF50;
-    box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.2);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
 /* Delete All Recordings Modal Styles */
@@ -629,11 +683,11 @@ button:hover { background: #45a049; }
 #delete-code {
     display: inline-block;
     padding: 5px 15px;
-    background: #1f1f1f;
+    background: var(--bg-panel);
     border-radius: 4px;
     letter-spacing: 8px;
     font-family: monospace;
-    border: 2px solid #4CAF50;
+    border: 2px solid var(--accent);
 }
 
 #delete-code-input {
@@ -642,17 +696,17 @@ button:hover { background: #45a049; }
     font-size: 18px;
     letter-spacing: 5px;
     font-family: monospace;
-    background: #333;
-    border: 2px solid #555;
-    color: #fff;
+    background: var(--bg-control);
+    border: 2px solid var(--border-control);
+    color: var(--text);
     padding: 10px;
     border-radius: 4px;
 }
 
 #delete-code-input:focus {
     outline: none;
-    border-color: #4CAF50;
-    box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.2);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
 #delete-recordings-modal .modal-content {
@@ -660,7 +714,7 @@ button:hover { background: #45a049; }
 }
 
 #delete-recordings-modal h2 {
-    color: #f44336;
+    color: var(--danger);
     margin-bottom: 15px;
 }
 
@@ -677,13 +731,13 @@ button:hover { background: #45a049; }
 }
 
 #delete-recordings-modal .btn:disabled {
-    background: #666;
+    background: var(--neutral);
     cursor: not-allowed;
     opacity: 0.5;
 }
 
 #delete-recordings-modal .btn.confirm {
-    background: #da190b;
+    background: var(--danger-hover);
     animation: pulse 0.5s;
 }
 
@@ -699,10 +753,10 @@ button:hover { background: #45a049; }
 
 /* Camera Box Styles - 50% width minus gap */
 .camera-box {
-    background: #3a3a3a;
+    background: var(--bg-box);
     border-radius: 8px;
     padding: 15px;
-    border-left: 4px solid #4CAF50;
+    border-left: 4px solid var(--accent);
     display: flex;
     flex-direction: row;
     gap: 15px;
@@ -719,7 +773,7 @@ button:hover { background: #45a049; }
 }
 
 .drag-handle:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--tint-hover-strong);
     border-radius: 4px;
 }
 
@@ -728,7 +782,7 @@ button:hover { background: #45a049; }
 }
 
 .camera-box.drag-over {
-    border-top: 2px solid #4CAF50;
+    border-top: 2px solid var(--accent);
     transform: translateY(5px);
     transition: transform 0.2s ease;
 }
@@ -746,7 +800,7 @@ button:hover { background: #45a049; }
 .camera-title {
     font-size: 18px;
     font-weight: bold;
-    color: #4CAF50;
+    color: var(--accent);
     margin: 0 0 8px 0;
 }
 
@@ -760,35 +814,35 @@ button:hover { background: #45a049; }
 .camera-rtsp, .camera-folder, .camera-status {
     display: block;
 
-    color: #ccc;
+    color: var(--text-2);
     line-height: 1.5;
 }
 
 .status-recording {
-    color: #4CAF50;
+    color: var(--accent);
     font-weight: bold;
 }
 
 .status-idle {
-    color: #999;
+    color: var(--text-5);
 }
 
 .recording-mode {
     display: block;
     margin: 0;
  
-    color: #ccc;
+    color: var(--text-2);
 }
 
 .recording-mode span {
-    color: #4CAF50;
+    color: var(--accent);
     font-weight: 600;
 }
 
 .camera-retention {
     margin: 8px 0 0 0;
     padding: 8px 10px;
-    background: #2a2a2a;
+    background: var(--bg-surface);
     border-radius: 4px;
 
     display: inline-flex;
@@ -822,15 +876,15 @@ button:hover { background: #45a049; }
 }
 
 .btn-update {
-    background: #4CAF50;
-    color: white;
+    background: var(--accent);
+    color: var(--on-fill);
     border: none;
     border-radius: 4px;
     cursor: pointer;
 }
 
 .btn-update:hover {
-    background: #45a049;
+    background: var(--accent-hover);
 }
 
 /* Camera actions - stacked vertically on the right */
@@ -850,44 +904,44 @@ button:hover { background: #45a049; }
 }
 
 .btn-start {
-    background: #4CAF50;
+    background: var(--accent);
 }
 
 .btn-start:hover {
-    background: #45a049;
+    background: var(--accent-hover);
 }
 
 .btn-stop {
-    background: #f44336;
+    background: var(--danger);
 }
 
 .btn-stop:hover {
-    background: #da190b;
+    background: var(--danger-hover);
 }
 
 .btn-mode {
-    background: #9C27B0;
+    background: var(--purple);
 }
 
 .btn-mode:hover {
-    background: #7B1FA2;
+    background: var(--purple-hover);
 }
 
 .btn-remove {
-    background: #f44336;
+    background: var(--danger);
 }
 
 .btn-remove:hover {
-    background: #da190b;
+    background: var(--danger-hover);
 }
 
 .btn-warning {
-    background-color: #ff9800;
-    color: white;
+    background-color: var(--warn);
+    color: var(--on-fill);
 }
 
 .btn-warning:hover {
-    background-color: #f57c00;
+    background-color: var(--warn-hover);
 }
 
 /* Responsive: Single column on smaller screens */
@@ -996,10 +1050,10 @@ button:hover { background: #45a049; }
 .dropdown-toggle {
     width: 100%;
     padding: 10px 15px;
-    background: #2a2a2a;
-    border: 1px solid #444;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: 6px;
-    color: #fff;
+    color: var(--text);
     cursor: pointer;
     display: flex;
     justify-content: space-between;
@@ -1009,8 +1063,8 @@ button:hover { background: #45a049; }
 }
 
 .dropdown-toggle:hover {
-    background: #333;
-    border-color: #555;
+    background: var(--bg-hover);
+    border-color: var(--border-control);
 }
 
 .dropdown-arrow {
@@ -1029,10 +1083,10 @@ button:hover { background: #45a049; }
     width: 100%;
     max-height: 400px;
     overflow-y: auto;
-    background: #2a2a2a;
-    border: 1px solid #444;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: 6px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 4px 12px var(--shadow);
     display: none;
     z-index: 1000;
 }
@@ -1050,7 +1104,7 @@ button:hover { background: #45a049; }
 }
 
 .dropdown-option:hover {
-    background: #333;
+    background: var(--bg-hover);
 }
 
 .dropdown-option input[type="checkbox"] {
@@ -1071,20 +1125,20 @@ button:hover { background: #45a049; }
 
 .event-item:hover {
   transform: translateX(5px);
-  box-shadow: 0 2px 8px rgba(76, 175, 80, 0.3);
+  box-shadow: 0 2px 8px var(--accent-shadow);
 }
 
 #events-filter-camera {
-  background: #333;
-  border: 1px solid #555;
-  color: #fff;
+  background: var(--bg-control);
+  border: 1px solid var(--border-control);
+  color: var(--text);
   padding: 8px 12px;
   border-radius: 4px;
   cursor: pointer;
 }
 
 #events-filter-camera:hover {
-  border-color: #4CAF50;
+  border-color: var(--accent);
 }
 
 /* Disabled button styles */
@@ -1092,13 +1146,13 @@ button:disabled,
 button[disabled] {
   opacity: 0.5;
   cursor: not-allowed;
-  background-color: #444 !important;
-  color: #666 !important;
+  background-color: var(--bg-disabled) !important;
+  color: var(--text-8) !important;
 }
 
 button:disabled:hover,
 button[disabled]:hover {
-  background-color: #444 !important;
+  background-color: var(--bg-disabled) !important;
   transform: none;
 }
 
@@ -1109,7 +1163,7 @@ button[disabled]:hover {
 }
 .camera-disk-usage {
     display: block;
-    color: #ccc;
+    color: var(--text-2);
     line-height: 1.5;
 }
 
@@ -1129,12 +1183,12 @@ button[disabled]:hover {
 }
 
 .toast {
-    background: #2a2a2a;
-    color: #fff;
+    background: var(--bg-surface);
+    color: var(--text);
     padding: 15px 20px;
     border-radius: 8px;
-    border-left: 4px solid #4CAF50;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    border-left: 4px solid var(--accent);
+    box-shadow: 0 4px 12px var(--shadow);
     min-width: 300px;
     max-width: 400px;
     opacity: 0;
@@ -1152,19 +1206,19 @@ button[disabled]:hover {
 }
 
 .toast.error {
-    border-left-color: #f44336;
+    border-left-color: var(--danger);
 }
 
 .toast.success {
-    border-left-color: #4CAF50;
+    border-left-color: var(--accent);
 }
 
 .toast.warning {
-    border-left-color: #ff9800;
+    border-left-color: var(--warn);
 }
 
 .toast.info {
-    border-left-color: #2196F3;
+    border-left-color: var(--info);
 }
 
 .toast-icon {
@@ -1181,13 +1235,13 @@ button[disabled]:hover {
 .toast-close {
     cursor: pointer;
     font-size: 20px;
-    color: #999;
+    color: var(--text-5);
     flex-shrink: 0;
     transition: color 0.2s;
 }
 
 .toast-close:hover {
-    color: #fff;
+    color: var(--text);
 }
 
 /* Export range: floating range bar over the timeline and the export queue panel */
@@ -1213,9 +1267,9 @@ button[disabled]:hover {
     position: absolute;
     top: 0;
     bottom: 0;
-    background: rgba(33, 150, 243, 0.18);
-    border-top: 2px solid #2196F3;
-    border-bottom: 2px solid #2196F3;
+    background: var(--info-tint);
+    border-top: 2px solid var(--info);
+    border-bottom: 2px solid var(--info);
     box-sizing: border-box;
     pointer-events: none;
 }
@@ -1229,7 +1283,7 @@ button[disabled]:hover {
     padding: 0;
     border: none;
     border-radius: 3px;
-    background: #2196F3;
+    background: var(--info);
     cursor: ew-resize;
     pointer-events: auto;
     touch-action: none;
@@ -1243,16 +1297,16 @@ button[disabled]:hover {
     width: 2px;
     height: 24px;
     margin: -12px 0 0 -1px;
-    background: #fff;
+    background: var(--on-fill);
 }
 
 .timeline-range-handle:focus-visible {
-    outline: 2px solid #fff;
+    outline: 2px solid var(--text);
     outline-offset: 2px;
 }
 
 .timeline-range-handle:disabled {
-    background: #555;
+    background: var(--neutral-hover);
     cursor: not-allowed;
 }
 
@@ -1262,8 +1316,8 @@ button[disabled]:hover {
     overflow-y: auto;
     margin-top: 10px;
     padding: 12px 15px;
-    background: #1f1f1f;
-    border: 1px solid #333;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
     border-radius: 8px;
 }
 
@@ -1292,7 +1346,7 @@ button[disabled]:hover {
 .export-guidance,
 .export-help {
     margin: 8px 0;
-    color: #bbb;
+    color: var(--text-3);
     font-size: 13px;
     line-height: 1.4;
 }
@@ -1324,7 +1378,7 @@ button[disabled]:hover {
 
 .export-mode-toggle {
     display: inline-flex;
-    border: 1px solid #4CAF50;
+    border: 1px solid var(--accent);
     border-radius: 6px;
     overflow: hidden;
 }
@@ -1332,14 +1386,14 @@ button[disabled]:hover {
 .export-mode-option {
     padding: 6px 12px;
     border: none;
-    background: #2a2a2a;
-    color: #ddd;
+    background: var(--bg-surface);
+    color: var(--text-1);
     cursor: pointer;
 }
 
 .export-mode-option[aria-pressed="true"] {
-    background: #4CAF50;
-    color: #fff;
+    background: var(--accent);
+    color: var(--on-fill);
 }
 
 .export-mode-option:disabled {
@@ -1355,8 +1409,8 @@ button[disabled]:hover {
 .export-queue-item {
     margin: 8px 0;
     padding: 8px 10px;
-    background: #2a2a2a;
-    border-left: 4px solid #888;
+    background: var(--bg-surface);
+    border-left: 4px solid var(--text-6);
     border-radius: 4px;
 }
 
@@ -1370,7 +1424,7 @@ button[disabled]:hover {
 .export-queue-item p {
     margin: 4px 0;
     font-size: 13px;
-    color: #ccc;
+    color: var(--text-2);
 }
 
 .export-job .btn,
@@ -1381,20 +1435,20 @@ button[disabled]:hover {
 .export-job[data-state="ready"],
 .export-job[data-state="handed"],
 .export-queue-item[data-state="ready"] {
-    border-left-color: #4CAF50;
+    border-left-color: var(--accent);
 }
 
 .export-job[data-state="queued"],
 .export-job[data-state="preparing"],
 .export-queue-item[data-state="queued"],
 .export-queue-item[data-state="preparing"] {
-    border-left-color: #2196F3;
+    border-left-color: var(--info);
 }
 
 .export-job[data-state="failed"],
 .export-job[data-state="release-failed"],
 .export-queue-item[data-state="failed"] {
-    border-left-color: #f44336;
+    border-left-color: var(--danger);
 }
 
 .export-job[data-state="canceled"],
@@ -1402,5 +1456,5 @@ button[disabled]:hover {
 .export-job[data-state="released"],
 .export-queue-item[data-state="canceled"],
 .export-queue-item[data-state="expired"] {
-    border-left-color: #666;
+    border-left-color: var(--neutral);
 }

@@ -12,6 +12,7 @@ const MAPPED = ['circle-dot','play','pause','volume-x','volume-2','maximize','mi
 const spriteSource = read('web/static/icons.svg');
 const scriptSource = read('web/static/js/icons.js');
 const cssSource = read('web/static/icons.css');
+const styleSource = read('web/static/style.css');
 const licence = read('web/static/icons/LICENSE-lucide.txt');
 const indexHtml = read('web/templates/index.html');
 
@@ -66,7 +67,8 @@ assert.match(licence, /ISC License/);
 assert.match(licence, /The MIT License/);
 assert.match(licence, /Cole Bemis/);
 assert.match(licence, /Lucide Icons and Contributors/);
-assert.match(cssSource, /--icon-color:\s*#fff/);
+assert.match(styleSource, /--icon-color:\s*#fff/);
+assert.doesNotMatch(cssSource, /--icon-color\s*:/, 'icons.css uses --icon-color but the theme sets define it');
 assert.match(cssSource, /stroke:\s*currentColor/);
 assert.match(cssSource, /stroke-linecap:\s*round/);
 assert.match(cssSource, /color:\s*var\(--icon-color\)/);
