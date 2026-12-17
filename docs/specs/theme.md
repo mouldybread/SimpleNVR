@@ -127,7 +127,7 @@ The order differs from the suggested one: the light set (CP4) comes after all in
 ### CP3: login page
 
 - Add a `@media (prefers-color-scheme: light)` block and `color-scheme: dark light` to `themedLoginCSS`. Dark values stay as they are.
-- Files: `cmd/simplenvr/login_page.go` and its Go test (read first).
+- Files: `cmd/simplenvr/login_page.go` and `cmd/simplenvr/login_page_test.go`. The first-run setup page (`first_run_setup.go`) is built from the same CSS constant and the same CSP hash, so it follows the system setting too.
 - Risks: the CSP hash changes with the CSS, which is expected because the hash is computed at start; this PR touches Go, so every CI job runs; the login icon uses `currentColor`, so it follows the text colour.
 
 ### CP4: light set and `prefers-color-scheme`
