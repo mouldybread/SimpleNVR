@@ -9,7 +9,7 @@ import (
 
 const themedLoginCSS = `
 * { box-sizing: border-box; }
-html { color-scheme: dark; }
+html { color-scheme: dark light; }
 body { margin: 0; min-height: 100vh; background: #1a1a1a; color: #fff; font-family: sans-serif; display: flex; flex-direction: column; padding: 48px 20px; }
 main { width: 100%; max-width: 400px; margin: auto; }
 h1 { margin: 0 0 28px; text-align: center; font-size: 32px; }
@@ -21,6 +21,15 @@ input { display: block; width: 100%; min-width: 0; margin: 0 0 20px; padding: 12
 button { width: 100%; padding: 12px; background: #4CAF50; color: #fff; border: 0; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer; }
 button:hover { background: #45a049; }
 input:focus-visible, button:focus-visible { outline: 2px solid #4CAF50; outline-offset: 3px; }
+@media (prefers-color-scheme: light) {
+  body { background: #f3f4f6; color: #14181c; }
+  .login-card { background: #ffffff; border-color: #b8bec6; box-shadow: 0 4px 20px rgba(0,0,0,.18); }
+  label { color: #30363d; }
+  input { background: #ffffff; color: #14181c; border-color: #7a818a; }
+  button { background: #256b29; color: #ffffff; }
+  button:hover { background: #1b5e20; }
+  input:focus-visible, button:focus-visible { outline-color: #256b29; }
+}
 @media (max-width: 420px) { body { padding: 24px 16px; } .login-card { padding: 24px; } }
 `
 
