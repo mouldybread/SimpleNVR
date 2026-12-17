@@ -151,6 +151,7 @@ func main() {
  gate.startBackgroundJob(func(ctx context.Context){cleanupRoutine(ctx,nvr)})
  gate.startBackgroundJob(recordingFilesystemUsage.Run)
  gate.startBackgroundJob(recordingFilesystemPruner.Run)
+ if resStatEnabled() {gate.startBackgroundJob(newResStatSampler().Run)}
  gate.startBackgroundJob(mqttEvents.Run)
  startESPHome(gate,esphomeEnabled.get(),esphomeAllowPlaintext(),esphomeIdentityFile(authFile()),runESPHome)
  log.Println("SimpleNVR starting authenticated HTTPS server on :443...")
