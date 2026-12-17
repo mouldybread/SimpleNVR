@@ -21,7 +21,7 @@ function resetRecordingDeletionConfirmation() {
     const code = document.getElementById('delete-code');
     if (code) code.textContent = 'Reopen this dialog to confirm another attempt';
     const btn = document.getElementById('delete-recordings-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Delete All Recordings'; btn.classList.remove('confirm'); }
+    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); }
 }
 function recordingDeletionCodeValid() {
     const modal = document.getElementById('delete-recordings-modal');
@@ -37,7 +37,7 @@ function updateRecordingDeletionInput() {
     if (!btn) return;
     const valid = recordingDeletionCodeValid();
     btn.disabled = !valid;
-    btn.textContent = deleteRecordingsPending ? 'Deleting...' : (valid ? 'Click to Confirm' : 'Delete All Recordings');
+    btn.textContent = deleteRecordingsPending ? 'Deleting...' : 'Confirm';
     btn.classList.remove('confirm');
 }
 function openDeleteAllRecordingsModal() {

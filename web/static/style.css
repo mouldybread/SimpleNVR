@@ -785,71 +785,86 @@ button:hover { background: var(--accent-hover); }
     box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
-/* Delete All Recordings Modal Styles */
-.small-modal .modal-content {
-    max-width: 450px;
+/* Confirmation dialogs: Delete All Recordings, Delete All Cameras and Clear All Events share this one layout (#60). */
+.modal-content.confirm-box {
+    width: 520px;
+    max-width: 90%;
     height: auto;
+    padding: 20px;
+    box-sizing: border-box;
 }
 
-#delete-code {
+.confirm-box h2 {
+    color: var(--text);
+}
+
+.confirm-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    text-align: center;
+    color: var(--text);
+}
+
+.confirm-body p {
+    margin: 0;
+}
+
+.confirm-body .confirm-warning {
+    color: var(--danger);
+    min-height: 2.8em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.confirm-code {
     display: inline-block;
     padding: 5px 15px;
     background: var(--bg-panel);
     border-radius: 4px;
     letter-spacing: 8px;
     font-family: monospace;
-    border: 2px solid var(--accent);
+    font-size: 22px;
+    color: var(--text);
 }
 
-#delete-code-input {
-    width: 150px;
+.confirm-body .confirm-input {
+    width: 220px;
+    margin: 0;
+    padding: 10px;
+    box-sizing: border-box;
     text-align: center;
     font-size: 18px;
     letter-spacing: 5px;
     font-family: monospace;
     background: var(--bg-control);
-    border: 2px solid var(--border-control);
     color: var(--text);
-    padding: 10px;
+    border: 2px solid var(--text);
     border-radius: 4px;
 }
 
-#delete-code-input:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-ring);
+.confirm-body .confirm-input::placeholder {
+    letter-spacing: normal;
+    font-family: sans-serif;
 }
 
-#delete-recordings-modal .modal-content {
-    max-width: 500px;
+.confirm-body .confirm-input:focus {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
 }
 
-#delete-recordings-modal h2 {
-    color: var(--danger);
-    margin-bottom: 15px;
-}
-
-#delete-recordings-modal .form-group {
-    margin: 20px 0;
-    display: flex;
-    justify-content: center;
-}
-
-#delete-recordings-modal .btn {
-    width: 100%;
+.confirm-body .confirm-button {
+    align-self: stretch;
+    margin: 6px 0 0 0;
+    padding: 12px;
     font-size: 16px;
     font-weight: bold;
 }
 
-#delete-recordings-modal .btn:disabled {
-    background: var(--neutral);
+.confirm-body .confirm-button:disabled {
     cursor: not-allowed;
-    opacity: 0.5;
-}
-
-#delete-recordings-modal .btn.confirm {
-    background: var(--danger-hover);
-    animation: pulse 0.5s;
 }
 
 /* Camera List - Both in main page and modal - Flex with wrapping to get 2 per row */
