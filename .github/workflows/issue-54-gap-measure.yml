@@ -1,0 +1,86 @@
+name: Issue 54 chunk gap measurement
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/timeline-chunk-gaps-b0-measure]
+    paths:
+      - .github/workflows/issue-54-gap-measure.yml
+      - scripts/measure_chunk_gaps.py
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        gop: [1, 2, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Install mediamtx
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo bluenviron/mediamtx --pattern '*linux_amd64.tar.gz' --output mediamtx.tgz
+          tar xzf mediamtx.tgz mediamtx
+      - name: Start RTSP server and synthetic camera
+        run: |
+          printf 'paths:\n  all_others:\n' > mediamtx-measure.yml
+          ./mediamtx mediamtx-measure.yml > mediamtx.log 2>&1 &
+          sleep 2
+          G=$(( 25 * ${{ matrix.gop }} ))
+          ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=25 \
+            -c:v libx264 -pix_fmt yuv420p -preset ultrafast -tune zerolatency -g $G -keyint_min $G -sc_threshold 0 \
+            -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/cam > publisher.log 2>&1 &
+          ready=0
+          for i in $(seq 1 30); do
+            if ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name -of csv=p=0 rtsp://127.0.0.1:8554/cam; then ready=1; break; fi
+            sleep 1
+          done
+          [ "$ready" = 1 ] || { cat mediamtx.log publisher.log; exit 1; }
+      - name: Measure chunk boundaries
+        env:
+          GOP_SECONDS: ${{ matrix.gop }}
+          CHUNK_SECONDS: "10"
+          CHUNK_COUNT: "6"
+        run: python3 scripts/measure_chunk_gaps.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-gop${{ matrix.gop }}
+          path: |
+            measure-out/report_gop*.md
+            measure-out/report_gop*.json
+
+  report:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-gop*
+          merge-multiple: true
+          path: results
+      - name: Post results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "## Issue 54 chunk gap measurement (synthetic camera)"
+            echo
+            cat results/report_gop*.md
+          } > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh issue comment 72 --body-file comment.md
