@@ -101,6 +101,14 @@ func preparedAccurateArguments(profiles []preparedMediaProfile,plan exportPlan)(
   args=append(args,"-threads","2","-noautorotate","-protocol_whitelist","file,pipe","-format_whitelist","mov","-f","mov","-i",fmt.Sprintf("/proc/self/fd/%d",index+4))
   span:=part.End.Sub(part.Start)
   if span<=0{return nil,errExportPlanInvalid}
+  // The stamped end is rounded up, so a recording's media can stop before the planned Out. The audio is padded
+  // and cut to the video that exists, so both tracks keep the same length across a join. A shortfall within
+  // name rounding (a quarter second) leaves the planned span alone.
+  audioSpan:=span
+  if seconds,err:=preparedMediaSeconds(video.Duration);err==nil && seconds>0{
+   available:=time.Duration(seconds*float64(time.Second))-part.In
+   if available>0 && available<span-250*time.Millisecond{audioSpan=available}
+  }
   rangeFilter:="format=yuv420p"
   if video.Pixel=="yuvj420p" || video.Range=="pc"{rangeFilter="scale=in_range=pc:out_range=tv,format=yuv420p"}
   // Both tracks use the VIDEO origin and the same requested cut origin. Do not
@@ -109,7 +117,7 @@ func preparedAccurateArguments(profiles []preparedMediaProfile,plan exportPlan)(
   labels=append(labels,fmt.Sprintf("[v%d]",index))
   if audio{
    rate:=profile.Streams[1].SampleRate
-   filters=append(filters,fmt.Sprintf("[%d:a:0]asetpts=PTS-(%.9f)/TB,atrim=start=%s:end=%s,asetpts=PTS-(%s)/TB,aresample=%s:async=0:first_pts=0,apad=whole_dur=%s,atrim=duration=%s[a%d]",index,origin,trimSeconds(part.In),trimSeconds(part.Out),trimSeconds(part.In),rate,trimSeconds(span),trimSeconds(span),index))
+   filters=append(filters,fmt.Sprintf("[%d:a:0]asetpts=PTS-(%.9f)/TB,atrim=start=%s:end=%s,asetpts=PTS-(%s)/TB,aresample=%s:async=0:first_pts=0,apad=whole_dur=%s,atrim=duration=%s[a%d]",index,origin,trimSeconds(part.In),trimSeconds(part.Out),trimSeconds(part.In),rate,trimSeconds(audioSpan),trimSeconds(audioSpan),index))
    labels=append(labels,fmt.Sprintf("[a%d]",index))
   }
  }

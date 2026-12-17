@@ -18,6 +18,8 @@ SimpleNVR prepares exports on the server and serves finished files through authe
 A job, and the direct `GET /api/download`, read their sources from the camera's UTC start-day folders, `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>.mp4`, and choose them by file name alone. See [recording layout](RECORDING_LAYOUT.md) for the name format and the full selection rules.
 
 - A recording is a source when it starts before the requested end and ends after the requested start; recordings that only touch the range do not count. No file is opened to measure its duration. A published partial recording keeps its stamped start and end, with `_partial` before `.mp4`, so the same rule selects it.
+- The start and end of the requested range must be covered by a recording. Between recordings the export is joined and never refused. A gap is skipped, so the export is shorter than the requested range by the missing time. An overlap of up to one second is only the rounding of stamped names (the start is truncated and the end rounded up to the second) and is joined without comment. A longer overlap keeps both recordings whole, so that footage is repeated. A recording that lies entirely inside another one is left out.
+- Every gap, longer overlap and omitted recording is written to the server log as an underlapped or overlapped export, with the camera, the requested range, the time and the length. The direct download also sets `X-Export-Plan-Notes` to their number. The finished file's duration is checked against the joined footage, not the requested range, with an allowance of about two seconds for name rounding.
 - The end comes from the stamped name. A wrong stamped end gives a wrong range, or a false gap or overlap, rather than an error. Copy extension and keyframe cuts still read the real media, so a wrong name can also move a cut. Recording files must still open and match the planned input when the job pins them, or the job fails.
 - Names that are not valid stamped names for their folder are left out without an error. Only the timeline reports how many were skipped, in `X-Timeline-Unparseable-Count`.
 - Recordings written directly in a camera folder by older versions are not read.
@@ -126,7 +128,7 @@ Subsection copy does not need approval. The server extends the requested range o
 
 If the nearest safe cut is more than 30 seconds beyond the request, or no safe cut exists, create returns `422` and no job or output reservation is made. Choose a wider range or Accurate. Accurate reports the requested range as the saved range.
 
-Other common outcomes include `409` with `X-Export-Plan-Status: gap` or `overlap` for missing/ambiguous coverage, `413` for too many clips, `422` for an unsupported mode/profile combination, `429` for a full queue or exhausted job capacity, and `503` for unavailable export service or metadata. No gap is silently skipped or overlapping source selected automatically.
+Other common outcomes include `409` with `X-Export-Plan-Status: gap` when the start or end of the range has no recording, `413` for too many clips, `422` for an unsupported mode/profile combination, `429` for a full queue or exhausted job capacity, and `503` for unavailable export service or metadata. Gaps and overlaps between recordings do not cause an error: they are joined and logged, as described under Source recordings.
 
 ### Cancel, release and expiry
 
