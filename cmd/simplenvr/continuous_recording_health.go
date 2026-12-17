@@ -129,6 +129,7 @@ func runContinuousRecorder(ctx context.Context,cam *Camera,attempt func(context.
   if ctx.Err()!=nil {return}
   updateContinuousHealth(cam,worker,err)
   if err!=nil {
+   resStatRecorderAttemptFailed(cam,err)
    // Log the safe snapshot, never an arbitrary subprocess or storage error.
    notice:=snapshotContinuousHealth(cam)
    if notice.Code!="" {log.Printf("Recording error for camera %s: %s",cam.ID,(&continuousRecordingError{notice:notice}).Error())}
