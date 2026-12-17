@@ -4,8 +4,10 @@
 Runs the same FFmpeg input arguments as cmd/simplenvr/recorder.go recordSegment, back to back.
 Measurement-only differences: -use_wallclock_as_timestamps 1 and -copyts so packet timestamps are
 wall-clock arrival times, and the framecrc muxer, which writes one text line per packet and has no
-timestamp range limits. The real recorder also validates and renames each file between chunks;
-that time is not included in the process gap here.
+timestamp range limits. The duration limit is an input option (-t before -i), because an output -t
+with -copyts compares against epoch timestamps and stops the recording at the first packet.
+The real recorder also validates and renames each file between chunks; that time is not included
+in the process gap here.
 """
 import math, os, re, statistics, subprocess, sys, time
 
@@ -22,7 +24,7 @@ def record(i):
     t0 = time.time()
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostats", "-rtsp_transport", "tcp",
            "-use_wallclock_as_timestamps", "1", "-fflags", "+genpts+igndts+ignidx+discardcorrupt",
-           "-i", URL, "-t", str(CHUNK), "-map", "0:v:0", "-c", "copy", "-copyts", "-f", "framecrc", "-y", path]
+           "-t", str(CHUNK), "-i", URL, "-map", "0:v:0", "-c", "copy", "-copyts", "-f", "framecrc", "-y", path]
     run = subprocess.run(cmd, capture_output=True, text=True)
     t1 = time.time()
     if run.returncode != 0:
