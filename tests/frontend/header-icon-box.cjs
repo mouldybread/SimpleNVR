@@ -4,6 +4,8 @@ const root=path.join(__dirname,'..','..');
 const read=(...p)=>fs.readFileSync(path.join(root,...p),'utf8');
 const html=read('web','templates','index.html'),css=read('web','static','style.css');
 const attr=(tag,name)=>{const m=tag.match(new RegExp('\\s'+name+'="([^"]*)"'));return m?m[1]:null;};
+const rootVars={};for(const m of ((css.match(/:root\s*\{([^}]*)\}/)||['',''])[1]).matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g))rootVars[m[1]]=m[2].trim();
+const resolve=v=>v.replace(/var\((--[a-z0-9-]+)\)/g,(m,n)=>rootVars[n]);
 const boxes=[...html.matchAll(/<div class="header-icon-box"[^>]*>([\s\S]*?)<\/div>/g)];
 
 function oneBoxWithTheSixButtonsInOrder(){
@@ -26,7 +28,7 @@ function boxLooksLikeTheCameraControlBox(){
  assert.ok(rule);
  const decl=name=>{const m=rule[1].match(new RegExp(name+':\\s*([^;]+);'));assert.ok(m,name);return m[1].trim();};
  const style=attr(boxes[0][0],'style');
- assert.ok(style.includes('background: '+decl('background')+';'),'same background as the camera control box');
+ assert.ok(resolve(style).includes('background: '+resolve(decl('background'))+';'),'same background as the camera control box');
  assert.ok(style.includes('border-radius: '+decl('border-radius')+';'),'same corner radius as the camera control box');
  assert.ok(style.includes('gap: 10px;'));
 }
