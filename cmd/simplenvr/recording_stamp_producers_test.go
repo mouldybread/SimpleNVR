@@ -10,13 +10,16 @@ import (
 )
 
 func TestContinuousProducerPublishesStampedDayFile(t *testing.T) {
- installRecoveryContractTools(t,0,0,false)
+ fakeContinuousTools(t,fakeSegmentShell+`printf 'synthetic assembly evidence\n' > "$output"
+printf '%s,0.000000,600.400000\n' "$output"
+`)
  camera:=&Camera{ID:"a",Name:"Front",RecordDir:t.TempDir(),RTSPUrl:"rtsp://fixture"}
  before:=time.Now().UTC().Truncate(time.Second)
- if err:=recordSegment(context.Background(),camera,600);err!=nil {t.Fatal(err)}
+ err:=recordContinuousSession(context.Background(),camera,600)
+ if notice:=noticeFrom(t,err);notice.Code!="recording_stream_ended" {t.Fatal(notice)}
  files,err:=filepath.Glob(filepath.Join(camera.RecordDir,"*","*.mp4"));if err!=nil || len(files)!=1 {t.Fatal(files,err)}
  stamp,err:=parseStampedName(filepath.Base(files[0]));if err!=nil {t.Fatal(err)}
- if stamp.Start.Before(before) || stamp.End.After(stampedCeilSecond(time.Now())) || filepath.Base(filepath.Dir(files[0]))!=stampedDayName(stamp.Start) {t.Fatal("wrong producer timestamps or day",stamp,files[0])}
+ if stamp.Start.Before(before) || !stamp.End.Equal(stampedCeilSecond(stamp.Start.Add(600400*time.Millisecond))) || filepath.Base(filepath.Dir(files[0]))!=stampedDayName(stamp.Start) {t.Fatal("wrong producer timestamps or day",stamp,files[0])}
  assertPublicationBytes(t,files[0],"synthetic assembly evidence\n")
  loose,err:=filepath.Glob(filepath.Join(camera.RecordDir,"*.mp4*"));if err!=nil || len(loose)!=0 {t.Fatal("loose published or temporary output",loose,err)}
 }

@@ -1,0 +1,190 @@
+package main
+
+import (
+	"context"
+	"encoding/csv"
+	"errors"
+	"io"
+	"math"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Issue 54. The core of the recorder that replaces one FFmpeg per chunk with one long-lived FFmpeg that cuts
+// files with the segment muxer (continuous_session.go runs it).
+//
+// FFmpeg writes every segment to a root-level file named by its own strftime pattern,
+// <YYYYMMDD_HHMMSS>_<label>.mp4.tmp. That is the shape startup recovery already adopts after a crash
+// (recoverStampedTemporary). When a segment is closed FFmpeg writes one line to a CSV list on a pipe:
+// file name, start time and end time in seconds. FFmpeg must run with TZ=UTC so the pattern is UTC.
+//
+// The stamped start is the second in the file name. The stamped end is that start plus the media duration,
+// rounded up by stampedFinalPath. Because every file starts where the previous one ended, the names of two
+// consecutive files overlap by 0 or 1 s and never leave a gap.
+
+const continuousSegmentMaxSeconds = 24 * 3600
+
+var errContinuousSegmentRow = errors.New("segment list row not usable")
+
+// continuousSegmentPattern is the output pattern for FFmpeg's segment muxer. The label must be valid for
+// stampedLabelValid, which also keeps it free of strftime directives.
+func continuousSegmentPattern(label string) string {
+	return "%Y%m%d_%H%M%S_" + label + ".mp4.tmp"
+}
+
+// continuousSegmentRow is one line of FFmpeg's CSV segment list.
+type continuousSegmentRow struct {
+	Path       string
+	Begin, End float64
+}
+
+func parseContinuousSegmentRow(record []string) (continuousSegmentRow, error) {
+	if len(record) < 3 {
+		return continuousSegmentRow{}, errContinuousSegmentRow
+	}
+	begin, beginErr := strconv.ParseFloat(strings.TrimSpace(record[1]), 64)
+	end, endErr := strconv.ParseFloat(strings.TrimSpace(record[2]), 64)
+	duration := end - begin
+	if beginErr != nil || endErr != nil || math.IsNaN(duration) || math.IsInf(duration, 0) || duration <= 0 || duration > continuousSegmentMaxSeconds {
+		return continuousSegmentRow{}, errContinuousSegmentRow
+	}
+	return continuousSegmentRow{Path: record[0], Begin: begin, End: end}, nil
+}
+
+// continuousSegment is a closed segment that is ready to be published. Partial marks a file that was closed
+// because the session was interrupted, so it is shorter than requested.
+type continuousSegment struct {
+	Path       string
+	Start, End time.Time
+	Label      string
+	Partial    bool
+}
+
+// newContinuousSegment accepts only a file named by continuousSegmentPattern(label). Any directory part of
+// the row's path is ignored: the file is always taken from cameraDir.
+func newContinuousSegment(cameraDir string, row continuousSegmentRow, label string) (continuousSegment, error) {
+	base := filepath.Base(row.Path)
+	suffix := "_" + label + ".mp4.tmp"
+	if !stampedLabelValid(label) || len(base) != 15+len(suffix) || !strings.HasSuffix(base, suffix) {
+		return continuousSegment{}, errContinuousSegmentRow
+	}
+	start, err := time.ParseInLocation(stampTimeLayout, base[:15], time.UTC)
+	duration := row.End - row.Begin
+	if err != nil || math.IsNaN(duration) || math.IsInf(duration, 0) || duration <= 0 || duration > continuousSegmentMaxSeconds {
+		return continuousSegment{}, errContinuousSegmentRow
+	}
+	end := start.Add(time.Duration(math.Round(duration * float64(time.Second))))
+	return continuousSegment{Path: filepath.Join(cameraDir, base), Start: start, End: end, Label: label}, nil
+}
+
+// readContinuousSegmentList reads FFmpeg's CSV segment list until it ends and calls handle for every usable
+// row. Rows that cannot be used are counted and skipped. A read error on the pipe itself stops the loop and
+// is returned, so a broken pipe can never spin.
+func readContinuousSegmentList(r io.Reader, cameraDir, label string, handle func(continuousSegment)) (int, error) {
+	reader := csv.NewReader(r)
+	reader.FieldsPerRecord = -1
+	skipped := 0
+	for {
+		record, err := reader.Read()
+		if err == io.EOF {
+			return skipped, nil
+		}
+		var parseErr *csv.ParseError
+		if errors.As(err, &parseErr) {
+			skipped++
+			continue
+		}
+		if err != nil {
+			return skipped, err
+		}
+		row, err := parseContinuousSegmentRow(record)
+		if err != nil {
+			skipped++
+			continue
+		}
+		segment, err := newContinuousSegment(cameraDir, row, label)
+		if err != nil {
+			skipped++
+			continue
+		}
+		handle(segment)
+	}
+}
+
+// continuousSegmentPublisher publishes closed segments one at a time, in order, on its own goroutine, so the
+// reader of FFmpeg's segment list never waits for validation or the disk. When the queue is full submit
+// returns false and the caller leaves the file where it is; recovery adopts it.
+type continuousSegmentPublisher struct {
+	mu      sync.Mutex
+	closed  bool
+	jobs    chan continuousSegment
+	done    chan struct{}
+	publish func(continuousSegment) error
+	report  func(continuousSegment, error)
+}
+
+func newContinuousSegmentPublisher(depth int, publish func(continuousSegment) error, report func(continuousSegment, error)) *continuousSegmentPublisher {
+	if depth < 1 {
+		depth = 1
+	}
+	p := &continuousSegmentPublisher{jobs: make(chan continuousSegment, depth), done: make(chan struct{}), publish: publish, report: report}
+	go func() {
+		defer close(p.done)
+		for segment := range p.jobs {
+			err := p.publish(segment)
+			if p.report != nil {
+				p.report(segment, err)
+			}
+		}
+	}()
+	return p
+}
+
+func (p *continuousSegmentPublisher) submit(segment continuousSegment) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	select {
+	case p.jobs <- segment:
+		return true
+	default:
+		return false
+	}
+}
+
+// close stops accepting segments and waits until every queued segment has been published.
+func (p *continuousSegmentPublisher) close() {
+	p.mu.Lock()
+	if !p.closed {
+		p.closed = true
+		close(p.jobs)
+	}
+	p.mu.Unlock()
+	<-p.done
+}
+
+// publishContinuousSegment validates a closed segment and publishes it under its stamped name, with the same
+// lease and finalize deadline that the old per-chunk recorder used. It keeps working after ctx is cancelled so
+// that the file open at shutdown is still published. A failed segment is left for recovery unless it is empty.
+func publishContinuousSegment(ctx context.Context, cameraDir string, segment continuousSegment) error {
+	finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordingFinalizeGrace)
+	defer cancel()
+	err := func() error {
+		lease, err := recordingMediaOwnership.acquire(finalizeCtx)
+		if err != nil {
+			return err
+		}
+		defer lease.release()
+		_, err = publishStampedRecordingLeased(finalizeCtx, lease, segment.Path, cameraDir, segment.Start, segment.End, segment.Label, segment.Partial)
+		return err
+	}()
+	if err != nil {
+		removeEmptyRecording(segment.Path)
+	}
+	return err
+}

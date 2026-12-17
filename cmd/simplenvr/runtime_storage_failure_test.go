@@ -69,7 +69,7 @@ func TestStorageFailureMountNamespaceRuntimeWrites(t *testing.T) {
   defer func(){cancel();if !joined {select {case <-done:case <-time.After(25*time.Second):t.Error("runtime storage process cleanup did not join")}}}()
   go func(){
    switch mode {
-   case "continuous":done<-recordSegment(ctx,cam,60)
+   case "continuous":done<-recordContinuousSession(ctx,cam,60)
    case "capture":if output:=bm.recordEventDuration(job);output!="" {done<-errors.New("full-storage capture reported success")} else {done<-nil}
    case "assembly":if output:=bm.concatenateEventRecording(job,filepath.Join(job.dir,"event.mp4"));output!="" {done<-errors.New("full-storage assembly passed failed checkpoint")} else {done<-nil}
    }

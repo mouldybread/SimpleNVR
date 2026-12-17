@@ -47,7 +47,7 @@ func newBufferManager(ctx context.Context,cam *Camera) *BufferManager {
 
 func recordCamera(ctx context.Context,cam *Camera) {
  defer cam.recordWG.Done()
- runContinuousRecorder(ctx,cam,recordSegment,waitRecordingRetry)
+ runContinuousRecorder(ctx,cam,recordContinuousSession,waitRecordingRetry)
 }
 
 func waitRecordingRetry(ctx context.Context) bool {
@@ -271,30 +271,6 @@ func probeRecording(parent context.Context,path string) error {
  if err!=nil {return err}
  if strings.TrimSpace(string(output))=="" {return errors.New("recording has no video stream")}
  return nil
-}
-
-func recordSegment(ctx context.Context,cam *Camera,durationSeconds int) error {
- now:=time.Now().UTC()
- label:=sanitizeFilename(cam.Name)+"_"+generateID("segment",now)
- tempPath:=filepath.Join(cam.RecordDir,now.Format("20060102_150405")+"_"+label+".mp4.tmp")
- segmentCtx,cancel:=context.WithTimeout(ctx,time.Duration(durationSeconds)*time.Second+5*time.Second);defer cancel()
- cmd:=ffmpegCommand(segmentCtx,"-hide_banner","-loglevel","error","-nostats","-rtsp_transport","tcp","-fflags","+genpts+igndts+ignidx+discardcorrupt","-i",cam.RTSPUrl,"-t",strconv.Itoa(durationSeconds),"-c","copy","-movflags","faststart","-f","mp4","-y",tempPath)
- stderr:=&recordingStderrTail{}
- cmd.Stderr=stderr
- runErr:=cmd.Run()
- ended:=time.Now().UTC()
- // Freeze the capture outcome as FFmpeg returns. Validation and publication run
- // under their own finalize deadline and must not rewrite a completed capture.
- captureErr:=segmentCtx.Err()
- finalizeCtx,finalizeCancel:=context.WithTimeout(context.WithoutCancel(ctx),recordingFinalizeGrace);defer finalizeCancel()
- publicationErr:=func() error {
-  lease,err:=recordingMediaOwnership.acquire(finalizeCtx);if err!=nil {return err}
-  defer lease.release()
-  _,err=publishStampedRecordingLeased(finalizeCtx,lease,tempPath,cam.RecordDir,now,ended,label,runErr!=nil || captureErr!=nil)
-  return err
- }()
- if publicationErr!=nil {removeEmptyRecording(tempPath)}
- return continuousAttemptOutcome(ctx.Err(),captureErr,runErr,publicationErr,tempPath,stderr.data)
 }
 
 func sanitizeFilename(name string) string {
