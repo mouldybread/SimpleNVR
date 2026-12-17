@@ -109,7 +109,7 @@ function installExportRangeControls() {
 
   const duration = exportUiNode('p'); duration.id = 'download-duration-display'; duration.setAttribute('aria-live', 'polite');
   group.appendChild(duration);
-  const help = exportUiNode('p', 'Copy keeps the original encoded video and audio. If a cut is not at a safe keyframe, the server extends the range outward to the nearest one (at most 30 seconds per end) and reports the saved range. Accurate cuts exactly but re-encodes, which is slower and may change colour range. The end time is exclusive.');
+  const help = exportUiNode('p', 'Copy keeps the original encoded video and audio. If a cut is not at a safe keyframe, the server extends the range outward to the nearest one (30 seconds per end by default) and reports the saved range. Accurate cuts exactly but re-encodes, which is slower and may change colour range. The end time is exclusive.');
   help.id = 'export-mode-help'; help.className = 'export-help';
   group.appendChild(help);
   host.replaceChildren(group);

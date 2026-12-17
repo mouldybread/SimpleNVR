@@ -52,6 +52,7 @@ Versions are pinned in `go.mod` and `go.sum`. CI and the Docker build use `GOFLA
 | --- | --- |
 | `NVR_EXPORT_SCRATCH_DIR` | Folder for prepared exports. Without it, exports are unavailable. |
 | `NVR_EXPORT_MAX_BYTES`, `NVR_EXPORT_TOTAL_BYTES`, `NVR_EXPORT_MAX_JOBS`, `NVR_EXPORT_MAX_QUEUED`, `NVR_EXPORT_PARALLEL`, `NVR_EXPORT_TTL`, `NVR_EXPORT_PREPARE_TIMEOUT` | Export limits. See [large exports](LARGE_MEDIA_EXPORTS.md). |
+| `NVR_EXPORT_COPY_MAX_EXTENSION` | Farthest a Copy export may move a cut to reach a safe keyframe, per end. A Go duration from `1s` to `10m`. Default `30s`. Anything else stops startup. |
 | `SIMPLENVR_MIN_FREE_BYTES` | Refuse new recording when free space is below this. Off when unset or 0. |
 | `NVR_AUTH_FILE` | Path of the login file. |
 
@@ -93,7 +94,7 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 
 ## Exports
 
-For Copy exports the server widens the range by up to 30 seconds at each end to reach a safe cut. If it cannot, create returns 422. See [export rendering](EXPORT_RENDERING.md) and [large exports](LARGE_MEDIA_EXPORTS.md).
+For Copy exports the server widens the range by up to the Copy extension limit (30 seconds by default) at each end to reach a safe cut. If it cannot, create returns 422. See [export rendering](EXPORT_RENDERING.md) and [large exports](LARGE_MEDIA_EXPORTS.md).
 
 Between recordings the planner (`buildExportPlan` in `export_plan.go`) joins instead of refusing: an overlap of up to 1 second is accepted silently, a longer overlap keeps both recordings whole, a recording inside another is left out, and a gap is skipped. Each repair other than the rounding overlap is logged when the export renders, and a direct download sets `X-Export-Plan-Notes` to the number of them. The first and last instants of the range must be inside recordings, or the create returns 409 with `X-Export-Plan-Status: gap`. The finished output must match the joined footage to within 2.25 seconds, with a tighter 0.1 second check for a single trimmed Copy clip. See [export modes](EXPORT_API_MODES.md#gaps-and-overlaps-between-recordings).
 

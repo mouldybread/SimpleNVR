@@ -24,9 +24,9 @@ Copy joins recordings with the concat demuxer, which places each recording after
 
 ## Subsection copy and range extension
 
-Copy of part of a recording supports non-reordered video with usable keyframe timestamps. The server moves the video start earlier and the end later to the nearest safe keyframe or file boundaries, by at most 30 seconds per end, then plans the expanded range again from the recordings it covers and refuses the export if those recordings changed. There is no approval step: the first create request is accepted with `202`, and the job reports the range it will save as `saved_start` and `saved_end`. The browser shows that saved range and marks it when it is wider than the request.
+Copy of part of a recording supports non-reordered video with usable keyframe timestamps. The server moves the video start earlier and the end later to the nearest safe keyframe or file boundaries, by at most the Copy extension limit per end (30 seconds unless `NVR_EXPORT_COPY_MAX_EXTENSION` sets another value), then plans the expanded range again from the recordings it covers and refuses the export if those recordings changed. There is no approval step: the first create request is accepted with `202`, and the job reports the range it will save as `saved_start` and `saved_end`. The browser shows that saved range and marks it when it is wider than the request.
 
-If the nearest safe cut is more than 30 seconds away, the request is refused with `422`; choose a wider range or Accurate. Unsupported copy must be changed to Accurate explicitly. AAC packet edges may extend slightly outside the video-aligned interval, by up to one AAC frame.
+If the nearest safe cut is farther than the Copy extension limit, the request is refused with `422` and `X-Export-Plan-Status: unsafe-cut`. The message gives the distance and the limit. Export the range with Accurate, or raise `NVR_EXPORT_COPY_MAX_EXTENSION`. The browser offers Retry as Accurate for this refusal. Unsupported copy must be changed to Accurate explicitly. AAC packet edges may extend slightly outside the video-aligned interval, by up to one AAC frame.
 
 ## Accurate and timing
 
