@@ -4,13 +4,18 @@
 prepare: generate two-chunk fixtures per scenario with the runtime image's ffmpeg.
 probe:   drive /api/exports/create against the running container, in both modes,
          record HTTP status, X-Export-Plan-Status, job outcome and output sanity.
+
+Filename stamps have whole-second resolution and the planner trusts them, so a gap
+under one second cannot be represented. `stamp` below sets the stamped duration of a
+chunk independently of its real media duration.
 """
 import argparse, http.client, json, os, ssl, subprocess, sys, time
 from pathlib import Path
 from urllib.parse import urlencode
 
-def C(start, dur, gop=10, bf=0, audio=False, size=(256, 144)):
-    return dict(start=start, dur=dur, gop=gop, bf=bf, audio=audio, size=size)
+def C(start, dur, gop=10, bf=0, audio=False, size=(256, 144), stamp=None):
+    return dict(start=start, dur=dur, gop=gop, bf=bf, audio=audio, size=size,
+                stamp=dur if stamp is None else stamp)
 
 # expect_* : "ready" | "409:gap" | "409:overlap" | "422:-" | None (record only)
 # control  : True means a mismatch fails the job.
@@ -34,6 +39,17 @@ SCENARIOS = [
          chunks=[C(0, 8), C(8, 8, size=(320, 180))], note="camera switched resolution between chunks"),
     dict(name="profile-audio-mismatch", control=False, req=(4, 12), copy="422:-", accurate=None,
          chunks=[C(0, 8, audio=True), C(8, 8, audio=False)], note="audio on first chunk only"),
+    dict(name="gap-3s", control=False, req=(4, 15), copy="409:gap", accurate="409:gap",
+         chunks=[C(0, 8), C(11, 8)], note="3 s hole between stamps"),
+    dict(name="gap-outside-request", control=False, req=(12, 21), copy="ready", accurate="ready",
+         chunks=[C(0, 8), C(9, 8), C(17, 8)],
+         note="1 s stamp gap exists (8-9) but the request (12-21) does not touch it"),
+    dict(name="stamp-short-1s", control=False, req=(4, 12), copy="409:gap", accurate="409:gap",
+         chunks=[C(0, 8, stamp=7), C(8, 8)],
+         note="media is continuous but chunk A is stamped 1 s short: planner sees a gap (#54 shape)"),
+    dict(name="stamp-long-1s", control=False, req=(4, 13), copy=None, accurate=None,
+         chunks=[C(0, 8, stamp=9), C(9, 8)],
+         note="stamps tile but chunk A has 1 s less media than stamped; ready-BAD-OUTPUT means a silent shortfall"),
 ]
 
 def cam_id(s): return "id_" + s["name"].replace("-", "_")
@@ -57,7 +73,7 @@ def prepare(a):
                          retention_days=365, recording_mode="no_recording")
         for c in s["chunks"]:
             w, h = c["size"]
-            out = f"/recordings/{cid}/{a.day}/{a.day}_{hms(c['start'])}_E{a.day}_{hms(c['start'] + c['dur'])}_fixture.mp4"
+            out = f"/recordings/{cid}/{a.day}/{a.day}_{hms(c['start'])}_E{a.day}_{hms(c['start'] + c['stamp'])}_fixture.mp4"
             cmd = ["docker", "run", "--rm", "--network", "none", "--entrypoint", "/usr/bin/ffmpeg",
                    "--mount", f"type=bind,src={state},dst=/recordings", a.image,
                    "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate=10"]
