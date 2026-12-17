@@ -168,7 +168,8 @@ func (s *exportJobStore) submit(owner string,render exportJobRenderer) (exportJo
 // submitEstimated queues a job. It reserves estimate bytes (clamped to MaxBytes; zero or
 // less means MaxBytes) only when it starts, and that reservation is also the job's
 // output cap. Admission fails with errExportJobsBusy when the queue or the retained
-// job records are full. Expired records are evicted, oldest first, to make room.
+// job records are full. Finished records (failed, canceled and expired) are evicted,
+// oldest first, to make room. Queued, preparing and ready jobs never are.
 func (s *exportJobStore) submitEstimated(owner string,estimate int64,render exportJobRenderer) (exportJobView,error) {
  if owner=="" || render==nil {return exportJobView{},errors.New("export owner and renderer required")}
  raw:=make([]byte,32);if _,err:=rand.Read(raw);err!=nil {return exportJobView{},err}
@@ -176,7 +177,7 @@ func (s *exportJobStore) submitEstimated(owner string,estimate int64,render expo
  s.mu.Lock();defer s.mu.Unlock()
  if s.closing || s.ctx.Err()!=nil {return exportJobView{},errExportJobsClosed}
  if estimate<=0 || estimate>s.limits.MaxBytes {estimate=s.limits.MaxBytes}
- if len(s.jobs)>=s.limits.MaxJobs {s.evictExpiredLocked(len(s.jobs)-s.limits.MaxJobs+1)}
+ if len(s.jobs)>=s.limits.MaxJobs {s.evictFinishedLocked(len(s.jobs)-s.limits.MaxJobs+1)}
  if len(s.jobs)>=s.limits.MaxJobs || len(s.queue)>=s.limits.queueLimit() {return exportJobView{},errExportJobsBusy}
  ctx,cancel:=context.WithTimeout(s.ctx,s.limits.Preparation)
  job:=&preparedExportJob{view:exportJobView{ID:id,State:"queued",Message:"Queued for export preparation",ExpiresAt:time.Now().Add(s.limits.Preparation)},owner:owner,ctx:ctx,cancel:cancel,render:render,estimate:estimate,created:time.Now()}
@@ -216,18 +217,24 @@ func (s *exportJobStore) removeIfDoneLocked(job *preparedExportJob) {
  if job.removed && !job.running && job.readers==0 {delete(s.jobs,job.view.ID)}
 }
 
-// evictExpiredLocked drops up to n expired records, oldest first, so that a new job can be
-// admitted. Expired records otherwise stay listed until their session clears them.
-func (s *exportJobStore) evictExpiredLocked(n int) {
- expired:=make([]*preparedExportJob,0)
+// evictFinishedLocked drops up to n finished records, oldest first, so that a new job can be
+// admitted. A finished record (failed, canceled or expired) holds no output and no
+// reservation, only its place in the list, so it is the first thing to give up when the
+// table is full. Queued, preparing and ready jobs are never evicted, and neither is a
+// record whose renderer is still winding down or that still has a download reader.
+func (s *exportJobStore) evictFinishedLocked(n int) {
+ finished:=make([]*preparedExportJob,0)
  for _,job:=range s.jobs {
-  if job.view.State=="expired" && !job.running && job.readers==0 {expired=append(expired,job)}
+  switch job.view.State {
+  case "failed","canceled","expired":
+   if !job.running && job.readers==0 {finished=append(finished,job)}
+  }
  }
- sort.Slice(expired,func(i,j int) bool {
-  if expired[i].created.Equal(expired[j].created) {return expired[i].view.ID<expired[j].view.ID}
-  return expired[i].created.Before(expired[j].created)
+ sort.Slice(finished,func(i,j int) bool {
+  if finished[i].created.Equal(finished[j].created) {return finished[i].view.ID<finished[j].view.ID}
+  return finished[i].created.Before(finished[j].created)
  })
- for _,job:=range expired {
+ for _,job:=range finished {
   if n<=0 {break}
   delete(s.jobs,job.view.ID);n--
  }
