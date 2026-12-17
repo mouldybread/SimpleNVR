@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Cross-chunk Copy vs Accurate export probe for issue #55. Synthetic fixtures only.
+
+prepare: generate two-chunk fixtures per scenario with the runtime image's ffmpeg.
+probe:   drive /api/exports/create against the running container, in both modes,
+         record HTTP status, X-Export-Plan-Status, job outcome and output sanity.
+"""
+import argparse, http.client, json, os, ssl, subprocess, sys, time
+from pathlib import Path
+from urllib.parse import urlencode
+
+def C(start, dur, gop=10, bf=0, audio=False, size=(256, 144)):
+    return dict(start=start, dur=dur, gop=gop, bf=bf, audio=audio, size=size)
+
+# expect_* : "ready" | "409:gap" | "409:overlap" | "422:-" | None (record only)
+# control  : True means a mismatch fails the job.
+SCENARIOS = [
+    dict(name="contiguous-trim", control=True, req=(4, 12), copy="ready", accurate="ready",
+         chunks=[C(0, 8), C(8, 8)], note="baseline: same profile, no gap, 1 s GOP"),
+    dict(name="contiguous-whole", control=True, req=(0, 16), copy="ready", accurate="ready",
+         chunks=[C(0, 8), C(8, 8)], note="baseline: whole clips, no trim"),
+    dict(name="contiguous-audio", control=True, req=(4, 12), copy="ready", accurate="ready",
+         chunks=[C(0, 8, audio=True), C(8, 8, audio=True)], note="baseline with AAC on both chunks"),
+    dict(name="contiguous-bframes", control=False, req=(4, 12), copy="ready", accurate="ready",
+         chunks=[C(0, 8, bf=2), C(8, 8, bf=2)], note="reordered video; docs say subsection copy wants non-reordered"),
+    dict(name="gap-1s", control=False, req=(4, 13), copy="409:gap", accurate="409:gap",
+         chunks=[C(0, 8), C(9, 8)], note="1 s hole between stamps (#54 shape); planner is strict"),
+    dict(name="overlap-1s", control=False, req=(4, 12), copy="409:overlap", accurate="409:overlap",
+         chunks=[C(0, 8), C(7, 8)], note="second chunk stamped 1 s early"),
+    dict(name="sparse-gop", control=False, req=(50, 70), copy="422:-", accurate="ready",
+         chunks=[C(0, 60, gop=600), C(60, 60, gop=600)],
+         note="60 s GOP: nearest safe cut is 50 s away (>30 s limit); expected copy-only failure"),
+    dict(name="profile-resolution", control=False, req=(4, 12), copy="422:-", accurate=None,
+         chunks=[C(0, 8), C(8, 8, size=(320, 180))], note="camera switched resolution between chunks"),
+    dict(name="profile-audio-mismatch", control=False, req=(4, 12), copy="422:-", accurate=None,
+         chunks=[C(0, 8, audio=True), C(8, 8, audio=False)], note="audio on first chunk only"),
+]
+
+def cam_id(s): return "id_" + s["name"].replace("-", "_")
+
+def hms(off):
+    t = 12 * 3600 + off
+    return f"{t // 3600:02d}{t % 3600 // 60:02d}{t % 60:02d}"
+
+def iso(day, off):
+    t = 12 * 3600 + off
+    return f"{day[:4]}-{day[4:6]}-{day[6:]}T{t // 3600:02d}:{t % 3600 // 60:02d}:{t % 60:02d}Z"
+
+def prepare(a):
+    state = Path(a.state)
+    cams = {}
+    for s in SCENARIOS:
+        cid = cam_id(s)
+        (state / cid / a.day).mkdir(parents=True, exist_ok=True)
+        cams[cid] = dict(id=cid, name=s["name"], rtsp_url="rtsp://unused-fixture/stream",
+                         record_dir=f"/recordings/{cid}", is_recording=False,
+                         retention_days=365, recording_mode="no_recording")
+        for c in s["chunks"]:
+            w, h = c["size"]
+            out = f"/recordings/{cid}/{a.day}/{a.day}_{hms(c['start'])}_E{a.day}_{hms(c['start'] + c['dur'])}_fixture.mp4"
+            cmd = ["docker", "run", "--rm", "--network", "none", "--entrypoint", "/usr/bin/ffmpeg",
+                   "--mount", f"type=bind,src={state},dst=/recordings", a.image,
+                   "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate=10"]
+            if c["audio"]:
+                cmd += ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]
+            cmd += ["-t", str(c["dur"]), "-c:v", "libx264", "-threads", "1", "-preset", "veryfast",
+                    "-g", str(c["gop"]), "-keyint_min", str(c["gop"]), "-sc_threshold", "0",
+                    "-bf", str(c["bf"]), "-pix_fmt", "yuv420p"]
+            cmd += ["-c:a", "aac"] if c["audio"] else ["-an"]
+            cmd += ["-movflags", "+faststart", "-y", out]
+            subprocess.run(cmd, check=True, timeout=120)
+    (state / "cameras.json").write_text(json.dumps(
+        {"cameras": cams, "camera_order": list(cams), "events": []}))
+
+class Client:
+    def __init__(self, origin):
+        self.host, self.port = origin.split("//", 1)[1].rsplit(":", 1)
+        self.origin, self.cookie = origin, None
+        self.ctx = ssl.create_default_context()
+        self.ctx.check_hostname, self.ctx.verify_mode = False, ssl.CERT_NONE
+
+    def call(self, method, path, body=None, headers=None, limit=64 << 20):
+        conn = http.client.HTTPSConnection(self.host, int(self.port), timeout=60, context=self.ctx)
+        h = {"Connection": "close", "Origin": self.origin, **(headers or {})}
+        if self.cookie: h["Cookie"] = self.cookie
+        try:
+            conn.request(method, path, body, h)
+            r = conn.getresponse()
+            data = r.read(limit)
+            return r.status, {k.lower(): v for k, v in r.getheaders()}, data, r
+        finally:
+            conn.close()
+
+    def login(self, user, password):
+        st, _, _, _ = self.call("GET", "/auth/login")
+        assert st == 200, f"login page {st}"
+        st, hd, _, r = self.call("POST", "/auth/login", urlencode({"username": user, "password": password}),
+                                 {"Content-Type": "application/x-www-form-urlencoded"})
+        assert st == 303, f"login failed {st}"
+        self.cookie = r.msg.get_all("Set-Cookie")[0].split(";", 1)[0]
+
+    def post_json(self, path, obj):
+        return self.call("POST", path, json.dumps(obj), {"Content-Type": "application/json"})[:3]
+
+def sh(args):
+    r = subprocess.run(args, capture_output=True, timeout=60)
+    return r.returncode, r.stdout.decode(), r.stderr.decode()[-300:]
+
+def run_one(cl, s, mode, day, evidence):
+    req = dict(camera_id=cam_id(s), start_time=iso(day, s["req"][0]), end_time=iso(day, s["req"][1]), mode=mode)
+    st, hd, body = cl.post_json("/api/exports/create", req)
+    rec = dict(scenario=s["name"], mode=mode, http_status=st,
+               plan_status=hd.get("x-export-plan-status"), message=body.decode("utf-8", "replace")[:300].strip())
+    if st != 202:
+        rec["outcome"] = f"{st}:{rec['plan_status'] or '-'}"
+        return rec
+    view = json.loads(body)
+    rec["saved_start"], rec["saved_end"] = view.get("saved_start"), view.get("saved_end")
+    deadline = time.monotonic() + 120
+    while view.get("state") in ("queued", "preparing") and time.monotonic() < deadline:
+        time.sleep(0.3)
+        st, _, b = cl.call("GET", "/api/exports/status?id=" + view["id"])[:3]
+        view = json.loads(b)
+    rec["job"] = {k: v for k, v in view.items() if k not in ("download_url",)}
+    if view.get("state") != "ready":
+        rec["outcome"] = "job-" + str(view.get("state"))
+        return rec
+    st, _, data = cl.call("GET", view["download_url"])[:3]
+    out = Path(evidence) / f"{s['name']}.{mode}.mp4"
+    out.write_bytes(data)
+    rc_d, _, err = sh(["ffmpeg", "-nostdin", "-v", "error", "-i", str(out), "-f", "null", "-"])
+    rc_p, js, _ = sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(out)])
+    dur = float(json.loads(js)["format"]["duration"]) if rc_p == 0 else None
+    want = s["req"][1] - s["req"][0]
+    rec.update(download_status=st, bytes=len(data), duration=dur, decode_ok=rc_d == 0, decode_err=err)
+    # Copy may widen the range; Accurate must stay close to the request.
+    bad = rc_d != 0 or dur is None or dur < want - 0.6 or (mode == "accurate" and dur > want + 0.6)
+    rec["outcome"] = "ready-BAD-OUTPUT" if bad else "ready"
+    return rec
+
+def probe(a):
+    cl = Client(a.origin)
+    cl.login(a.user, os.environ["SIMPLENVR_PROBE_PASSWORD"])
+    Path(a.evidence).mkdir(parents=True, exist_ok=True)
+    rows, failed_controls, repro = [], [], []
+    for s in SCENARIOS:
+        pair = {}
+        for mode in ("copy", "accurate"):
+            r = run_one(cl, s, mode, a.day, a.evidence)
+            exp = s[mode]
+            r["expected"] = exp
+            r["matches"] = None if exp is None else r["outcome"] == exp
+            pair[mode] = r
+            rows.append(r)
+            if s["control"] and r["matches"] is False:
+                failed_controls.append(f"{s['name']}/{mode}: got {r['outcome']}, want {exp}")
+        if pair["copy"]["outcome"] != "ready" and pair["accurate"]["outcome"] == "ready":
+            repro.append(s["name"])
+    md = ["| scenario | mode | outcome | plan-status | expected | match | note |", "|---|---|---|---|---|---|---|"]
+    notes = {s["name"]: s["note"] for s in SCENARIOS}
+    for r in rows:
+        m = {True: "yes", False: "NO", None: "n/a"}[r["matches"]]
+        md.append(f"| {r['scenario']} | {r['mode']} | `{r['outcome']}` | {r['plan_status'] or ''} | "
+                  f"{r['expected'] or ''} | {m} | {notes[r['scenario']]} |")
+    md += ["", "Copy-only failures (issue signature: Copy fails, Accurate succeeds): " + (", ".join(repro) or "none")]
+    md += ["Control failures: " + ("; ".join(failed_controls) or "none")]
+    (Path(a.evidence) / "report.json").write_text(json.dumps(
+        dict(rows=rows, copy_only_failures=repro, failed_controls=failed_controls), indent=2))
+    (Path(a.evidence) / "summary.md").write_text("\n".join(md) + "\n")
+    print("\n".join(md))
+    if failed_controls or (a.fail_on_repro and repro):
+        sys.exit(1)
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    q = sub.add_parser("prepare"); q.add_argument("--image", required=True)
+    q.add_argument("--state", required=True); q.add_argument("--day", required=True)
+    q = sub.add_parser("probe"); q.add_argument("--origin", required=True); q.add_argument("--user", required=True)
+    q.add_argument("--day", required=True); q.add_argument("--evidence", required=True)
+    q.add_argument("--fail-on-repro", action="store_true")
+    a = p.parse_args()
+    {"prepare": prepare, "probe": probe}[a.cmd](a)
+
+if __name__ == "__main__":
+    main()
