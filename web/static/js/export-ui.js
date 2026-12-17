@@ -312,7 +312,7 @@ async function exportUiRequest(path, body, limit = EXPORT_CONTROL_LIMIT) {
     const text = await exportUiRead(response, controller.signal, limit);
     const isJSON = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase() === 'application/json';
     // A definite HTTP answer; httpStatus tells failures apart from lost or unreadable responses.
-    if (response.status !== 200 && response.status !== 202) throw Object.assign(Error(exportUiHTTPMessage(response)), {httpStatus: response.status});
+    if (response.status !== 200 && response.status !== 202) throw Object.assign(Error(exportUiHTTPMessage(response)), {httpStatus: response.status, planStatus: response.headers.get('X-Export-Plan-Status') || ''});
     if (!isJSON) throw Error('Expected export JSON, not video or a login page');
     try { return {status: response.status, value: JSON.parse(text)}; } catch (_) { throw Error('Invalid export JSON'); }
   } finally { clearTimeout(timer); }
@@ -362,7 +362,7 @@ function exportUiSavedText(requested, saved) {
 // ---- Monitored batch (one job per selected camera) ---------------------------------------
 
 function exportUiState(j, state, message) { j.state = state; j.row.dataset.state = state; j.status.textContent = String(message).slice(0, 1500); }
-function exportUiRemoveDownload(j) { if (j.save) { j.save.disabled = true; j.save.remove(); j.save = null; } j.url = null; clearTimeout(j.expiryTimer); }
+function exportUiRemoveDownload(j) { if (j.save) { j.save.disabled = true; j.save.remove(); j.save = null; } if (j.retryButton) { j.retryButton.remove(); j.retryButton = null; } j.url = null; clearTimeout(j.expiryTimer); }
 function exportUiFinish(j, state, text) { exportUiRemoveDownload(j); j.finished = true; exportUiState(j, state, text); exportUiScheduleQueueRefresh(); }
 function exportUiWait(j) {
   return new Promise(resolve => {
@@ -441,6 +441,24 @@ function exportUiFailed(j, error) {
   exportUiFinish(j, 'failed', note ? `${error.message} ${note}` : error.message);
   j.cancel.disabled = !j.serverId;
   if (j.serverId) j.cancel.textContent = 'Cancel server job';
+  if (!j.serverId && !j.detached && j.mode === 'copy' && error?.httpStatus === 422 && error?.planStatus === 'unsafe-cut') {
+    const retry = exportUiNode('button', 'Retry as Accurate'); retry.type = 'button'; retry.className = 'btn btn-small btn-primary';
+    retry.addEventListener('click', () => exportUiRetryAccurate(j));
+    j.retryButton = retry; j.row.appendChild(retry);
+  }
+}
+// Re-queues one refused Copy job in Accurate mode: same camera, same range, same row.
+// Accurate failures never offer another retry, because the mode check below fails.
+function exportUiRetryAccurate(j) {
+  if (j.detached || j.mode !== 'copy' || j.retrying || j.serverId) return;
+  j.retrying = true;
+  if (j.retryButton) { j.retryButton.remove(); j.retryButton = null; }
+  j.mode = 'accurate'; j.reason = null; j.finished = false; j.saved = null;
+  j.cancel.textContent = 'Cancel'; j.cancel.disabled = false;
+  void (async () => {
+    try { const v = await exportUiCreate(j); if (v) await exportUiMonitor(j, v); }
+    finally { j.retrying = false; }
+  })();
 }
 // Polls one job until it is ready or settled. Bounded: one request per poll interval,
 // stops on any terminal state, on cancel, or after two hours.
