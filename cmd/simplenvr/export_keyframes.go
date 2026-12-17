@@ -20,7 +20,7 @@ import (
 // resets the decoder, so H.264 with B-frames can be cut there without
 // re-encoding. Other keyframes (open GOP, recovery points) are ignored. A full
 // decode of the output before publication remains as a final safety check.
-var errCopyUnsafeCut=errors.New("original-quality copy cannot cut this range safely: no usable IDR keyframe boundary or the video timing could not be verified; select a different time range")
+var errCopyUnsafeCut=errors.New("original-quality copy cannot cut this range safely: no usable IDR keyframe boundary or the video timing could not be verified. Accurate can export this range instead")
 
 const copyProbeLimit=16<<20
 const copyKeyPacketLimit=16<<20

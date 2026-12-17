@@ -50,7 +50,7 @@ func validateCopyExtensionWithin(requested, actual exportPlan, limit time.Durati
   {"end", actual.End.Sub(requested.End)},
  } {
   if edge.extra > limit {
-   return &exportPlanHTTPError{422, fmt.Sprintf("Nearest safe %s requires %s of extra footage, exceeding the %s per-end limit. Select a wider time range.", edge.name, edge.extra, copyLimitLabel(limit))}
+   return &exportPlanHTTPError{422, fmt.Sprintf("Copy cannot cut this range safely: the nearest safe %s is %s beyond the selected range, past the %s per-end limit. Accurate can export the exact range.", edge.name, edge.extra.Round(time.Second), copyLimitLabel(limit))}
   }
  }
  return nil
