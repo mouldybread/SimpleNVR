@@ -87,9 +87,13 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 		})
 
 	segments := 0
+	var previousEnd time.Time
 	skipped, readErr := readContinuousSegmentList(stdout, cam.RecordDir, label, func(segment continuousSegment) {
 		segments++
 		watchdog.Reset(limit)
+		// Stamp from when the muxer closed the file, not from the file name (see continuous_segments.go).
+		segment = segment.anchoredAt(time.Now(), previousEnd)
+		previousEnd = segment.End
 		// A file closed because the session is being interrupted is shorter than requested.
 		segment.Partial = ctx.Err() != nil || stalled.Load()
 		if !publisher.submit(segment) {

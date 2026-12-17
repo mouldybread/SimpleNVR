@@ -21,9 +21,11 @@ import (
 // (recoverStampedTemporary). When a segment is closed FFmpeg writes one line to a CSV list on a pipe:
 // file name, start time and end time in seconds. FFmpeg must run with TZ=UTC so the pattern is UTC.
 //
-// The stamped start is the second in the file name. The stamped end is that start plus the media duration,
-// rounded up by stampedFinalPath. Because every file starts where the previous one ended, the names of two
-// consecutive files overlap by 0 or 1 s and never leave a gap.
+// The stamped times do not come from the file name. The muxer opens the first file only after FFmpeg has
+// probed the input, so that file's name second can be several seconds later than the first media it holds
+// (measured: a 2 s overlap at the first boundary). Instead a segment ends when its row arrives and starts where
+// the previous segment of the session ended (anchoredAt). Consecutive names then overlap by 0 or 1 s and never
+// leave a gap, whatever the jitter.
 
 const continuousSegmentMaxSeconds = 24 * 3600
 
@@ -64,7 +66,8 @@ type continuousSegment struct {
 }
 
 // newContinuousSegment accepts only a file named by continuousSegmentPattern(label). Any directory part of
-// the row's path is ignored: the file is always taken from cameraDir.
+// the row's path is ignored: the file is always taken from cameraDir. Start and End are provisional, taken from
+// the file name and the media duration; the recorder re-stamps them with anchoredAt.
 func newContinuousSegment(cameraDir string, row continuousSegmentRow, label string) (continuousSegment, error) {
 	base := filepath.Base(row.Path)
 	suffix := "_" + label + ".mp4.tmp"
@@ -78,6 +81,21 @@ func newContinuousSegment(cameraDir string, row continuousSegmentRow, label stri
 	}
 	end := start.Add(time.Duration(math.Round(duration * float64(time.Second))))
 	return continuousSegment{Path: filepath.Join(cameraDir, base), Start: start, End: end, Label: label}, nil
+}
+
+// anchoredAt re-stamps the segment from the wall clock. It ends when its row arrived, which is when the muxer
+// closed the file, and it lasted the media duration, so it started that long before. When it follows another
+// segment of the same session within a second of where that one ended, it starts exactly there, so two
+// consecutive segments meet at one instant and their stamped names (start floored, end rounded up) overlap by
+// 0 or 1 s. Anchoring to the arrival each time keeps camera clock drift from accumulating.
+func (s continuousSegment) anchoredAt(arrival, previousEnd time.Time) continuousSegment {
+	length := s.End.Sub(s.Start)
+	s.End = arrival.UTC()
+	s.Start = s.End.Add(-length)
+	if !previousEnd.IsZero() && s.Start.Sub(previousEnd).Abs() < time.Second {
+		s.Start = previousEnd
+	}
+	return s
 }
 
 // readContinuousSegmentList reads FFmpeg's CSV segment list until it ends and calls handle for every usable
