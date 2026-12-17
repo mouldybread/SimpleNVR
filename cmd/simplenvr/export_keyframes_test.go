@@ -16,7 +16,8 @@ func TestCopyKeyframeBoundaries(t *testing.T){
  if _,err:=copyBoundary([]time.Duration{time.Second},500*time.Millisecond,4*time.Second,false);!errors.Is(err,errCopyUnsafeCut){t.Fatal("missing safe start accepted")}
 }
 func TestCopyUnsafeCutError(t *testing.T){
- if strings.Contains(strings.ToLower(errCopyUnsafeCut.Error()),"accurate"){t.Fatal("message refers to a mode that is being removed")}
+ message:=strings.ToLower(errCopyUnsafeCut.Error())
+ for _,want:=range []string{"cannot cut this range safely","accurate"}{if !strings.Contains(message,want){t.Fatalf("message lacks %q: %s",want,message)}}
 }
 func TestNalHasIDR(t *testing.T){
  sample:=func(kinds ...byte)[]byte{var out []byte;for _,kind:=range kinds{out=append(out,0,0,0,2,kind,0x80)};return out}

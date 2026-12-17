@@ -109,7 +109,7 @@ function installExportRangeControls() {
 
   const duration = exportUiNode('p'); duration.id = 'download-duration-display'; duration.setAttribute('aria-live', 'polite');
   group.appendChild(duration);
-  const help = exportUiNode('p', 'Copy keeps the original encoded video and audio. If a cut is not at a safe keyframe, the server extends the range outward to the nearest one (at most 30 seconds per end) and reports the saved range. Accurate cuts exactly but re-encodes, which is slower and may change colour range. The end time is exclusive.');
+  const help = exportUiNode('p', 'Copy keeps the original encoded video and audio. If a cut is not at a safe keyframe, the server extends the range outward to the nearest one (30 seconds per end by default) and reports the saved range. Accurate cuts exactly but re-encodes, which is slower and may change colour range. The end time is exclusive.');
   help.id = 'export-mode-help'; help.className = 'export-help';
   group.appendChild(help);
   host.replaceChildren(group);
@@ -294,9 +294,10 @@ async function exportUiRead(response, signal, limit) {
 function exportUiHTTPMessage(response) {
   if (response.status === 401 || response.status === 403) return 'Authentication expired or access denied; sign in again.';
   if (response.status === 503) return 'Prepared exports are unavailable; check NVR_EXPORT_SCRATCH_DIR, recording metadata, or a server restart.';
-  if (response.status === 429) return 'The export queue is full; release or clear prepared exports, or wait for them to expire.';
+  if (response.status === 429) return 'Every retained export is ready or still preparing. Download and release one, or wait for one to expire.';
   if (response.headers.get('X-Export-Plan-Status') === 'gap') return 'The start or end of the range has no recording; choose a range that begins and ends inside recorded footage.';
-  if (response.status === 422) return 'This range cannot be copied safely (the nearest safe cut is too far away, or the recording profile is not supported). Choose Accurate.';
+  if (response.status === 422 && response.headers.get('X-Export-Plan-Status') === 'profile') return 'These recordings differ in resolution or audio settings, so they cannot be joined in either mode. Choose a range within one set of settings.';
+  if (response.status === 422) return 'Copy cannot cut this range safely: the nearest keyframe is too far away. Accurate can export this range.';
   if (response.status === 404) return 'The export no longer exists on the server.';
   return `Export request failed (HTTP ${response.status}).`;
 }
@@ -311,7 +312,7 @@ async function exportUiRequest(path, body, limit = EXPORT_CONTROL_LIMIT) {
     const text = await exportUiRead(response, controller.signal, limit);
     const isJSON = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase() === 'application/json';
     // A definite HTTP answer; httpStatus tells failures apart from lost or unreadable responses.
-    if (response.status !== 200 && response.status !== 202) throw Object.assign(Error(exportUiHTTPMessage(response)), {httpStatus: response.status});
+    if (response.status !== 200 && response.status !== 202) throw Object.assign(Error(exportUiHTTPMessage(response)), {httpStatus: response.status, planStatus: response.headers.get('X-Export-Plan-Status') || ''});
     if (!isJSON) throw Error('Expected export JSON, not video or a login page');
     try { return {status: response.status, value: JSON.parse(text)}; } catch (_) { throw Error('Invalid export JSON'); }
   } finally { clearTimeout(timer); }
@@ -361,7 +362,7 @@ function exportUiSavedText(requested, saved) {
 // ---- Monitored batch (one job per selected camera) ---------------------------------------
 
 function exportUiState(j, state, message) { j.state = state; j.row.dataset.state = state; j.status.textContent = String(message).slice(0, 1500); }
-function exportUiRemoveDownload(j) { if (j.save) { j.save.disabled = true; j.save.remove(); j.save = null; } j.url = null; clearTimeout(j.expiryTimer); }
+function exportUiRemoveDownload(j) { if (j.save) { j.save.disabled = true; j.save.remove(); j.save = null; } if (j.retryButton) { j.retryButton.remove(); j.retryButton = null; } j.url = null; clearTimeout(j.expiryTimer); }
 function exportUiFinish(j, state, text) { exportUiRemoveDownload(j); j.finished = true; exportUiState(j, state, text); exportUiScheduleQueueRefresh(); }
 function exportUiWait(j) {
   return new Promise(resolve => {
@@ -440,6 +441,24 @@ function exportUiFailed(j, error) {
   exportUiFinish(j, 'failed', note ? `${error.message} ${note}` : error.message);
   j.cancel.disabled = !j.serverId;
   if (j.serverId) j.cancel.textContent = 'Cancel server job';
+  if (!j.serverId && !j.detached && j.mode === 'copy' && error?.httpStatus === 422 && error?.planStatus === 'unsafe-cut') {
+    const retry = exportUiNode('button', 'Retry as Accurate'); retry.type = 'button'; retry.className = 'btn btn-small btn-primary';
+    retry.addEventListener('click', () => exportUiRetryAccurate(j));
+    j.retryButton = retry; j.row.appendChild(retry);
+  }
+}
+// Re-queues one refused Copy job in Accurate mode: same camera, same range, same row.
+// Accurate failures never offer another retry, because the mode check below fails.
+function exportUiRetryAccurate(j) {
+  if (j.detached || j.mode !== 'copy' || j.retrying || j.serverId) return;
+  j.retrying = true;
+  if (j.retryButton) { j.retryButton.remove(); j.retryButton = null; }
+  j.mode = 'accurate'; j.reason = null; j.finished = false; j.saved = null;
+  j.cancel.textContent = 'Cancel'; j.cancel.disabled = false;
+  void (async () => {
+    try { const v = await exportUiCreate(j); if (v) await exportUiMonitor(j, v); }
+    finally { j.retrying = false; }
+  })();
 }
 // Polls one job until it is ready or settled. Bounded: one request per poll interval,
 // stops on any terminal state, on cancel, or after two hours.

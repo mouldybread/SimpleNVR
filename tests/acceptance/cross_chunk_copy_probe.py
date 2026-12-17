@@ -8,6 +8,11 @@ probe:   drive /api/exports/create against the running container, in both modes,
 Filename stamps have whole-second resolution and the planner trusts them, so a gap
 under one second cannot be represented. `stamp` below sets the stamped duration of a
 chunk independently of its real media duration.
+
+Since the join change (#72) the planner joins gaps and overlaps between recordings
+instead of refusing them. Only a range whose start or end has no recording is refused
+(409, X-Export-Plan-Status: gap). Each scenario's `adj` is the number of seconds the
+finished export is expected to differ from the saved range because of that joining.
 """
 import argparse, datetime, http.client, json, os, re, ssl, subprocess, sys, time
 from pathlib import Path
@@ -21,8 +26,9 @@ def C(start, dur, gop=10, bf=0, audio=False, size=(256, 144), stamp=None):
     return dict(start=start, dur=dur, gop=gop, bf=bf, audio=audio, size=size,
                 stamp=dur if stamp is None else stamp)
 
-# expect_* : "ready" | "409:gap" | "409:overlap" | "422:-" | None (record only)
+# expect_* : "ready" | "409:gap" | "409:overlap" | "422:-" | "422:profile" | "422:unsafe-cut" | None (record only)
 # control  : True means a mismatch fails the job.
+# adj      : seconds added to the saved range to get the expected output length.
 SCENARIOS = [
     dict(name="contiguous-trim", control=True, req=(4, 12), copy="ready", accurate="ready",
          chunks=[C(0, 8), C(8, 8)], note="baseline: same profile, no gap, 1 s GOP"),
@@ -32,28 +38,32 @@ SCENARIOS = [
          chunks=[C(0, 8, audio=True), C(8, 8, audio=True)], note="baseline with AAC on both chunks"),
     dict(name="contiguous-bframes", control=False, req=(4, 12), copy="ready", accurate="ready",
          chunks=[C(0, 8, bf=2), C(8, 8, bf=2)], note="reordered video; docs say subsection copy wants non-reordered"),
-    dict(name="gap-1s", control=False, req=(4, 13), copy="409:gap", accurate="409:gap",
-         chunks=[C(0, 8), C(9, 8)], note="1 s hole between stamps (#54 shape); planner is strict"),
-    dict(name="overlap-1s", control=False, req=(4, 12), copy="409:overlap", accurate="409:overlap",
-         chunks=[C(0, 8), C(7, 8)], note="second chunk stamped 1 s early"),
-    dict(name="sparse-gop", control=False, req=(50, 70), copy="422:-", accurate="ready",
+    dict(name="gap-1s", control=False, req=(4, 13), copy="ready", accurate="ready", adj=-1,
+         chunks=[C(0, 8), C(9, 8)], note="1 s hole between stamps is joined; the export is 1 s shorter than the range"),
+    dict(name="overlap-1s", control=False, req=(4, 12), copy="ready", accurate="ready", adj=1,
+         chunks=[C(0, 8), C(7, 8)], note="second chunk stamped 1 s early: a 1 s name overlap is joined without a note"),
+    dict(name="sparse-gop", control=False, req=(50, 70), copy="422:unsafe-cut", accurate="ready",
          chunks=[C(0, 60, gop=600), C(60, 60, gop=600)],
          note="60 s GOP: nearest safe cut is 50 s away (>30 s limit); expected copy-only failure"),
-    dict(name="profile-resolution", control=False, req=(4, 12), copy="422:-", accurate=None,
-         chunks=[C(0, 8), C(8, 8, size=(320, 180))], note="camera switched resolution between chunks"),
-    dict(name="profile-audio-mismatch", control=False, req=(4, 12), copy="422:-", accurate=None,
-         chunks=[C(0, 8, audio=True), C(8, 8, audio=False)], note="audio on first chunk only"),
-    dict(name="gap-3s", control=False, req=(4, 15), copy="409:gap", accurate="409:gap",
-         chunks=[C(0, 8), C(11, 8)], note="3 s hole between stamps"),
+    dict(name="profile-resolution", control=False, req=(4, 12), copy="422:profile", accurate="422:profile",
+         chunks=[C(0, 8), C(8, 8, size=(320, 180))], note="camera switched resolution between chunks; Accurate refuses it too"),
+    dict(name="profile-audio-mismatch", control=False, req=(4, 12), copy="422:profile", accurate="422:profile",
+         chunks=[C(0, 8, audio=True), C(8, 8, audio=False)], note="audio on first chunk only; Accurate refuses it too"),
+    dict(name="gap-3s", control=False, req=(4, 15), copy="ready", accurate="ready", adj=-3,
+         chunks=[C(0, 8), C(11, 8)], note="3 s hole between stamps is joined; the export is 3 s shorter than the range"),
+    dict(name="gap-at-start", control=False, req=(9, 15), copy="409:gap", accurate="409:gap",
+         chunks=[C(0, 8), C(11, 8)], note="the range starts inside the gap, so its start has no recording"),
+    dict(name="gap-at-end", control=False, req=(4, 10), copy="409:gap", accurate="409:gap",
+         chunks=[C(0, 8), C(11, 8)], note="the range ends inside the gap, so its end has no recording"),
     dict(name="gap-outside-request", control=False, req=(12, 21), copy="ready", accurate="ready",
          chunks=[C(0, 8), C(9, 8), C(17, 8)],
          note="1 s stamp gap exists (8-9) but the request (12-21) does not touch it"),
-    dict(name="stamp-short-1s", control=False, req=(4, 12), copy="409:gap", accurate="409:gap",
+    dict(name="stamp-short-1s", control=False, req=(4, 12), copy="ready", accurate="ready", adj=-1,
          chunks=[C(0, 8, stamp=7), C(8, 8)],
-         note="media is continuous but chunk A is stamped 1 s short: planner sees a gap (#54 shape)"),
-    dict(name="stamp-long-1s", control=False, req=(4, 13), copy=None, accurate=None,
+         note="media is continuous but chunk A is stamped 1 s short: the planner joins a 1 s gap"),
+    dict(name="stamp-long-1s", control=False, req=(4, 13), copy=None, accurate=None, adj=-1,
          chunks=[C(0, 8, stamp=9), C(9, 8)],
-         note="stamps tile but chunk A has 1 s less media than stamped; ready-BAD-OUTPUT means a silent shortfall or a timestamp jump"),
+         note="stamps tile but chunk A has 1 s less media than stamped; ready-BAD-OUTPUT with a timestamp jump means Copy left a pause at the join"),
 ]
 
 def cam_id(s): return "id_" + s["name"].replace("-", "_")
@@ -148,17 +158,6 @@ def max_video_pts_step(path):
         return None
     return max(b - a for a, b in zip(pts, pts[1:]))
 
-def create_with_retry(cl, req):
-    # 429 means the retained-job limit is full. A canceled job keeps its record until the
-    # session clears it, so clear everything this session holds and retry.
-    for _ in range(3):
-        st, hd, body = cl.post_json("/api/exports/create", req)
-        if st != 429:
-            break
-        cl.post_json("/api/exports/clear", {})
-        time.sleep(1)
-    return st, hd, body
-
 def finish_job(cl, s, mode, rec, view, evidence):
     rec["saved_start"], rec["saved_end"] = view.get("saved_start"), view.get("saved_end")
     deadline = time.monotonic() + 120
@@ -178,13 +177,15 @@ def finish_job(cl, s, mode, rec, view, evidence):
     dur = float(json.loads(js)["format"]["duration"]) if rc_p == 0 else None
     step = max_video_pts_step(out)
     # Compare against the range the server says it will save. Copy may widen the
-    # request to safe cuts, so the requested length is only the fallback.
+    # request to safe cuts, so the requested length is only the fallback. A joined gap
+    # or overlap changes the expected length by the scenario's `adj`.
     span = s["req"][1] - s["req"][0]
     try:
         if rec.get("saved_start") and rec.get("saved_end"):
             span = (parse_ts(rec["saved_end"]) - parse_ts(rec["saved_start"])).total_seconds()
     except ValueError:
         pass
+    span += s.get("adj", 0)
     delta = None if dur is None else round(dur - span, 3)
     rec.update(download_status=st, bytes=len(data), duration=dur, span=span, delta=delta,
                max_pts_step=None if step is None else round(step, 3),
@@ -200,7 +201,9 @@ def finish_job(cl, s, mode, rec, view, evidence):
 
 def run_one(cl, s, mode, day, evidence):
     req = dict(camera_id=cam_id(s), start_time=iso(day, s["req"][0]), end_time=iso(day, s["req"][1]), mode=mode)
-    st, hd, body = create_with_retry(cl, req)
+    # One attempt. A 429 here means the job table is full of ready or running jobs, which the
+    # clear below prevents, or that finished jobs are no longer evicted (the #55 bug).
+    st, hd, body = cl.post_json("/api/exports/create", req)
     rec = dict(scenario=s["name"], mode=mode, http_status=st,
                plan_status=hd.get("x-export-plan-status"), message=body.decode("utf-8", "replace")[:300].strip())
     if st == 429:
@@ -213,7 +216,7 @@ def run_one(cl, s, mode, day, evidence):
     try:
         return finish_job(cl, s, mode, rec, view, evidence)
     finally:
-        # Cancel leaves the record counted against MaxJobs; clear removes it.
+        # Ready jobs are never evicted, so clear after each run to start the next with an empty table.
         cl.post_json("/api/exports/clear", {})
 
 def probe(a):
@@ -231,7 +234,7 @@ def probe(a):
             pair[mode] = r
             rows.append(r)
             if r["outcome"] == "harness-429":
-                failed_controls.append(f"{s['name']}/{mode}: retained-job limit still full after clear and retry; result not trustworthy")
+                failed_controls.append(f"{s['name']}/{mode}: job table full on a single create; result not trustworthy")
             elif s["control"] and r["matches"] is False:
                 failed_controls.append(f"{s['name']}/{mode}: got {r['outcome']}, want {exp}")
         if pair["copy"]["outcome"] != "ready" and pair["accurate"]["outcome"] == "ready":

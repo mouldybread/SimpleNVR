@@ -124,9 +124,9 @@ Create, status and list return the same fields for a job.
 
 ### Copy range extension
 
-Subsection copy does not need approval. The server extends the requested range outward to the nearest safe video cut, by at most 30 seconds at each end, and creates the job from that range. The first create request is accepted with `202`, and `saved_start`/`saved_end` report the extended range, which can be wider than `start_time`/`end_time` but never narrower. Clients should show the saved range to the user. AAC packet boundaries can reach slightly outside the video interval, by up to one AAC frame.
+Subsection copy does not need approval. The server extends the requested range outward to the nearest safe video cut, by at most the Copy extension limit at each end (30 seconds by default, set with `NVR_EXPORT_COPY_MAX_EXTENSION`), and creates the job from that range. The first create request is accepted with `202`, and `saved_start`/`saved_end` report the extended range, which can be wider than `start_time`/`end_time` but never narrower. Clients should show the saved range to the user. AAC packet boundaries can reach slightly outside the video interval, by up to one AAC frame.
 
-If the nearest safe cut is more than 30 seconds beyond the request, or no safe cut exists, create returns `422` and no job or output reservation is made. Choose a wider range or Accurate. Accurate reports the requested range as the saved range.
+If the nearest safe cut is beyond the Copy extension limit, or no safe cut exists, create returns `422` with `X-Export-Plan-Status: unsafe-cut` and no job or output reservation is made. Use Accurate. Accurate reports the requested range as the saved range.
 
 Other common outcomes include `409` with `X-Export-Plan-Status: gap` when the start or end of the range has no recording, `413` for too many clips, `422` for an unsupported mode/profile combination, `429` for a full queue or exhausted job capacity, and `503` for unavailable export service or metadata. Gaps and overlaps between recordings do not cause an error: they are joined and logged, as described under Source recordings.
 
