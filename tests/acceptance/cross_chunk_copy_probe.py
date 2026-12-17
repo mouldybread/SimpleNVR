@@ -123,12 +123,14 @@ def sh(args):
     return r.returncode, r.stdout.decode(), r.stderr.decode()[-300:]
 
 def create_with_retry(cl, req):
-    # 429 means export capacity is exhausted; honour Retry-After a few times.
-    for _ in range(6):
+    # 429 means the retained-job limit is full. A canceled job keeps its record until the
+    # session clears it, so clear everything this session holds and retry.
+    for _ in range(3):
         st, hd, body = cl.post_json("/api/exports/create", req)
         if st != 429:
             break
-        time.sleep(int(hd.get("retry-after", "5")))
+        cl.post_json("/api/exports/clear", {})
+        time.sleep(1)
     return st, hd, body
 
 def finish_job(cl, s, mode, rec, view, evidence):
@@ -170,8 +172,8 @@ def run_one(cl, s, mode, day, evidence):
     try:
         return finish_job(cl, s, mode, rec, view, evidence)
     finally:
-        # Release the job so later scenarios are not starved of capacity.
-        cl.post_json("/api/exports/cancel", {"id": view["id"]})
+        # Cancel leaves the record counted against MaxJobs; clear removes it.
+        cl.post_json("/api/exports/clear", {})
 
 def probe(a):
     cl = Client(a.origin)
@@ -188,7 +190,7 @@ def probe(a):
             pair[mode] = r
             rows.append(r)
             if r["outcome"] == "harness-429":
-                failed_controls.append(f"{s['name']}/{mode}: export capacity still exhausted after retries; result not trustworthy")
+                failed_controls.append(f"{s['name']}/{mode}: retained-job limit still full after clear and retry; result not trustworthy")
             elif s["control"] and r["matches"] is False:
                 failed_controls.append(f"{s['name']}/{mode}: got {r['outcome']}, want {exp}")
         if pair["copy"]["outcome"] != "ready" and pair["accurate"]["outcome"] == "ready":
