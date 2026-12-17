@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-"""Measure the gap between consecutive chunks recorded the way recordSegment does.
+"""Measure the gap between consecutive chunks, for two ways of recording them.
 
-Runs the same FFmpeg input arguments as cmd/simplenvr/recorder.go recordSegment, back to back.
-Measurement-only differences: -use_wallclock_as_timestamps 1 and -copyts so packet timestamps are
-wall-clock arrival times, and the framecrc muxer, which writes one text line per packet and has no
-timestamp range limits. The duration limit is an input option (-t before -i), because an output -t
-with -copyts compares against epoch timestamps and stops the recording at the first packet.
-The real recorder also validates and renames each file between chunks; that time is not included
-in the process gap here.
+MODE=per-chunk (default) runs the same FFmpeg input arguments as cmd/simplenvr/recorder.go recordSegment,
+back to back. Measurement-only differences: -use_wallclock_as_timestamps 1 and -copyts so packet
+timestamps are wall-clock arrival times, and the framecrc muxer, which writes one text line per packet
+and has no timestamp range limits. The duration limit is an input option (-t before -i), because an
+output -t with -copyts compares against epoch timestamps and stops the recording at the first packet.
+The real recorder also validates and renames each file between chunks; that time is not included in
+the process gap here.
+
+MODE=segmenter runs one FFmpeg with the segment muxer, as the event prebuffer (segmentBuffer) does, and
+measures the gap between the last frame of one segment file and the first frame of the next with ffprobe.
+Measurement-only differences: -reset_timestamps 0 so the timestamps of consecutive files can be compared,
+and wall-clock input timestamps. It also times a proxy for the recorder's validate and publish step
+(ffprobe of the first video stream, fsync, rename) on each finished file.
 """
-import math, os, re, statistics, subprocess, sys, time
+import glob, math, os, re, statistics, subprocess, sys, time
 
 URL = os.environ.get("RTSP_URL", "rtsp://127.0.0.1:8554/cam")
 CHUNK = int(os.environ.get("CHUNK_SECONDS", "10"))
 COUNT = int(os.environ.get("CHUNK_COUNT", "6"))
 GOP = os.environ.get("GOP_SECONDS", "unknown")
 OUT = os.environ.get("OUT_DIR", "measure-out")
+MODE = os.environ.get("MODE", "per-chunk")
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -97,7 +104,7 @@ def main():
     def col(name):
         return [r[name] for r in rows if name in r]
 
-    lines = [f"### Keyframe interval {GOP} s, chunk {CHUNK} s, {COUNT} chunks", "",
+    lines = [f"### One FFmpeg per chunk: keyframe interval {GOP} s, chunk {CHUNK} s, {COUNT} chunks", "",
              "min / median / max, seconds. Negative gap means overlap. Packets per chunk: "
              + ", ".join(str(c["packets"]) for c in chunks), "",
              "| Measure | min / median / max |", "|---|---|",
@@ -119,10 +126,89 @@ def main():
                   f"- FFmpeg stderr tail: `{c['stderr'] or '(none)'}`", "", "File head:", "", "```"]
         lines += file_head(c["path"])
         lines += ["```", "", "</details>"]
+    write_report(lines)
+
+
+def ffprobe_packet_times(path):
+    run = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                          "-of", "csv=p=0", path], capture_output=True, text=True)
+    pts = []
+    for line in run.stdout.splitlines():
+        try:
+            pts.append(float(line.strip().rstrip(",")))
+        except ValueError:
+            pass
+    return sorted(pts)
+
+
+def publish_proxy(path):
+    t0 = time.time()
+    subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                    "-of", "default=noprint_wrappers=1:nokey=1", path], capture_output=True, text=True)
+    fd = os.open(path, os.O_RDONLY)
+    os.fsync(fd)
+    os.close(fd)
+    os.rename(path, path + ".published")
+    return time.time() - t0
+
+
+def segmenter_main():
+    for old in glob.glob(f"{OUT}/seg_*"):
+        os.remove(old)
+    total = CHUNK * COUNT + CHUNK // 2
+    listing = f"{OUT}/segments.csv"
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostats", "-rtsp_transport", "tcp",
+           "-use_wallclock_as_timestamps", "1", "-fflags", "+genpts+igndts+ignidx+discardcorrupt",
+           "-t", str(total), "-i", URL, "-map", "0:v:0", "-c", "copy", "-f", "segment",
+           "-segment_time", str(CHUNK), "-segment_format", "mp4", "-reset_timestamps", "0",
+           "-segment_list", listing, "-segment_list_type", "csv", f"{OUT}/seg_%03d.mp4"]
+    t0 = time.time()
+    run = subprocess.run(cmd, capture_output=True, text=True)
+    ran = time.time() - t0
+    if run.returncode != 0:
+        print(f"segmenter: ffmpeg exit {run.returncode}\n{run.stderr[-1000:]}", file=sys.stderr)
+
+    files = sorted(glob.glob(f"{OUT}/seg_*.mp4"))
+    segs = []
+    for path in files:
+        pts = ffprobe_packet_times(path)
+        if len(pts) < 2:
+            print(f"{path}: only {len(pts)} packets", file=sys.stderr)
+            continue
+        deltas = [b - a for a, b in zip(pts, pts[1:]) if b > a]
+        period = statistics.median(deltas) if deltas else 0.0
+        segs.append({"path": path, "first": pts[0], "last_end": pts[-1] + period, "packets": len(pts)})
+    publish = [publish_proxy(s["path"]) for s in segs]
+
+    rows = [{"boundary": f"{a['path'][-7:-4]}->{b['path'][-7:-4]}", "media_gap_s": b["first"] - a["last_end"]}
+            for a, b in zip(segs, segs[1:])]
+    lengths = [s["last_end"] - s["first"] for s in segs[:-1]]
+    gaps = [r["media_gap_s"] for r in rows]
+    lines = [f"### One segment-muxer FFmpeg: keyframe interval {GOP} s, segment time {CHUNK} s, {len(segs)} files", "",
+             "min / median / max, seconds. Negative gap means overlap. Packets per file: "
+             + ", ".join(str(s["packets"]) for s in segs), "",
+             "| Measure | min / median / max |", "|---|---|",
+             f"| Media gap (last frame of one file to first frame of the next) | {stats(gaps)} |",
+             f"| File length, all but the last file (target {CHUNK} s, cut at the next keyframe) | {stats(lengths)} |",
+             f"| Validate and publish proxy (ffprobe, fsync, rename) per file | {stats(publish)} |",
+             "", "| Boundary | Media gap |", "|---|---|"]
+    for r in rows:
+        lines.append(f"| {r['boundary']} | {r['media_gap_s']:.3f} |")
+    if len(segs) < 2:
+        lines += ["", "<details><summary>Diagnostics</summary>", "", f"- Command: `{' '.join(cmd)}`",
+                  f"- Exit code: {run.returncode}, ran {ran:.2f} s, files {len(files)}",
+                  f"- FFmpeg stderr tail: `{run.stderr.strip()[-300:] or '(none)'}`", "", "</details>"]
+    write_report(lines)
+
+
+def write_report(lines):
     report = "\n".join(lines) + "\n\n"
-    with open(f"{OUT}/report_gop{GOP}.md", "w") as f:
+    with open(f"{OUT}/report_gop{GOP}_{MODE}.md", "w") as f:
         f.write(report)
     print(report)
 
 
-main()
+if MODE == "segmenter":
+    segmenter_main()
+else:
+    main()
