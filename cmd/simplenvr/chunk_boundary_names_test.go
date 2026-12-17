@@ -1,16 +1,18 @@
 package main
 
 import (
-	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
-// Issue #54. recordSegment stamps the start before FFmpeg launches and the end when FFmpeg
-// exits. stampedFinalPath truncates the start and rounds the end up to whole seconds. These
-// tests pin what the export plan does with two names stamped that way, for different delays
-// between one chunk ending and the next process being launched.
+// Issue #54. The old per-chunk recorder stamped the start before FFmpeg launched and the end when FFmpeg
+// exited. stampedFinalPath truncates the start and rounds the end up to whole seconds. These tests pin what
+// the export plan does with two names stamped that way, for different delays between one chunk ending and
+// the next one starting. Names overlap by up to a second (rounding, joined silently) or leave a gap of a
+// second or more (joined and noted). The current recorder stamps from when a segment closes, so its names
+// overlap by 0 or 1 s; see continuous_anchor_test.go.
 
 func boundaryClip(t *testing.T, dir string, start, end time.Time, label string) recordingInterval {
 	t.Helper()
@@ -32,14 +34,14 @@ func TestChunkBoundaryStampsAgainstExportPlan(t *testing.T) {
 	cases := []struct {
 		name  string
 		delay time.Duration
-		want  error
+		notes string
 	}{
-		{"no delay", 0, errExportPlanOverlap},
-		{"250 ms", 250 * time.Millisecond, errExportPlanOverlap},
-		{"300 ms, next start reaches the stamped end", 300 * time.Millisecond, nil},
-		{"1.2 s", 1200 * time.Millisecond, nil},
-		{"1.3 s, next start is a whole second late", 1300 * time.Millisecond, errExportPlanGap},
-		{"4 s", 4 * time.Second, errExportPlanGap},
+		{"no delay, names overlap by a second", 0, ""},
+		{"250 ms", 250 * time.Millisecond, ""},
+		{"300 ms, next start reaches the stamped end", 300 * time.Millisecond, ""},
+		{"1.2 s", 1200 * time.Millisecond, ""},
+		{"1.3 s, next start is a whole second late", 1300 * time.Millisecond, "gap"},
+		{"4 s", 4 * time.Second, "gap"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,16 +51,13 @@ func TestChunkBoundaryStampsAgainstExportPlan(t *testing.T) {
 			second := boundaryClip(t, dir, secondStart, secondEnd, "b")
 			window := timelineWindow{Start: first.Start, End: second.End}
 			plan, err := buildExportPlan([]recordingInterval{first, second}, window)
-			if tc.want == nil {
-				if err != nil || len(plan.Parts) != 2 || plan.NeedsTrim {
-					t.Fatalf("expected a clean two-part plan, got %+v, %v (first %s-%s, second %s-%s)",
-						plan, err, first.Start, first.End, second.Start, second.End)
-				}
-				return
+			kinds := make([]string, 0, len(plan.Notes))
+			for _, note := range plan.Notes {
+				kinds = append(kinds, note.Kind)
 			}
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("want %v, got %v (first %s-%s, second %s-%s)",
-					tc.want, err, first.Start, first.End, second.Start, second.End)
+			if err != nil || len(plan.Parts) != 2 || plan.NeedsTrim || strings.Join(kinds, ",") != tc.notes {
+				t.Fatalf("expected a two-part plan with notes %q, got %+v, %v (first %s-%s, second %s-%s)",
+					tc.notes, plan, err, first.Start, first.End, second.Start, second.End)
 			}
 		})
 	}
