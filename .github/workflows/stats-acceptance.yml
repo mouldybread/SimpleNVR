@@ -1,0 +1,92 @@
+name: Statistics acceptance
+
+# ST5 of docs/specs/instrumentation.md. Two parts:
+#   1. The sampler overhead test: CPU and bytes written by one real tick (cmd/simplenvr/stats_overhead_test.go).
+#   2. The container run (scripts/ci/stats-acceptance.py): the app image records a synthetic RTSP camera with
+#      statistics off and then on, and the files the sampler writes are checked.
+# It is a separate workflow and is not part of the required checks.
+
+on:
+  pull_request:
+    paths:
+      - 'cmd/simplenvr/stats_*.go'
+      - 'scripts/ci/stats-acceptance.py'
+      - '.github/workflows/stats-acceptance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stats-acceptance-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    name: Statistics acceptance and overhead
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Measure the sampler overhead
+        env:
+          SIMPLENVR_STATS_OVERHEAD: '1'
+          SIMPLENVR_STATS_OVERHEAD_REPORT: ${{ github.workspace }}/overhead-report.md
+        run: go test ./cmd/simplenvr -run '^TestResStatSamplerOverhead$' -count=1 -v
+
+      - name: Build the app image
+        run: docker build -t simplenvr-stats .
+
+      - name: Install ffmpeg and mediamtx
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          gh release download --repo bluenviron/mediamtx --pattern '*linux_amd64.tar.gz' --output mediamtx.tgz
+          tar xzf mediamtx.tgz mediamtx
+
+      - name: Start the RTSP server and a synthetic camera
+        run: |
+          printf 'paths:\n  all_others:\n' > mediamtx-stats.yml
+          ./mediamtx mediamtx-stats.yml > mediamtx.log 2>&1 &
+          sleep 2
+          ffmpeg -hide_banner -loglevel error -re -f lavfi -i 'testsrc2=size=1280x720:rate=25,noise=alls=30:allf=t' \
+            -c:v libx264 -pix_fmt yuv420p -preset ultrafast -tune zerolatency \
+            -b:v 4M -maxrate 4M -bufsize 4M -g 50 -keyint_min 50 -sc_threshold 0 \
+            -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/cam > publisher.log 2>&1 &
+          ready=0
+          for i in $(seq 1 30); do
+            if ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name -of csv=p=0 rtsp://127.0.0.1:8554/cam; then ready=1; break; fi
+            sleep 1
+          done
+          [ "$ready" = 1 ] || { cat mediamtx.log publisher.log; exit 1; }
+
+      - name: Run the app with statistics off and on
+        env:
+          STATS_IMAGE: simplenvr-stats
+          STATS_REPORT: ${{ github.workspace }}/acceptance-report.md
+        run: python3 scripts/ci/stats-acceptance.py
+
+      - name: Summary
+        if: always()
+        run: |
+          for f in overhead-report.md acceptance-report.md; do
+            if [ -f "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; echo >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stats-acceptance
+          path: |
+            overhead-report.md
+            acceptance-report.md
+            mediamtx.log
+            publisher.log
+          if-no-files-found: ignore
+          retention-days: 14

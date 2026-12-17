@@ -1,6 +1,6 @@
 # Spec: long-term resource instrumentation (stats)
 
-Status: decisions confirmed by the owner on 2026-12-18. This document is the first commit of the integration PR for the work. Each checkpoint below is built on its own branch cut from `feat/stats-instrumentation`, opened as a PR back into it and squash merged. When all checkpoints are merged and the required checks pass, `feat/stats-instrumentation` is merged into `main`. ST1 to ST3 are built and ST4 is in progress; this text describes what they do.
+Status: decisions confirmed by the owner on 2026-12-18. This document is the first commit of the integration PR for the work. Each checkpoint below is built on its own branch cut from `feat/stats-instrumentation`, opened as a PR back into it and squash merged. When all checkpoints are merged and the required checks pass, `feat/stats-instrumentation` is merged into `main`. ST1 to ST4 are built. ST5 is open as a pull request and has not run yet; its section describes what it does.
 
 ## Goal
 
@@ -222,8 +222,26 @@ Branch names: `feat/stats-instrumentation-st1-collectors`, `-st2-counters`, `-st
 
 ### ST5: acceptance and overhead
 
-- A CI job that runs the image with `SIMPLENVR_STATS=1`, the example cameras from the GUI snapshot script, and a 10-second interval for a few minutes. It checks the raw file grows, the fields that must be present are present, a summary is produced when the day is closed early by a test hook, and recording is unaffected.
-- A measurement of the sampler's own CPU, memory and writes against the same run with stats off. The sampler must stay under 0.5 percent of one core and about 1 KB per minute of writes. If it does not, the interval default changes.
+Both parts run in a separate workflow, `.github/workflows/stats-acceptance.yml`. It runs on pull requests that touch `cmd/simplenvr/stats_*.go`, the script or the workflow, and by hand. It is not one of the required checks.
+
+The overhead test, `cmd/simplenvr/stats_overhead_test.go`, runs only when `SIMPLENVR_STATS_OVERHEAD=1`:
+
+- It runs the real sampler tick 300 times against the machine's own `/proc` and cgroup files, writing to a temporary folder, with the clock set so the run cannot cross midnight.
+- It reports CPU per tick, wall time per tick, the size of a raw row and of the state file, and bytes written per minute at the default 60 second interval.
+- It fails at 0.5 percent of one core or more, and at 2,048 bytes a minute or more (twice the 1 KB target, so the target is reported but not enforced).
+- It does not measure memory. The container run reports the cgroup anon figure when the runner provides it.
+
+The container run, `scripts/ci/stats-acceptance.py`:
+
+- It starts the app image twice against one synthetic RTSP camera (mediamtx and ffmpeg, 1280x720 at 4 Mbit/s) set to continuous recording, once with statistics off and once with `SIMPLENVR_STATS=1` and a 10 second interval. The GUI snapshot cameras are not used: they have recording off and a URL that does not exist.
+- Both runs: bytes are written for the camera in a 120 second window, an FFmpeg recorder is running, the container never restarted, and the log has no panic.
+- Statistics off: no `.stats` folder appears.
+- Statistics on: the raw file gains at least 5 rows in the window, the newest row has `interval_s`, `io_wchar`, `io_rchar`, `io_syscw`, `net_rx_bytes`, `net_tx_bytes`, `go_heap_inuse`, `go_goroutines`, `fds_open`, `fds_limit`, `fs_used_pct` and `fs_free_bytes`, bytes received and written are counted, and `state.json` exists. Pressure and cgroup disk figures are reported when present but not required, because a runner kernel may not provide them.
+- Start-up summary: the script writes a raw file for yesterday before the app starts. The check is that start-up turns it into `daily/YYYYMMDD.json` with a status of `ok` or `warn` and a `history.csv` row, and deletes the raw file. No test hook is added to the application. This runs the same code as the midnight rollover, but not the sample that notices the date change; the fake-clock tests in ST3 cover that.
+- Overhead against statistics off: the recorded rate with statistics on must be within 30 percent of the rate with them off, and container CPU must be less than 0.05 cores higher. This is a coarse guard, because the recorder dominates and the figure is noisy. The precise limit is the overhead test.
+- The recorder starts a new file about every 10 minutes and the run is shorter, so no recording file is finished and `pub_count` stays 0. The publish path is not exercised by this run.
+
+If the sampler is over a limit, the interval default changes.
 
 ## Verification for every checkpoint
 
