@@ -74,7 +74,7 @@ func configuredExportJobHTTP(a *authManager,n *NVR)(*exportJobHTTP,error){
  for _,cam:=range n.cameras{if cam==nil{continue};path,err:=filepath.Abs(cam.RecordDir);if err!=nil{overlap=true;break};path=filepath.Clean(path);if path==directory || strings.HasPrefix(directory,path+string(os.PathSeparator)) || strings.HasPrefix(path,directory+string(os.PathSeparator)){overlap=true;break}}
  n.mu.RUnlock();if overlap{return nil,errors.New("export scratch overlaps a camera directory")}
  store,err:=newExportJobStore(context.Background(),directory,limits);if err!=nil{return nil,err};service:=newExportJobHTTP(a,store,nil)
- service.plan=func(ctx context.Context,req exportCreateRequest)(exportJobRenderer,error){return planExistingExportJob(ctx,n,store.directory,req)};return service,nil
+ service.plan=func(ctx context.Context,req exportCreateRequest)(exportJobRenderer,error){return planExistingExportJob(withCopyExtensionLimit(ctx,limits.CopyMaxExtension),n,store.directory,req)};return service,nil
 }
 func exportJobRoute(path string)bool{return path==exportCreatePath || path==exportCancelPath || path==exportStatusPath || path==exportDownloadPath || path==exportListPath || path==exportClearPath}
 func(s *exportJobHTTP)owner(r *http.Request)(string,error){

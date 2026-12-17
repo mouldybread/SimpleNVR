@@ -123,7 +123,7 @@ func planKeyframeCopy(ctx context.Context,pins *pinnedExport,requested exportPla
   indices[i]=index
  }
  plan,err:=buildExportPlan(parts,timelineWindow{Start:start,End:end});if err!=nil{return plan,nil,err}
- if err:=validateCopyExtension(requested,plan);err!=nil{return plan,nil,err}
+ if err:=validateCopyExtensionWithin(requested,plan,copyExtensionLimit(ctx));err!=nil{return plan,nil,err}
  return plan,indices,pins.validate(ctx)
 }
 // copyShortfalls returns, per part, how much shorter the recording's media is than its name when the

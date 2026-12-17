@@ -38,10 +38,11 @@ type exportJobLimits struct {
  MaxBytes, TotalBytes int64
  MaxJobs, MaxQueued, Parallel int
  Lifetime, Preparation time.Duration
+ CopyMaxExtension time.Duration
 }
 
 func defaultExportJobLimits() exportJobLimits {
- return exportJobLimits{MaxBytes:8<<30, TotalBytes:16<<30, MaxJobs:8, MaxQueued:8, Parallel:1, Lifetime:30*time.Minute, Preparation:30*time.Minute}
+ return exportJobLimits{MaxBytes:8<<30, TotalBytes:16<<30, MaxJobs:8, MaxQueued:8, Parallel:1, Lifetime:30*time.Minute, Preparation:30*time.Minute, CopyMaxExtension:defaultCopyRangeExtension}
 }
 
 // queueLimit is the number of jobs that may wait to start. Zero (an unset field in
@@ -52,7 +53,7 @@ func (l exportJobLimits) queueLimit() int {
 }
 
 func (l exportJobLimits) validate() error {
- if l.MaxBytes<1 || l.TotalBytes<l.MaxBytes || l.MaxJobs<1 || l.MaxJobs>64 || l.MaxQueued<0 || l.MaxQueued>64 || l.Parallel<1 || l.Parallel>l.MaxJobs || l.Lifetime<=0 || l.Lifetime>24*time.Hour || l.Preparation<=0 || l.Preparation>24*time.Hour {
+ if l.MaxBytes<1 || l.TotalBytes<l.MaxBytes || l.MaxJobs<1 || l.MaxJobs>64 || l.MaxQueued<0 || l.MaxQueued>64 || l.Parallel<1 || l.Parallel>l.MaxJobs || l.Lifetime<=0 || l.Lifetime>24*time.Hour || l.Preparation<=0 || l.Preparation>24*time.Hour || (l.CopyMaxExtension!=0 && (l.CopyMaxExtension<minCopyRangeExtension || l.CopyMaxExtension>maxCopyRangeExtension)) {
   return errors.New("invalid export job resource limits")
  }
  return nil
@@ -69,9 +70,10 @@ func loadExportJobLimits(getenv func(string)string) (exportJobLimits,error) {
   if raw:=getenv(name);raw!="" {value,err:=strconv.Atoi(raw);if err!=nil {return limits,errors.New("invalid "+name)};*target=value}
  }
  if raw:=getenv("NVR_EXPORT_MAX_QUEUED");raw!="" && limits.MaxQueued<1 {return limits,errors.New("invalid NVR_EXPORT_MAX_QUEUED")}
- for name,target:=range map[string]*time.Duration{"NVR_EXPORT_TTL":&limits.Lifetime,"NVR_EXPORT_PREPARE_TIMEOUT":&limits.Preparation} {
+ for name,target:=range map[string]*time.Duration{"NVR_EXPORT_TTL":&limits.Lifetime,"NVR_EXPORT_PREPARE_TIMEOUT":&limits.Preparation,"NVR_EXPORT_COPY_MAX_EXTENSION":&limits.CopyMaxExtension} {
   if raw:=getenv(name);raw!="" {value,err:=time.ParseDuration(raw);if err!=nil {return limits,errors.New("invalid "+name)};*target=value}
  }
+ if raw:=getenv("NVR_EXPORT_COPY_MAX_EXTENSION");raw!="" && limits.CopyMaxExtension<minCopyRangeExtension {return limits,errors.New("invalid NVR_EXPORT_COPY_MAX_EXTENSION")}
  return limits,limits.validate()
 }
 
