@@ -38,6 +38,11 @@ services:
       # Optional. Move the login file. Default: /recordings/.auth/credentials.json
       # NVR_AUTH_FILE: /recordings/.auth/credentials.json
 
+      # Optional. Save resource statistics (disk I/O, CPU, memory) to /recordings/.stats. Off by default.
+      # SIMPLENVR_STATS: "1"
+      # SIMPLENVR_STATS_DIR: /recordings/.stats   # an absolute path; inside /recordings needs no new mount
+      # SIMPLENVR_STATS_INTERVAL: 60s             # time between samples, 10s to 10m
+
     volumes:
       - type: bind
         source: ./recordings

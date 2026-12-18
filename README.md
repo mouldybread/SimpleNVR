@@ -168,6 +168,50 @@ Publish `ON`, or JSON such as `{"label":"Person Detected","duration_seconds":45}
 
 SimpleNVR can also appear in Home Assistant as an ESPHome device, with a recording switch and health sensors for each camera. It is off by default. Click the ESPHome Settings button, tick Enabled, publish port `6053` and add the device in Home Assistant with the key shown there. It does not provide live video; use go2rtc in Home Assistant for that. See [Home Assistant (ESPHome)](docs/ESPHOME.md).
 
+## Monitoring resource use (optional)
+
+SimpleNVR can record how hard it works the disk, CPU and memory, so you can see over weeks and months whether the disk is being thrashed or anything is creeping up. It is off by default. When it is off, nothing runs and nothing is read. When it is on it only records and marks days. It sends no alerts and never changes how recording works. It needs Linux.
+
+To turn it on, uncomment `SIMPLENVR_STATS: "1"` in the `environment` section of your `compose.yaml` and restart. The lines are in the [example file](docs/compose/compose.yaml).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SIMPLENVR_STATS` | off | `1` turns it on. Any other value is off. |
+| `SIMPLENVR_STATS_DIR` | `/recordings/.stats` | Where the files go. Must be an absolute path. The default is inside the recordings folder, so it needs no new mount. |
+| `SIMPLENVR_STATS_INTERVAL` | `60s` | Time between samples, from `10s` to `10m`. |
+
+If a value is not valid, the statistics do not start and SimpleNVR starts and records as normal. The log says which value was wrong.
+
+Files in the stats folder:
+
+- `daily/YYYYMMDD.json`: one summary per day, with the minimum, mean, 95th percentile and maximum of each figure, a `status` of `ok` or `warn`, and the list of warnings. The newest 120 are kept.
+- `history.csv`: one line per day for plotting, the newest 120 days. Columns: `date`, `status`, `samples`, `net_rx_bytes` (bytes received from cameras and clients), `io_wchar_bytes` (bytes SimpleNVR wrote), `write_amplification` (bytes written over bytes received), `avg_cores`, `mem_anon_max`, `pub_ms_p95` (time to finish one recording file), `psi_io_some_avg60_max` (share of time stalled on disk, peak) and `warnings` (how many). An empty field means that figure was not available that day.
+- `raw/YYYYMMDD.csv`: one line per sample for the current day. A finished day is deleted as soon as its summary is written, and never kept more than 3 days.
+- `state.json`: the last day and sample written, so a gap is noticed.
+
+Days are UTC days, the same as the recording folders. The files are plain CSV and JSON. The stats folder starts with a dot, so the web interface, exports, retention and orphan cleanup all ignore it. Writing is about one small line a minute. Where Linux does not provide a figure, for example disk statistics that the file system does not report, that figure is left empty, never written as zero.
+
+A day is marked `warn` when any of these hold. They are starting points and are not alerts.
+
+| Figure | Warns when |
+| --- | --- |
+| Bytes received in a day | more than 25% away from the median of the last 7 days (needs 3 earlier days) |
+| Write amplification | above 2.5 |
+| Bytes published over bytes received | below 0.9 |
+| Time to finish a recording file | 95th percentile above 1 second |
+| Failed publishes, refused publishes, out-of-memory kills | any |
+| Disk stall (some) | mean of the 5-minute peaks above 20% |
+| Disk stall (full) | day mean above 2% |
+| Memory waiting to be written | rises through the whole day |
+| App heap | end of day above 1.5 times the start, 3 days running |
+| Goroutines | day mean above 1.5 times the 7-day median |
+| CPU cores used | above 2 times the 7-day median |
+| Recorder restarts | more than 10 for one camera in a day |
+| Open files | above 70% of the limit |
+| Disk full | at or above the ceiling, 3 days running (the pruner normally holds it 2 points below) |
+
+A stream-copy recording writes each byte about once, so write amplification near 1.0 is normal. Near 2.0 means every finished file is written twice.
+
 ## Storage advice
 
 - Record to a dedicated local disk. Check it is mounted before starting the container.
