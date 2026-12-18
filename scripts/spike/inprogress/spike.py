@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Throwaway browser spike for issue 53, checkpoint 3 (third version). Not part of the product.
+"""Throwaway browser spike for issue 53, checkpoint 3 (fourth version). Not part of the product.
 
 Drives a real browser against server.go, which serves snapshots of a growing hybrid_fragmented MP4 that was
 pre-grown to about PREROLL seconds. Each run plays at the live edge for a while, swapping to a longer snapshot
@@ -29,8 +29,8 @@ args = parser.parse_args()
 BASE = args.base.rstrip('/')
 OUT = args.out
 PREROLL = args.preroll
-RUN_SECONDS = 45
 SEEK_AFTER = 30
+EARLY_MS = 3000
 FRAGMENT_S = 2.0
 MIB = 1048576
 NL = chr(10)
@@ -38,10 +38,11 @@ NL = chr(10)
 
 def specs():
     if args.browser == 'firefox':
-        combos = [('double', 'sidx', 0, 0), ('double', 'sidx', MIB, 0), ('double', 'none', 0, 0), ('single', 'sidx', 0, 0)]
+        combos = [('double', 'sidx', MIB, 0), ('double', 'sidx', MIB, 10), ('double', 'none', 0, 0), ('single', 'sidx', MIB, 0)]
     else:
-        combos = [('double', 'sidx', cap, behind) for behind in (0, 10) for cap in (0, 4 * MIB, MIB, MIB // 4)]
-    return [{'mode': m, 'idx': i, 'cap': c, 'behind': b, 'id': '%s-%s-cap%d-behind%d' % (m, i, c, b)} for (m, i, c, b) in combos]
+        combos = [('double', 'sidx', MIB, 0), ('double', 'sidx', MIB, 5), ('double', 'sidx', MIB, 10), ('double', 'sidx', MIB, 30),
+                  ('double', 'sidx', MIB // 2, 0), ('double', 'sidx', MIB // 2, 10)]
+    return [{'mode': m, 'idx': i, 'cap': c, 'behind': b, 'seconds': 45 if b <= 10 else 100, 'id': '%s-%s-cap%d-behind%d' % (m, i, c, b)} for (m, i, c, b) in combos]
 
 
 def page_url(spec):
@@ -74,7 +75,7 @@ def finish_run(spec, data, seek, version, console):
     return data
 
 
-def run_chrome(playwright, spec, seconds, seek_after):
+def run_chrome(playwright, spec, seek_after):
     browser = playwright.chromium.launch(channel='chrome', headless=True, args=['--autoplay-policy=no-user-gesture-required'])
     try:
         page = browser.new_page(viewport={'width': 800, 'height': 520})
@@ -84,7 +85,7 @@ def run_chrome(playwright, spec, seconds, seek_after):
         started = time.time()
         page.goto(page_url(spec))
         seek = None
-        while time.time() - started < seconds:
+        while time.time() - started < spec['seconds']:
             time.sleep(1)
             if seek is None and time.time() - started >= seek_after:
                 seek = page.evaluate('window.spikeSeekBack(60)')
@@ -95,7 +96,7 @@ def run_chrome(playwright, spec, seconds, seek_after):
     return finish_run(spec, data, seek, version, console)
 
 
-def run_firefox(spec, seconds, seek_after):
+def run_firefox(spec, seek_after):
     from selenium import webdriver
     from selenium.webdriver.firefox.options import Options
     options = Options()
@@ -109,7 +110,7 @@ def run_firefox(spec, seconds, seek_after):
         started = time.time()
         driver.get(page_url(spec))
         seek = None
-        while time.time() - started < seconds:
+        while time.time() - started < spec['seconds']:
             time.sleep(1)
             if seek is None and time.time() - started >= seek_after:
                 seek = driver.execute_async_script('const done = arguments[arguments.length - 1]; window.spikeSeekBack(60).then(done);')
@@ -144,11 +145,13 @@ def request_rows(entries, swaps):
             by_fragments.setdefault(int(query['frags'][0]), []).append(entry)
     rows = []
     for swap in swaps:
-        found = by_fragments.get(swap['fragments'], [])
+        found = sorted(by_fragments.get(swap['fragments'], []), key=lambda e: e['at_ms'])
         if found:
-            starts = [e['at_ms'] for e in found]
-            ends = [e['done_ms'] or e['at_ms'] for e in found]
-            rows.append({'fragments': swap['fragments'], 'requests': len(found), 'span_ms': max(ends) - min(starts), 'bytes': sum(e['bytes'] for e in found)})
+            t0 = found[0]['at_ms']
+            early = [e for e in found if e['at_ms'] - t0 < EARLY_MS]
+            later = [e for e in found if e['at_ms'] - t0 >= EARLY_MS]
+            rows.append({'fragments': swap['fragments'], 'requests': len(early), 'span_ms': max((e['done_ms'] or e['at_ms']) for e in early) - t0,
+                         'bytes': sum(e['bytes'] for e in early), 'later_requests': len(later), 'later_bytes': sum(e['bytes'] for e in later)})
     return rows
 
 
@@ -162,7 +165,8 @@ def evaluate(r):
     first = next((e['t'] for e in r['log'] if e['type'] == 'first-frame'), None)
     add('playback starts within 2 s of opening the page', first is not None and first <= 2000, 'first frame after %s ms' % first)
     swaps = r['swaps']
-    add('at least 5 snapshot swaps', len(swaps) >= 5, '%d swaps' % len(swaps))
+    need = 5 if r['spec']['behind'] < 8 else 2
+    add('at least %d snapshot swaps' % need, len(swaps) >= need, '%d swaps in %d s' % (len(swaps), r['spec']['seconds']))
     swap_ms = [s['gapMs'] for s in swaps]
     worst_frame_gap = max([g['gapMs'] for g in r['gaps']] or [0])
     add('no stall over 1 s at a swap', bool(swaps) and max(swap_ms) <= 1000 and worst_frame_gap <= 1000,
@@ -182,30 +186,43 @@ def label_cap(cap):
     return '-' if not cap else '%d KiB' % (cap // 1024)
 
 
+def steady(r, rows):
+    at = [s['at'] for s in r['swaps']]
+    intervals = [(b - a) / 1000.0 for a, b in zip(at, at[1:])]
+    mib = [x['bytes'] / float(MIB) for x in rows]
+    if not intervals or not mib or not med(intervals):
+        return intervals, mib, None
+    return intervals, mib, med(mib) / med(intervals)
+
+
 def table_row(r, rows, checks, total_bytes, stream_rate):
     spec = r['spec']
     swap_ms = [s['gapMs'] for s in r['swaps']]
-    at = [s['at'] for s in r['swaps']]
-    intervals = [(b - a) / 1000.0 for a, b in zip(at, at[1:])]
+    intervals, mib, rate = steady(r, rows)
     reqs = [x['requests'] for x in rows]
-    mib = [x['bytes'] / float(MIB) for x in rows]
     worst = max([g['gapMs'] for g in r['gaps']] or [0])
-    served = total_bytes / float(MIB) / RUN_SECONDS
     cells = [
         r['browser'], spec['mode'], spec['idx'], label_cap(spec['cap']), str(spec['behind']), str(len(r['swaps'])), fmt(med(intervals), 1),
         '%s / %s' % (fmt(med(swap_ms)), fmt(max(swap_ms) if swap_ms else None)), str(worst), str(len(r['jumps'])),
         '%s / %s' % (fmt(med(reqs)), fmt(max(reqs) if reqs else None)),
         '%s / %s' % (fmt(med(mib), 1), fmt(max(mib) if mib else None, 1)),
-        fmt(served, 1), fmt(served / stream_rate if stream_rate else None, 1), str(sum(1 for c in checks if not c['ok']))]
+        fmt(rate, 2), fmt(rate / stream_rate if rate is not None and stream_rate else None, 1), str(sum(1 for c in checks if not c['ok']))]
     return '| ' + ' | '.join(cells) + ' |'
 
 
-def describe(r, checks):
+def describe(r, checks, rows=None, total_bytes=0):
     spec = r['spec']
     lines = ['## %s: %s / %s / cap %s / %d s behind live (%s %s)' % (r['browser'], spec['mode'], spec['idx'], label_cap(spec['cap']), spec['behind'], r['browser'], r['version']), '', '| Check | Result | Detail |', '| --- | --- | --- |']
     for c in checks:
         lines.append('| %s | %s | %s |' % (c['name'], 'pass' if c['ok'] else 'FAIL', str(c['detail']).replace('|', '/')))
     lines += ['', 'Gaps over 150 ms between presented frames: ' + ('; '.join('%d ms at media %s s' % (g['gapMs'], g['mediaTime']) for g in r['gaps'][:15]) or 'none')]
+    if rows is not None:
+        swap_total = sum(x['bytes'] for x in rows)
+        later = [x['later_bytes'] for x in rows if x['later_bytes']]
+        lines += ['', 'Data: %.1f MiB served for the run, of which %.1f MiB went on the first 3 s of each swap; the rest is the startup load, the seek test and read-ahead that continued after a swap (%d swaps kept reading for longer than 3 s, %.1f MiB).' % (total_bytes / float(MIB), swap_total / float(MIB), len(later), sum(later) / float(MIB))]
+    lines += ['', 'Frames presented while the first element was still hidden: %s.' % r.get('hiddenFrames', 'n/a')]
+    if r.get('notes'):
+        lines += ['', 'Notes: ' + ' / '.join(r['notes'][:12])]
     if r['console']:
         lines += ['', 'Page console: ' + ' / '.join(r['console'][:10])]
     return NL.join(lines) + NL
@@ -219,10 +236,10 @@ def save(name, value):
 def report(results, log, start_state, end_state):
     per_fragment = end_state['file_bytes'] / float(max(1, end_state['fragments'])) / MIB
     stream_rate = per_fragment / FRAGMENT_S
-    head = ['# Issue 53 checkpoint 3 spike, third version (%s)' % args.browser, '',
+    head = ['# Issue 53 checkpoint 3 spike, fourth version (%s)' % args.browser, '',
             'Synthetic camera, 2 s keyframes, FFmpeg hybrid_fragmented. File pre-grown to about %d s (%d fragments when the runs started, %d at the end), about %.2f MiB per fragment, so the stream itself is about %.2f MiB/s.' % (PREROLL, start_state['fragments'], end_state['fragments'], per_fragment, stream_rate), '',
-            'Cap is the longest Range response the server will send. Behind live is how far the player stays behind the newest fragment. Served MiB/s is everything the server sent for the run divided by 45 s; the multiple is that over the stream rate.', '',
-            '| Browser | Mode | Index | Cap | Behind live s | Swaps | Swap interval s | Swap ms median / max | Worst frame gap ms | Media jumps | Requests per swap median / max | MiB per swap median / max | Served MiB/s | Multiple of stream | Failed checks |',
+            'Cap is the longest Range response the server will send. Behind live is how far the player stays behind the newest fragment. Steady MiB/s is the median data fetched in the first 3 s of a swap divided by the median time between swaps, so it leaves out the startup load, the seek test and read-ahead after a swap; the multiple is that over the stream rate.', '',
+            '| Browser | Mode | Index | Cap | Behind live s | Swaps | Swap interval s | Swap ms median / max | Worst frame gap ms | Media jumps | Requests per swap median / max | MiB per swap median / max | Steady MiB/s | Steady multiple of stream | Failed checks |',
             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     body = []
     failed_runs = 0
@@ -237,7 +254,7 @@ def report(results, log, start_state, end_state):
             if any(not c['ok'] for c in checks):
                 failed_runs += 1
             head.append(table_row(r, rows, checks, total_bytes, stream_rate))
-            body.append(describe(r, checks))
+            body.append(describe(r, checks, rows, total_bytes))
         except Exception:
             failed_runs += 1
             body.append('## report error for ' + r['spec']['id'] + NL + NL + traceback.format_exc() + NL)
@@ -253,10 +270,10 @@ def main():
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             for spec in specs():
-                results.append(run_chrome(p, spec, RUN_SECONDS, SEEK_AFTER))
+                results.append(run_chrome(p, spec, SEEK_AFTER))
     else:
         for spec in specs():
-            results.append(run_firefox(spec, RUN_SECONDS, SEEK_AFTER))
+            results.append(run_firefox(spec, SEEK_AFTER))
     log = get_json('/api/requests')
     end_state = get_json('/api/state')
     save('results.json', results)

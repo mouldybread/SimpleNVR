@@ -24,11 +24,11 @@ pre{white-space:pre-wrap}
   const t0 = performance.now();
   const now = () => performance.now() - t0;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const log = [], gaps = [], jumps = [], swaps = [], samples = [], errors = [];
+  const log = [], gaps = [], jumps = [], swaps = [], samples = [], errors = [], notes = [];
   const mark = (type, extra) => log.push(Object.assign({ t: Math.round(now()), type }, extra || {}));
   const a = document.getElementById('a'), b = document.getElementById('b');
-  let active = a, idle = b, swapping = false, hold = false, measuring = true;
-  let usedFragments = 0, firstFrame = false, lastFrame = null, lastMedia = null;
+  let active = a, idle = b, swapping = false, hold = false, measuring = true, shown = false, timersStarted = false;
+  let usedFragments = 0, hiddenFrames = 0, lastFrame = null, lastMedia = null;
 
   const end = v => {
     if (Number.isFinite(v.duration) && v.duration > 0) return v.duration;
@@ -49,22 +49,46 @@ pre{white-space:pre-wrap}
     }
   };
 
+  // Wait for any seek in progress (a media fragment in the URL may still be applying), then seek only if the
+  // element is not where it should be.
+  async function settleAt(v, at) {
+    if (v.seeking) await once(v, 'seeked', 20000).catch(() => {});
+    if (Math.abs(v.currentTime - at) > 0.5) {
+      const seeked = once(v, 'seeked', 20000);
+      const limit = end(v);
+      v.currentTime = limit > 0 ? Math.min(at, limit) : at;
+      await seeked;
+      notes.push(v.id + ' needed a seek to ' + at.toFixed(2) + ' after the media fragment');
+    }
+  }
+
+  // play() can be rejected when a seek or load is still settling; retry a few times and keep a note of it.
+  async function playSafely(v) {
+    for (let i = 0; i < 3; i++) {
+      try { await v.play(); return; } catch (e) {
+        notes.push(v.id + ' play() attempt ' + (i + 1) + ': ' + e.name + ': ' + e.message);
+        await sleep(200);
+      }
+    }
+    throw new Error('play() kept failing on ' + v.id);
+  }
+
   for (const v of [a, b]) {
     for (const name of ['loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'ended', 'error', 'durationchange']) {
-      v.addEventListener(name, () => {
-        mark(name, { el: v.id, cur: Number(v.currentTime.toFixed(2)), end: Number(end(v).toFixed(2)), code: v.error ? v.error.code : null });
-        if (name === 'playing' && !hasFrameCallback && !firstFrame && v === active) { firstFrame = true; mark('first-frame', { mediaTime: v.currentTime }); }
-      });
+      v.addEventListener(name, () => mark(name, { el: v.id, cur: Number(v.currentTime.toFixed(2)), end: Number(end(v).toFixed(2)), code: v.error ? v.error.code : null }));
     }
     if (!hasFrameCallback) continue;
     const onFrame = (when, meta) => {
       if (v === active) {
-        const t = performance.now();
-        if (!firstFrame) { firstFrame = true; mark('first-frame', { mediaTime: meta.mediaTime }); }
-        if (measuring && lastFrame !== null && t - lastFrame > 150) gaps.push({ at: Math.round(now()), gapMs: Math.round(t - lastFrame), mediaTime: Number(meta.mediaTime.toFixed(2)) });
-        if (measuring && lastMedia !== null && Math.abs(meta.mediaTime - lastMedia) > 1) jumps.push({ at: Math.round(now()), from: Number(lastMedia.toFixed(2)), to: Number(meta.mediaTime.toFixed(2)) });
-        lastFrame = t;
-        lastMedia = meta.mediaTime;
+        if (!shown) {
+          hiddenFrames++;
+        } else {
+          const t = performance.now();
+          if (measuring && lastFrame !== null && t - lastFrame > 150) gaps.push({ at: Math.round(now()), gapMs: Math.round(t - lastFrame), mediaTime: Number(meta.mediaTime.toFixed(2)) });
+          if (measuring && lastMedia !== null && Math.abs(meta.mediaTime - lastMedia) > 1) jumps.push({ at: Math.round(now()), from: Number(lastMedia.toFixed(2)), to: Number(meta.mediaTime.toFixed(2)) });
+          lastFrame = t;
+          lastMedia = meta.mediaTime;
+        }
       }
       v.requestVideoFrameCallback(onFrame);
     };
@@ -76,8 +100,8 @@ pre{white-space:pre-wrap}
     const loaded = once(v, 'loadedmetadata');
     v.src = snapshotUrl(k) + '#t=' + resume.toFixed(2);
     await loaded;
-    if (Math.abs(v.currentTime - resume) > 0.5) v.currentTime = resume;
-    await v.play();
+    await settleAt(v, resume);
+    await playSafely(v);
     await until(() => v.currentTime > resume + 0.04 && !v.seeking);
     usedFragments = k;
     swaps.push({ mode, idx, at: Math.round(now()), fragments: k, resume: Number(resume.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(v).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
@@ -89,13 +113,9 @@ pre{white-space:pre-wrap}
     const loaded = once(to, 'canplay');
     to.src = snapshotUrl(k) + '#t=' + target.toFixed(2);
     await loaded;
-    if (Math.abs(to.currentTime - target) > 0.5) {
-      const seeked = once(to, 'seeked');
-      to.currentTime = Math.min(target, end(to));
-      await seeked;
-    }
+    await settleAt(to, target);
     const fromAt = from.currentTime;
-    await to.play();
+    await playSafely(to);
     to.style.display = 'block';
     from.style.display = 'none';
     const jump = to.currentTime - fromAt;
@@ -127,7 +147,7 @@ pre{white-space:pre-wrap}
 
   function renderOut() {
     const last = swaps.slice(-5).map(s => s.gapMs + ' ms').join(', ');
-    document.getElementById('out').textContent = 'mode ' + mode + ', index ' + idx + ', cap ' + cap + ', behind ' + behind + ' s, swaps ' + swaps.length + ', frame gaps over 150 ms ' + gaps.length + ', media jumps ' + jumps.length + ', errors ' + errors.length + ', last swap times: ' + last;
+    document.getElementById('out').textContent = 'mode ' + mode + ', index ' + idx + ', cap ' + cap + ', behind ' + behind + ' s, swaps ' + swaps.length + ', frame gaps over 150 ms ' + gaps.length + ', media jumps ' + jumps.length + ', errors ' + errors.length + ', notes ' + notes.length + ', last swap times: ' + last;
   }
 
   async function sample() {
@@ -136,18 +156,32 @@ pre{white-space:pre-wrap}
     renderOut();
   }
 
+  function startTimers() {
+    if (timersStarted) return;
+    timersStarted = true;
+    setInterval(tick, 250);
+    setInterval(sample, 1000);
+  }
+
+  // The first element stays hidden until it is at the live edge and playing, so the frame at the start of the
+  // file that some browsers present before honouring the media fragment is never shown (or measured).
   async function start() {
     let s = await getState();
     while (s.fragments < 3) { await sleep(500); s = await getState(); }
     usedFragments = s.fragments;
     const startAt = Math.max(0, usedFragments * FRAGMENT_S - 4 - behind);
+    active.style.visibility = 'hidden';
     const loaded = once(active, 'loadedmetadata');
     active.src = snapshotUrl(usedFragments) + '#t=' + startAt.toFixed(2);
     await loaded;
-    if (Math.abs(active.currentTime - startAt) > 0.5) active.currentTime = startAt;
-    await active.play();
-    setInterval(tick, 250);
-    setInterval(sample, 1000);
+    await settleAt(active, startAt);
+    await playSafely(active);
+    active.style.visibility = 'visible';
+    lastFrame = null;
+    lastMedia = null;
+    shown = true;
+    mark('first-frame', { mediaTime: Number(active.currentTime.toFixed(2)), hiddenFrames });
+    startTimers();
   }
 
   window.spikeSeekBack = async seconds => {
@@ -160,7 +194,7 @@ pre{white-space:pre-wrap}
       v.currentTime = target;
       await seeked;
       const seekedMs = Math.round(performance.now() - began), landedErr = Number((v.currentTime - target).toFixed(3));
-      if (v.paused) await v.play();
+      if (v.paused) await playSafely(v);
       const from = v.currentTime;
       await until(() => v.currentTime > from + 0.1, 15000);
       return { target: Number(target.toFixed(2)), seekedMs, landedErr, playingMs: Math.round(performance.now() - began) };
@@ -173,7 +207,14 @@ pre{white-space:pre-wrap}
       lastMedia = null;
     }
   };
-  window.spikeResult = () => ({ mode, idx, cap, behind, run, rvfc: hasFrameCallback, log, gaps, jumps, swaps, samples, errors });
-  start().catch(e => { errors.push('start: ' + String(e)); renderOut(); });
+  const elementState = v => ({ id: v.id, networkState: v.networkState, readyState: v.readyState, currentTime: Number(v.currentTime.toFixed(2)), duration: v.duration, errorCode: v.error ? v.error.code : null });
+  window.spikeResult = () => ({ mode, idx, cap, behind, run, rvfc: hasFrameCallback, hiddenFrames, log, gaps, jumps, swaps, samples, errors, notes, elements: [elementState(a), elementState(b)] });
+  start().catch(e => {
+    errors.push('start: ' + e.name + ': ' + e.message);
+    shown = true;
+    active.style.visibility = 'visible';
+    startTimers();
+    renderOut();
+  });
 })();
 </script>
