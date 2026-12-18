@@ -24,9 +24,14 @@ function timelineRefreshDelay() {
 // Segments that are still listed keep their objects, so anything holding one
 // (a playback session, for example) keeps working. The list itself is changed in
 // place and only the canvas is redrawn.
+//
+// The entries for recordings that are still being written (in_progress) are not
+// part of this answer. playback-open-recording.js keeps them, so they are carried
+// over as they are.
 function mergeRefreshedTimelineSegments(next) {
   const known = new Map(timelineSegments.map(segment => [segment.file_path, segment]));
-  const merged = next.map(segment => known.get(segment.file_path) || segment);
+  const open = timelineSegments.filter(segment => segment.in_progress);
+  const merged = next.map(segment => known.get(segment.file_path) || segment).concat(open);
   if (merged.length === timelineSegments.length && merged.every((segment, index) => segment === timelineSegments[index])) return false;
   timelineSegments.splice(0, timelineSegments.length, ...merged);
   renderTimeline();
