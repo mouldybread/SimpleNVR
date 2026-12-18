@@ -40,7 +40,7 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 		"-fflags", "+genpts+igndts+ignidx+discardcorrupt", "-i", cam.RTSPUrl,
 		"-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
 		"-f", "segment", "-segment_time", strconv.Itoa(durationSeconds), "-segment_format", "mp4",
-		"-segment_format_options", "movflags=+faststart", "-reset_timestamps", "1", "-strftime", "1",
+		"-segment_format_options", continuousSegmentFormatOptions(), "-reset_timestamps", "1", "-strftime", "1",
 		"-segment_list", "pipe:1", "-segment_list_type", "csv", "-segment_list_size", "0",
 		continuousSegmentPattern(label))
 	cmd.Dir = cam.RecordDir
