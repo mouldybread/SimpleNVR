@@ -15,7 +15,12 @@ pre{white-space:pre-wrap}
   const params = new URLSearchParams(location.search);
   const mode = params.get('mode') === 'double' ? 'double' : 'single';
   const idx = ['mfra', 'sidx'].includes(params.get('idx')) ? params.get('idx') : 'none';
-  const NEAR_END_S = 3;
+  const cap = Math.max(0, parseInt(params.get('cap') || '0', 10) || 0);
+  const behind = Math.max(0, parseFloat(params.get('behind') || '0') || 0);
+  const nearEnd = Math.max(1, parseFloat(params.get('near') || '3') || 3);
+  const run = params.get('run') || (mode + '-' + idx);
+  const FRAGMENT_S = 2;
+  const hasFrameCallback = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
   const t0 = performance.now();
   const now = () => performance.now() - t0;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -30,7 +35,7 @@ pre{white-space:pre-wrap}
     return v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0;
   };
   const getState = () => fetch('/api/state', { cache: 'no-store' }).then(r => r.json());
-  const snapshotUrl = k => '/snap.mp4?frags=' + k + '&idx=' + idx + '&r=' + mode + '-' + idx;
+  const snapshotUrl = k => '/snap.mp4?frags=' + k + '&idx=' + idx + '&cap=' + cap + '&r=' + encodeURIComponent(run);
   const once = (el, name, ms = 15000) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => { el.removeEventListener(name, on); reject(new Error('timeout waiting for ' + name)); }, ms);
     const on = () => { clearTimeout(timer); resolve(); };
@@ -46,8 +51,12 @@ pre{white-space:pre-wrap}
 
   for (const v of [a, b]) {
     for (const name of ['loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'ended', 'error', 'durationchange']) {
-      v.addEventListener(name, () => mark(name, { el: v.id, cur: Number(v.currentTime.toFixed(2)), end: Number(end(v).toFixed(2)), code: v.error ? v.error.code : null }));
+      v.addEventListener(name, () => {
+        mark(name, { el: v.id, cur: Number(v.currentTime.toFixed(2)), end: Number(end(v).toFixed(2)), code: v.error ? v.error.code : null });
+        if (name === 'playing' && !hasFrameCallback && !firstFrame && v === active) { firstFrame = true; mark('first-frame', { mediaTime: v.currentTime }); }
+      });
     }
+    if (!hasFrameCallback) continue;
     const onFrame = (when, meta) => {
       if (v === active) {
         const t = performance.now();
@@ -65,23 +74,26 @@ pre{white-space:pre-wrap}
   async function swapSingle(k, produced) {
     const v = active, resume = v.currentTime, oldEnd = end(v), began = performance.now();
     const loaded = once(v, 'loadedmetadata');
-    v.src = snapshotUrl(k);
+    v.src = snapshotUrl(k) + '#t=' + resume.toFixed(2);
     await loaded;
-    v.currentTime = resume;
+    if (Math.abs(v.currentTime - resume) > 0.5) v.currentTime = resume;
     await v.play();
     await until(() => v.currentTime > resume + 0.04 && !v.seeking);
     usedFragments = k;
-    swaps.push({ mode, idx, fragments: k, resume: Number(resume.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(v).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
+    swaps.push({ mode, idx, at: Math.round(now()), fragments: k, resume: Number(resume.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(v).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
   }
 
   async function swapDouble(k, produced) {
     const from = active, to = idle, began = performance.now(), oldEnd = end(from);
+    const target = from.currentTime + 0.25;
     const loaded = once(to, 'canplay');
-    to.src = snapshotUrl(k);
+    to.src = snapshotUrl(k) + '#t=' + target.toFixed(2);
     await loaded;
-    const seeked = once(to, 'seeked');
-    to.currentTime = Math.min(from.currentTime + 0.25, end(to));
-    await seeked;
+    if (Math.abs(to.currentTime - target) > 0.5) {
+      const seeked = once(to, 'seeked');
+      to.currentTime = Math.min(target, end(to));
+      await seeked;
+    }
     const fromAt = from.currentTime;
     await to.play();
     to.style.display = 'block';
@@ -93,14 +105,14 @@ pre{white-space:pre-wrap}
     active = to;
     idle = from;
     usedFragments = k;
-    swaps.push({ mode, idx, fragments: k, jumpS: Number(jump.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(to).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
+    swaps.push({ mode, idx, at: Math.round(now()), fragments: k, jumpS: Number(jump.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(to).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
   }
 
   async function tick() {
     if (swapping || hold) return;
     const v = active;
     if (v.paused && !v.seeking && v.readyState > 1) v.play().catch(() => {});
-    if (end(v) - v.currentTime > NEAR_END_S && !v.ended) return;
+    if (end(v) - v.currentTime > nearEnd && !v.ended) return;
     swapping = true;
     try {
       const s = await getState();
@@ -115,7 +127,7 @@ pre{white-space:pre-wrap}
 
   function renderOut() {
     const last = swaps.slice(-5).map(s => s.gapMs + ' ms').join(', ');
-    document.getElementById('out').textContent = 'mode ' + mode + ', index ' + idx + ', swaps ' + swaps.length + ', frame gaps over 150 ms ' + gaps.length + ', media jumps ' + jumps.length + ', errors ' + errors.length + ', last swap times: ' + last;
+    document.getElementById('out').textContent = 'mode ' + mode + ', index ' + idx + ', cap ' + cap + ', behind ' + behind + ' s, swaps ' + swaps.length + ', frame gaps over 150 ms ' + gaps.length + ', media jumps ' + jumps.length + ', errors ' + errors.length + ', last swap times: ' + last;
   }
 
   async function sample() {
@@ -128,10 +140,11 @@ pre{white-space:pre-wrap}
     let s = await getState();
     while (s.fragments < 3) { await sleep(500); s = await getState(); }
     usedFragments = s.fragments;
+    const startAt = Math.max(0, usedFragments * FRAGMENT_S - 4 - behind);
     const loaded = once(active, 'loadedmetadata');
-    active.src = snapshotUrl(usedFragments);
+    active.src = snapshotUrl(usedFragments) + '#t=' + startAt.toFixed(2);
     await loaded;
-    active.currentTime = Math.max(0, end(active) - 4);
+    if (Math.abs(active.currentTime - startAt) > 0.5) active.currentTime = startAt;
     await active.play();
     setInterval(tick, 250);
     setInterval(sample, 1000);
@@ -160,7 +173,7 @@ pre{white-space:pre-wrap}
       lastMedia = null;
     }
   };
-  window.spikeResult = () => ({ mode, idx, log, gaps, jumps, swaps, samples, errors });
+  window.spikeResult = () => ({ mode, idx, cap, behind, run, rvfc: hasFrameCallback, log, gaps, jumps, swaps, samples, errors });
   start().catch(e => { errors.push('start: ' + String(e)); renderOut(); });
 })();
 </script>

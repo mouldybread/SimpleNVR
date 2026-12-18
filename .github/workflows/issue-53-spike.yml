@@ -1,9 +1,10 @@
 name: Issue 53 in-progress spike
 
-# Throwaway. Plays snapshots of a growing hybrid_fragmented MP4 in Chrome, on a file pre-grown to about 570 s, with
-# three forms of snapshot index, and compares swap times, frame gaps and requests per swap. It runs on pushes to the
-# spike branch that touch the spike, and by manual dispatch. It uses no secrets and can only read the repository. It is
-# not a required check. Remove it with the spike.
+# Throwaway. Plays snapshots of a growing hybrid_fragmented MP4 on a file pre-grown to about 570 s, with a
+# synthesised sidx index, and compares data per swap with and without a cap on Range responses and with the player
+# held behind the live edge. The chrome job is the real result; the firefox job is best effort. It runs on pushes to
+# the spike branch that touch the spike, and by manual dispatch. It uses no secrets and can only read the
+# repository. It is not a required check. Remove it with the spike.
 
 on:
   push:
@@ -22,10 +23,10 @@ permissions:
   contents: read
 
 jobs:
-  spike:
+  chrome:
     name: Chrome plays snapshots of a long growing file
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,7 +38,7 @@ jobs:
           docker run -d --name spike -p 8099:8099 \
             -v "$PWD/scripts/spike/inprogress:/spike:ro" --tmpfs /tmp:exec,size=4g \
             -e GOCACHE=/tmp/gocache -e HOME=/tmp -w /spike golang:1.26-alpine \
-            sh -c 'apk add --no-cache ffmpeg >/dev/null && ffmpeg -version | head -n 1 && go run server.go -addr :8099 -dir /tmp/spike -seconds 1500 -preroll 570 -size 1920x1080 -bitrate 8M'
+            sh -c 'apk add --no-cache ffmpeg >/dev/null && ffmpeg -version | head -n 1 && go run server.go -addr :8099 -dir /tmp/spike -seconds 1800 -preroll 570 -size 1920x1080 -bitrate 8M'
 
       - name: Install pinned Chrome tooling
         run: |
@@ -47,7 +48,7 @@ jobs:
           python -m playwright install --with-deps chrome
 
       - name: Run the spike
-        run: ${RUNNER_TEMP}/spike-venv/bin/python scripts/spike/inprogress/spike.py http://127.0.0.1:8099 spike-out 570
+        run: ${RUNNER_TEMP}/spike-venv/bin/python scripts/spike/inprogress/spike.py http://127.0.0.1:8099 spike-out --preroll 570 --browser chrome
 
       - name: Show the result on the run summary
         if: ${{ always() }}
@@ -64,5 +65,60 @@ jobs:
         with:
           name: spike-out
           path: spike-out
+          if-no-files-found: warn
+          retention-days: 14
+
+  firefox:
+    name: Firefox plays snapshots (best effort)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Start the source and the snapshot server
+        run: |
+          docker run -d --name spike -p 8099:8099 \
+            -v "$PWD/scripts/spike/inprogress:/spike:ro" --tmpfs /tmp:exec,size=4g \
+            -e GOCACHE=/tmp/gocache -e HOME=/tmp -w /spike golang:1.26-alpine \
+            sh -c 'apk add --no-cache ffmpeg >/dev/null && ffmpeg -version | head -n 1 && go run server.go -addr :8099 -dir /tmp/spike -seconds 1500 -preroll 570 -size 1920x1080 -bitrate 8M'
+
+      - name: Install real Firefox and the system FFmpeg libraries it decodes H.264 with
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg xz-utils
+          curl -fsSL 'https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US' -o firefox.tar.xz
+          sudo tar -xJf firefox.tar.xz -C /opt
+          /opt/firefox/firefox --version
+
+      - name: Install Selenium
+        run: |
+          python3 -m venv ${RUNNER_TEMP}/spike-venv
+          . ${RUNNER_TEMP}/spike-venv/bin/activate
+          python -m pip install 'selenium>=4.30,<5'
+
+      - name: Run the spike
+        env:
+          FIREFOX_BIN: /opt/firefox/firefox
+        run: ${RUNNER_TEMP}/spike-venv/bin/python scripts/spike/inprogress/spike.py http://127.0.0.1:8099 spike-out-firefox --preroll 570 --browser firefox
+
+      - name: Show the result on the run summary
+        if: ${{ always() }}
+        run: |
+          if [ -f spike-out-firefox/summary.md ]; then cat spike-out-firefox/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Server log
+        if: ${{ always() }}
+        run: docker logs spike > spike-out-server.log 2>&1 || true; mkdir -p spike-out-firefox; mv spike-out-server.log spike-out-firefox/server.log
+
+      - name: Upload the result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-out-firefox
+          path: spike-out-firefox
           if-no-files-found: warn
           retention-days: 14

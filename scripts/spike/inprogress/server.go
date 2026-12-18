@@ -1,17 +1,18 @@
 //go:build ignore
 
-// Throwaway spike for issue 53, checkpoint 3 (second version). Not part of the product.
+// Throwaway spike for issue 53, checkpoint 3 (third version). Not part of the product.
 //
 // It records a synthetic camera with FFmpeg into one growing hybrid_fragmented MP4 and serves box-aligned
 // snapshots of it: /snap.mp4?frags=K is the file up to the end of its K-th complete fragment, as a finite file
-// with Range support. The query also selects an index form, because the first run showed Chrome probing every
-// fragment header of a snapshot when the file has no index:
+// with Range support. The query selects an index form and an optional cap on the length of a Range response:
 //
 //   idx=none  the bytes of the file, unchanged
 //   idx=mfra  the same bytes plus a synthesised mfra box (tfra and mfro) appended
 //   idx=sidx  a synthesised sidx box inserted between moov and the first fragment
+//   cap=N     answer any Range request with at most N bytes (0 or absent: no cap); the request log keeps
+//             the Range header as the browser sent it
 //
-// Run it with: go run server.go -addr :8099 -dir /tmp/spike -seconds 1500 -preroll 570 -size 1920x1080 -bitrate 8M
+// Run it with: go run server.go -addr :8099 -dir /tmp/spike -seconds 1800 -preroll 570 -size 1920x1080 -bitrate 8M
 // FFmpeg 7.1 or newer must be on PATH. With -preroll the first N seconds of media are produced as fast as the
 // encoder allows and the rest in real time.
 package main
@@ -95,6 +96,41 @@ func finish(i int, c *countWriter) {
 	requests[i].Status = c.status
 	requests[i].Bytes = c.n
 	mu.Unlock()
+}
+
+// capRange rewrites a single byte range so that it is at most limit bytes long. Suffix ranges, several ranges,
+// malformed ranges and ranges that start past the end are left alone.
+func capRange(r *http.Request, size, limit int64) {
+	if limit <= 0 {
+		return
+	}
+	h := r.Header.Get(`Range`)
+	if !strings.HasPrefix(h, `bytes=`) || strings.Contains(h, `,`) {
+		return
+	}
+	spec := strings.TrimPrefix(h, `bytes=`)
+	dash := strings.Index(spec, `-`)
+	if dash <= 0 {
+		return
+	}
+	start, err := strconv.ParseInt(spec[:dash], 10, 64)
+	if err != nil || start >= size {
+		return
+	}
+	end := size - 1
+	if rest := spec[dash+1:]; rest != `` {
+		e, err := strconv.ParseInt(rest, 10, 64)
+		if err != nil {
+			return
+		}
+		if e < end {
+			end = e
+		}
+	}
+	if end-start+1 > limit {
+		end = start + limit - 1
+	}
+	r.Header.Set(`Range`, `bytes=`+strconv.FormatInt(start, 10)+`-`+strconv.FormatInt(end, 10))
 }
 
 // ---- top-level boxes of a file that is still being written ----
@@ -453,6 +489,8 @@ func snapshot(path string) http.HandlerFunc {
 				size += int64(len(s))
 			}
 		}
+		limit, _ := strconv.ParseInt(r.URL.Query().Get(`cap`), 10, 64)
+		capRange(r, size, limit)
 		cw.Header().Set(`Cache-Control`, `no-store`)
 		cw.Header().Set(`Content-Type`, `video/mp4`)
 		cw.Header().Set(`X-Snapshot-Fragments`, strconv.Itoa(k))
