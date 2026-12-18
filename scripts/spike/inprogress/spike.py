@@ -15,6 +15,7 @@ import os
 import statistics
 import sys
 import time
+import traceback
 import urllib.parse
 import urllib.request
 
@@ -190,11 +191,13 @@ def table_row(r, rows, checks, total_bytes, stream_rate):
     mib = [x['bytes'] / float(MIB) for x in rows]
     worst = max([g['gapMs'] for g in r['gaps']] or [0])
     served = total_bytes / float(MIB) / RUN_SECONDS
-    return '| %s | %s | %s | %s | %d | %s | %s / %s | %d | %d | %s / %s | %s / %s | %s | %s | %d |' % (
-        r['browser'], spec['mode'], spec['idx'], label_cap(spec['cap']), spec['behind'], len(r['swaps']), fmt(med(intervals), 1),
-        fmt(med(swap_ms)), fmt(max(swap_ms) if swap_ms else None), worst, len(r['jumps']),
-        fmt(med(reqs)), fmt(max(reqs) if reqs else None), fmt(med(mib), 1), fmt(max(mib) if mib else None, 1), fmt(served, 1),
-        fmt(served / stream_rate if stream_rate else None, 1), sum(1 for c in checks if not c['ok']))
+    cells = [
+        r['browser'], spec['mode'], spec['idx'], label_cap(spec['cap']), str(spec['behind']), str(len(r['swaps'])), fmt(med(intervals), 1),
+        '%s / %s' % (fmt(med(swap_ms)), fmt(max(swap_ms) if swap_ms else None)), str(worst), str(len(r['jumps'])),
+        '%s / %s' % (fmt(med(reqs)), fmt(max(reqs) if reqs else None)),
+        '%s / %s' % (fmt(med(mib), 1), fmt(max(mib) if mib else None, 1)),
+        fmt(served, 1), fmt(served / stream_rate if stream_rate else None, 1), str(sum(1 for c in checks if not c['ok']))]
+    return '| ' + ' | '.join(cells) + ' |'
 
 
 def describe(r, checks):
@@ -206,6 +209,39 @@ def describe(r, checks):
     if r['console']:
         lines += ['', 'Page console: ' + ' / '.join(r['console'][:10])]
     return NL.join(lines) + NL
+
+
+def save(name, value):
+    with open(os.path.join(OUT, name), 'w') as handle:
+        json.dump(value, handle, indent=1)
+
+
+def report(results, log, start_state, end_state):
+    per_fragment = end_state['file_bytes'] / float(max(1, end_state['fragments'])) / MIB
+    stream_rate = per_fragment / FRAGMENT_S
+    head = ['# Issue 53 checkpoint 3 spike, third version (%s)' % args.browser, '',
+            'Synthetic camera, 2 s keyframes, FFmpeg hybrid_fragmented. File pre-grown to about %d s (%d fragments when the runs started, %d at the end), about %.2f MiB per fragment, so the stream itself is about %.2f MiB/s.' % (PREROLL, start_state['fragments'], end_state['fragments'], per_fragment, stream_rate), '',
+            'Cap is the longest Range response the server will send. Behind live is how far the player stays behind the newest fragment. Served MiB/s is everything the server sent for the run divided by 45 s; the multiple is that over the stream rate.', '',
+            '| Browser | Mode | Index | Cap | Behind live s | Swaps | Swap interval s | Swap ms median / max | Worst frame gap ms | Media jumps | Requests per swap median / max | MiB per swap median / max | Served MiB/s | Multiple of stream | Failed checks |',
+            '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+    body = []
+    failed_runs = 0
+    for r in results:
+        try:
+            entries = log_entries(log, r['spec']['id'])
+            rows = request_rows(entries, r['swaps'])
+            total_bytes = sum(e['bytes'] for e, q in entries)
+            checks = evaluate(r)
+            r['checks'] = checks
+            r['request_rows'] = rows
+            if any(not c['ok'] for c in checks):
+                failed_runs += 1
+            head.append(table_row(r, rows, checks, total_bytes, stream_rate))
+            body.append(describe(r, checks))
+        except Exception:
+            failed_runs += 1
+            body.append('## report error for ' + r['spec']['id'] + NL + NL + traceback.format_exc() + NL)
+    return NL.join(head) + NL + NL + NL.join(body), failed_runs
 
 
 def main():
@@ -223,38 +259,16 @@ def main():
             results.append(run_firefox(spec, RUN_SECONDS, SEEK_AFTER))
     log = get_json('/api/requests')
     end_state = get_json('/api/state')
-    per_fragment = end_state['file_bytes'] / float(max(1, end_state['fragments'])) / MIB
-    stream_rate = per_fragment / FRAGMENT_S
-    head = ['# Issue 53 checkpoint 3 spike, third version (%s)' % args.browser, '',
-            'Synthetic camera, 2 s keyframes, FFmpeg hybrid_fragmented. File pre-grown to about %d s (%d fragments when the runs started, %d at the end), about %.2f MiB per fragment, so the stream itself is about %.2f MiB/s.' % (PREROLL, start_state['fragments'], end_state['fragments'], per_fragment, stream_rate), '',
-            'Cap is the longest Range response the server will send. Behind live is how far the player stays behind the newest fragment. Served MiB/s is everything the server sent for the run divided by 45 s; the multiple is that over the stream rate.', '',
-            '| Browser | Mode | Index | Cap | Behind live s | Swaps | Swap interval s | Swap ms median / max | Worst frame gap ms | Media jumps | Requests per swap median / max | MiB per swap median / max | Served MiB/s | Multiple of stream | Failed checks |',
-            '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
-    body = []
-    failed_runs = 0
-    for r in results:
-        entries = log_entries(log, r['spec']['id'])
-        rows = request_rows(entries, r['swaps'])
-        total_bytes = sum(e['bytes'] for e, q in entries)
-        checks = evaluate(r)
-        r['checks'] = checks
-        r['request_rows'] = rows
-        if any(not c['ok'] for c in checks):
-            failed_runs += 1
-        head.append(table_row(r, rows, checks, total_bytes, stream_rate))
-        body.append(describe(r, checks))
-    summary = NL.join(head) + NL + NL + NL.join(body)
-    with open(os.path.join(OUT, 'results.json'), 'w') as handle:
-        json.dump(results, handle, indent=1)
+    save('results.json', results)
+    save('requests.json', log)
+    save('state.json', {'start': start_state, 'end': end_state})
+    summary, failed_runs = report(results, log, start_state, end_state)
     with open(os.path.join(OUT, 'summary.md'), 'w') as handle:
         handle.write(summary)
-    with open(os.path.join(OUT, 'requests.json'), 'w') as handle:
-        json.dump(log, handle)
-    with open(os.path.join(OUT, 'state.json'), 'w') as handle:
-        json.dump({'start': start_state, 'end': end_state}, handle, indent=1)
     print(summary)
     print('runs with a failed check:', failed_runs, 'of', len(results))
     sys.exit(0 if failed_runs < len(results) else 1)
 
 
-main()
+if __name__ == '__main__':
+    main()
