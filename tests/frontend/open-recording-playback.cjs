@@ -42,7 +42,7 @@ class FakeVideo {
 }
 
 function harness() {
-  const calls = [], created = [], timers = new Map(), listeners = {};
+  const calls = [], created = [], timers = new Map(), listeners = {}, performed = [], toggles = [];
   let nextTimer = 0, renders = 0;
   const page = {
     visibility: 'visible', honour: true, snapBack: false, hold: null, states: {},
@@ -76,12 +76,17 @@ function harness() {
       const camera = new URL(url, 'https://nvr.test').searchParams.get('camera_id');
       return Promise.resolve().then(() => { const answer = page.states[camera]; return typeof answer === 'function' ? answer() : answer || reply(200, { available: false }); });
     },
+    performSeek(time, generation) { performed.push([time.getTime(), generation]); },
+    togglePlayPause() { toggles.push(1); },
     renderTimeline() { renders++; }
   });
   for (const file of ['web/static/js/playback-state.js', 'web/static/js/playback-seek-session.js', 'web/static/js/timeline-refresh.js', 'web/static/js/playback-open-recording.js']) vm.runInContext(read(file), context, { filename: file });
   const run = code => vm.runInContext(code, context);
   const seeks = [];
   context.seekToTime = time => { seeks.push(time.getTime()); return true; };
+  context.__perform = (time, generation) => { performed.push([time.getTime(), generation]); };
+  context.__toggle = () => { toggles.push(1); };
+  run('openRecOriginalPerformSeek = __perform; openRecOriginalToggle = __toggle');
   run('selectedCameras = ["a"]; allCameras = [{id:"a",name:"Front"}]; currentDate = new Date();');
   const cell = new Cell();
   const watch = (video, { frags = 50, current = 98, playing = true } = {}) => {
@@ -93,7 +98,7 @@ function harness() {
     return video;
   };
   return {
-    context, run, page, calls, created, cell, watch, timers, listeners, seeks,
+    context, run, page, calls, created, cell, watch, timers, listeners, seeks, performed, toggles,
     renders: () => renders,
     segments: () => JSON.parse(run('JSON.stringify(timelineSegments)')),
     stateCalls: () => calls.filter(call => call.url.startsWith('/api/recordings/open/state')).length,
@@ -118,7 +123,7 @@ async function main() {
     assert.ok(init.signal);
     assert.equal(init.headers, undefined);
     const [entry] = h.segments();
-    assert.deepEqual(entry, { camera_id: 'a', camera_name: 'Front', start_time: STARTED, end_time: entry.end_time, file_path: snapshot('id_open1', 50), size: 0, in_progress: true, open_id: 'id_open1', open_fragments: 50 });
+    assert.deepEqual(entry, { camera_id: 'a', camera_name: 'Front', start_time: STARTED, end_time: entry.end_time, file_path: snapshot('id_open1', 50), size: 0, in_progress: true, open_id: 'id_open1', open_fragments: 50, open_duration_ms: 100000 });
     assert.ok(Number.isFinite(Date.parse(entry.end_time)));
     assert.equal(h.renders(), 1);
 
@@ -130,23 +135,24 @@ async function main() {
     assert.equal(await h.poll(), true);
     assert.equal(h.run('timelineSegments[0] === keep'), true);
     assert.equal(h.segments()[0].file_path, snapshot('id_open1', 53));
+    assert.equal(h.segments()[0].open_duration_ms, 106000);
 
     // A new open file (the muxer closed the old one) replaces the entry; published entries are left alone.
     h.run('timelineSegments.push({camera_id:"a",start_time:"2026-11-10T11:00:00.000Z",end_time:"2026-11-10T11:10:00.000Z",file_path:"/recordings/a/20261110/x.mp4",size:1})');
     h.page.states.a = () => reply(200, open('id_open2', 4));
     assert.equal(await h.poll(), true);
-    assert.deepEqual(h.segments().map(segment => segment.file_path), ['/recordings/a/20261110/x.mp4', snapshot('id_open2', 4)]);
-    assert.equal(h.run('timelineSegments.filter(segment => segment.in_progress).length'), 1);
+    assert.deepEqual(h.segments().map(segment => segment.file_path), [snapshot('id_open1', 53), '/recordings/a/20261110/x.mp4', snapshot('id_open2', 4)]);
+    assert.deepEqual(h.segments().map(segment => !!segment.closing), [true, false, false]);
 
     // A transient failure keeps the entry; an answer that says nothing can be played removes it.
     for (const bad of [() => reply(500), () => reply(401), () => { throw new Error('offline'); }, () => reply(200, [])]) {
       h.page.states.a = bad;
       assert.equal(await h.poll(), false);
-      assert.equal(h.segments().filter(segment => segment.in_progress).length, 1);
+      assert.equal(h.segments().filter(segment => segment.in_progress).length, 2);
     }
     h.page.states.a = () => reply(200, { available: false, generation: 9 });
     assert.equal(await h.poll(), true);
-    assert.deepEqual(h.segments().map(segment => segment.file_path), ['/recordings/a/20261110/x.mp4']);
+    assert.deepEqual(h.segments().map(segment => !!segment.closing), [true, false, true]);
   }
 
   // Nothing is requested when the page should be quiet.
@@ -448,6 +454,125 @@ async function main() {
       assert.deepEqual(h.seeks, []);
       assert.equal(resume(h), null);
     }
+  }
+
+  // The block of a file the muxer just closed stays until the published recording is listed, so it does not vanish.
+  {
+    const h = harness();
+    h.page.states.a = () => reply(200, open('id_open1', 50));
+    await h.poll(); h.suppressPolling();
+    h.page.states.a = () => reply(200, open('id_open2', 3, { started_at: '2026-11-10T12:10:00.000Z' }));
+    await h.poll();
+    assert.deepEqual(h.segments().map(segment => segment.file_path), [snapshot('id_open1', 50), snapshot('id_open2', 3)]);
+    assert.deepEqual(h.segments().map(segment => !!segment.closing), [true, false]);
+    assert.equal(h.run('openRecEntries.size'), 1);
+    h.context.__next = [];
+    assert.equal(h.run('mergeRefreshedTimelineSegments(__next)'), false, 'a refresh keeps both blocks');
+    assert.equal(h.segments().length, 2);
+    h.context.openRecTick();
+    assert.ok(![...h.timers.values()].some(timer => timer.fn.name === 'timelineRefreshTick' && timer.delay === 0), 'no nudge yet');
+    h.run('openRecClosing[0].nudgeAt = 0');
+    h.context.openRecTick();
+    assert.ok([...h.timers.values()].some(timer => timer.fn.name === 'timelineRefreshTick' && timer.delay === 0));
+    const published = { camera_id: 'a', camera_name: 'Front', start_time: '2026-11-10T12:00:01.000Z', end_time: '2026-11-10T12:10:00.000Z', file_path: '/recordings/a/20261110/y.mp4', size: 1 };
+    h.run('timelineSegments.push(' + JSON.stringify(published) + ')');
+    h.context.openRecTick();
+    assert.deepEqual(h.segments().map(segment => segment.file_path), [snapshot('id_open2', 3), '/recordings/a/20261110/y.mp4']);
+    assert.equal(h.run('openRecClosing.length'), 0);
+    assert.ok(h.renders() > 0);
+  }
+  for (const [name, end] of [['a minute passes', h => h.run('openRecClosing[0].until = 0')], ['the list is replaced', h => h.run('timelineSegments = []')]]) {
+    const h = harness();
+    h.page.states.a = () => reply(200, open('id_open1', 50));
+    await h.poll(); h.suppressPolling();
+    h.page.states.a = () => reply(200, { available: false });
+    await h.poll();
+    assert.equal(h.run('openRecClosing.length'), 1, name);
+    end(h);
+    h.context.openRecTick();
+    assert.equal(h.run('openRecClosing.length'), 0, name);
+    assert.equal(h.segments().filter(segment => segment.closing).length, 0, name);
+  }
+
+  // A seek into the last ten seconds of the open snapshot starts ten seconds before its end; nothing else is moved.
+  {
+    const h = harness();
+    h.page.states.a = () => reply(200, open('id_open1', 50));
+    await h.poll();
+    const base = Date.parse(STARTED);
+    const seekAt = seconds => { h.context.performSeek(new Date(base + seconds * 1000)); return h.performed.pop(); };
+    assert.deepEqual(seekAt(98), [base + 90000, 0]);
+    assert.equal(h.run('currentTimePosition'), base + 90000);
+    h.run('currentTimePosition = null');
+    assert.deepEqual(seekAt(90), [base + 90000, 0]);
+    assert.deepEqual(seekAt(50), [base + 50000, 0]);
+    assert.deepEqual(seekAt(-5), [base - 5000, 0]);
+    assert.equal(h.run('currentTimePosition'), null);
+    h.context.performSeek(new Date(base + 98000), 7);
+    assert.deepEqual(h.performed.pop(), [base + 90000, 7]);
+    h.run('timelineSegments[0].end_time = new Date(' + (base + 95000) + ').toISOString()');
+    assert.deepEqual(seekAt(98), [base + 98000, 0], 'a time after the block is left alone');
+    h.run('timelineSegments[0].end_time = new Date().toISOString(); allCameras = [{id:"a",name:"Front"},{id:"b",name:"Back"}]; selectedCameras = ["a","b"]');
+    assert.deepEqual(seekAt(98), [base + 98000, 0], 'several cameras are left alone');
+  }
+
+  // Play after playback ran dry inside the open block starts again from the selected position.
+  {
+    const h = harness();
+    h.page.states.a = () => reply(200, open('id_open1', 50));
+    await h.poll(); h.suppressPolling();
+    const base = Date.parse(STARTED);
+    h.run('isPlaying = false; currentTimePosition = ' + (base + 50000));
+    h.context.togglePlayPause();
+    assert.deepEqual(h.seeks, [base + 50000]);
+    assert.equal(h.toggles.length, 0);
+    const original = [
+      ['a position outside the open block', h => h.run('currentTimePosition = ' + (base - 60000))],
+      ['no position', h => h.run('currentTimePosition = null')],
+      ['playing', h => h.run('isPlaying = true')],
+      ['a seek about to start', h => h.run('seekTimeoutId = 5')],
+      ['a load in progress', h => h.run('mediaCleanups.push(() => {})')]
+    ];
+    for (const [name, setup] of original) {
+      const g = harness();
+      g.page.states.a = () => reply(200, open('id_open1', 50));
+      await g.poll(); g.suppressPolling();
+      g.run('isPlaying = false; currentTimePosition = ' + (base + 50000));
+      setup(g);
+      g.context.togglePlayPause();
+      assert.equal(g.toggles.length, 1, name);
+      assert.deepEqual(g.seeks, [], name);
+    }
+    const g = harness();
+    g.page.states.a = () => reply(200, open('id_open1', 50));
+    await g.poll(); g.suppressPolling();
+    g.watch(new FakeVideo(g.page), { frags: 50, current: 20, playing: false });
+    g.run('currentTimePosition = ' + (base + 50000));
+    g.context.togglePlayPause();
+    assert.equal(g.toggles.length, 1, 'a valid session');
+    assert.deepEqual(g.seeks, []);
+  }
+
+  // While an open snapshot plays, the state is asked for every second; otherwise every five.
+  {
+    const h = harness();
+    h.page.states.a = () => reply(200, open('id_open1', 50));
+    await h.poll();
+    h.run('openRecList = timelineSegments');
+    const video = h.watch(new FakeVideo(h.page), { frags: 50, current: 20 });
+    const before = h.stateCalls();
+    h.run('openRecLastState = Date.now() - 1500; openRecLastEnd = Date.now() + 1e9');
+    h.context.openRecTick();
+    await settleN(4);
+    assert.equal(h.stateCalls(), before + 1);
+    video.paused = true; h.run('isPlaying = false; openRecLastState = Date.now() - 1500');
+    h.context.openRecTick();
+    await settleN(4);
+    assert.equal(h.stateCalls(), before + 1);
+    h.run('openRecLastState = Date.now() - 5500');
+    h.context.openRecTick();
+    await settleN(4);
+    assert.equal(h.stateCalls(), before + 2);
   }
 
   // The script must not renew the login session, reload the day or rebuild the grid, and the page must load it.
