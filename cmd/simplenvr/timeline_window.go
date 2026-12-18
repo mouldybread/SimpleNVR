@@ -7,6 +7,7 @@ import (
  "net/http"
  "net/url"
  "path/filepath"
+ "sort"
  "strconv"
  "time"
 )
@@ -49,6 +50,10 @@ func timelineRecordingsHandler(w http.ResponseWriter,r *http.Request) {serveTime
 // the result; an unknown id is a 404, an empty one a 400. An unusable in-window
 // recording is left out and counted in X-Timeline-Unreadable-Count instead of
 // failing the request; downloads and exports remain strict.
+//
+// The response carries an ETag only when the day folders it was built from have
+// been quiet for timelineQuietPeriod, and a matching If-None-Match then gets 304
+// without a scan. See timelineValidator.
 func serveTimelineRecordings(w http.ResponseWriter,r *http.Request,n *NVR) {
  if r.Method!=http.MethodGet && r.Method!=http.MethodHead {w.Header().Set("Allow","GET, HEAD");http.Error(w,"Method not allowed",405);return}
  window,err:=parseTimelineWindow(r.URL.Query(),time.Now())
@@ -74,6 +79,12 @@ func serveTimelineRecordings(w http.ResponseWriter,r *http.Request,n *NVR) {
  w.Header().Set("X-Timeline-Window-Start",window.Start.Format(time.RFC3339Nano));w.Header().Set("X-Timeline-Window-End",window.End.Format(time.RFC3339Nano))
  mode:="absolute";if window.Legacy {mode="legacy-hkt"}
  w.Header().Set("X-Timeline-Window-Mode",mode);w.Header().Set("X-Timeline-Duration-Policy","name-end")
+ // The map above has no stable order, so sort before hashing: the validator is
+ // computed from the camera list exactly as the scan will see it.
+ sort.Slice(cameras,func(i,j int) bool {return cameras[i].ID<cameras[j].ID})
+ etag,quiet,validatorErr:=timelineValidator(cameras,window,timelineClock())
+ issueETag:=validatorErr==nil && quiet
+ if issueETag && etagMatches(r.Header.Get("If-None-Match"),etag) {w.Header().Set("ETag",etag);w.WriteHeader(http.StatusNotModified);return}
  ctx,cancel:=context.WithTimeout(r.Context(),recordingMetadataBudget);defer cancel()
  scan,err:=collectTimelineIntervals(ctx,cameras,window)
  if err!=nil {writeRecordingIntervalError(w,r,err);return}
@@ -84,6 +95,7 @@ func serveTimelineRecordings(w http.ResponseWriter,r *http.Request,n *NVR) {
   day:=filepath.Base(filepath.Dir(clip.Path))
   segments=append(segments,TimelineSegment{CameraID:clip.CameraID,CameraName:clip.CameraName,StartTime:clip.Start,EndTime:clip.End,FilePath:"/recordings/"+url.PathEscape(clip.CameraID)+"/"+url.PathEscape(day)+"/"+url.PathEscape(filepath.Base(clip.Path)),Size:clip.Size})
  }
+ if issueETag {w.Header().Set("ETag",etag)}
  w.Header().Set("Content-Type","application/json")
  json.NewEncoder(w).Encode(segments)
 }
