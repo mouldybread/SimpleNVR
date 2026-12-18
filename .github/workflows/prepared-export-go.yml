@@ -14,6 +14,11 @@ on:
         required: false
         type: boolean
         default: false
+      core_runs:
+        description: True when the Core job in safety-ci.yml runs the same race-enabled Go suite for this change; the build, suite and vet are not repeated here and the check still reports
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +26,7 @@ permissions:
 env:
   CHECKPOINT_SHA: ${{ inputs.checkpoint_sha || github.sha }}
   RUN_CHECKS: ${{ inputs.skip_heavy && 'false' || 'true' }}
+  RUN_SUITE: ${{ (inputs.skip_heavy || inputs.core_runs) && 'false' || 'true' }}
 
 jobs:
   go:
@@ -34,18 +40,21 @@ jobs:
       - name: Report skipped run
         if: env.RUN_CHECKS != 'true'
         run: echo 'Docs-only change, so there is nothing to verify.'
+      - name: Report suite run by Core
+        if: env.RUN_CHECKS == 'true' && env.RUN_SUITE != 'true'
+        run: echo 'Core in safety-ci.yml runs the full race-enabled Go suite for this change, so the build, suite and vet are not repeated here.'
       - uses: actions/checkout@v4
         if: env.RUN_CHECKS == 'true'
         with:
           ref: ${{ env.CHECKPOINT_SHA }}
           persist-credentials: false
       - uses: actions/setup-go@v5
-        if: env.RUN_CHECKS == 'true'
+        if: env.RUN_SUITE == 'true'
         with:
           go-version-file: go.mod
           cache: false
       - uses: actions/setup-node@v4
-        if: env.RUN_CHECKS == 'true'
+        if: env.RUN_SUITE == 'true'
         with:
           node-version: '22'
       - if: env.RUN_CHECKS == 'true'
@@ -56,20 +65,20 @@ jobs:
         if: env.RUN_CHECKS == 'true'
         run: python3 -m unittest discover -s tests/acceptance -p 'test_prepared_export_protocol.py' -v
       - name: Verify dependencies and build the exact checkout
-        if: env.RUN_CHECKS == 'true'
+        if: env.RUN_SUITE == 'true'
         run: |
           go mod download
           go mod verify
           git diff --exit-code -- go.mod go.sum
           go build ./...
       - name: Full race-enabled Go suite including Node and native media tests
-        if: env.RUN_CHECKS == 'true'
+        if: env.RUN_SUITE == 'true'
         run: GITHUB_SHA="$CHECKPOINT_SHA" bash tests/acceptance/core-ci-evidence.sh "$RUNNER_TEMP/prepared-export-go"
       - name: Static analysis
-        if: always() && env.RUN_CHECKS == 'true'
+        if: always() && env.RUN_SUITE == 'true'
         run: go vet ./...
       - name: Retain Go execution evidence even on failure
-        if: always() && env.RUN_CHECKS == 'true'
+        if: always() && env.RUN_SUITE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: prepared-export-go-${{ env.CHECKPOINT_SHA }}-${{ github.run_attempt }}

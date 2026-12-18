@@ -12,6 +12,14 @@ A first job, `Detect docs-only changes`, lists the files in the pull request and
 
 On pull requests the `safety / Chrome acceptance` jobs are also skipped. `prepared_browser` runs the same `tests/acceptance/runtime-browser-acceptance.sh` twice, so the safety copies add no new coverage there. Manual runs and the release workflow run them.
 
+## One race suite per change
+
+`safety / Core` and `prepared_go` run the same `tests/acceptance/core-ci-evidence.sh` (the full race-enabled Go suite, which also runs the Node frontend tests). To avoid running it twice, `prepared_go` runs it only when Core does not:
+
+- When Core runs (any change that is not docs-only or web-only, and every manual run), `prepared_go` skips its build, race suite and vet. It still runs the prepared protocol regression test and still reports, so its required check name does not change. `safety / Required checks - all must pass` fails if Core did not succeed.
+- When Core is skipped (web-only), `prepared_go` runs the whole suite. It is then the only Go and Node frontend test for that change.
+- When `prepared-export-go.yml` is run on its own, it runs the whole suite.
+
 ## Required checks
 
 - `prepared_go / Full Go build, race suite and vet`
