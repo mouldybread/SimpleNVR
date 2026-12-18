@@ -54,6 +54,9 @@ jobs:
           go-version: '1.26.x'
           check-latest: true
           cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Refresh Ubuntu package indexes
         timeout-minutes: 5
         run: bash .github/scripts/ci-media-apt.sh update
