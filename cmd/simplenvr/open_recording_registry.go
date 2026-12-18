@@ -36,6 +36,9 @@ type openRecordingState struct {
 	ID         string
 	File       string
 	Generation uint64
+	// OpenedAt is when the registry saw the current open file begin: the session start, or the moment the
+	// previous segment closed. It is the entry's start time on the timeline, which needs no file access.
+	OpenedAt time.Time
 }
 
 type openRecordingRegistry struct {
@@ -64,6 +67,7 @@ func (r *openRecordingRegistry) bumpLocked(s *openRecordingState) {
 func (r *openRecordingRegistry) newIDLocked(s *openRecordingState) {
 	s.ID = generateID("open", time.Now())
 	s.File = ""
+	s.OpenedAt = time.Now()
 	r.byID[s.ID] = s.CameraID
 }
 
