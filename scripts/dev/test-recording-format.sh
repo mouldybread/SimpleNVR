@@ -8,6 +8,7 @@
 # every test file live on a tmpfs that disappears with the container, so nothing is installed on the host and the
 # working tree is not touched. The only things left behind are the log and report in OUT_DIR (default: a new
 # temporary directory, printed at the end) and the image; set REMOVE_IMAGE=1 to remove the image as well.
+# The container runs as root, so it hands the files in OUT_DIR back to the user who started the script.
 #
 # The tests use the newest FFmpeg that Alpine packages, which is not necessarily the version pinned in the
 # Dockerfile. The first lines of output say which one ran.
@@ -40,6 +41,7 @@ go version
 go test ./cmd/simplenvr -run "$PATTERN" -count=1 -v -timeout 25m > /out/test.log 2>&1
 code=$?
 grep -E '^[[:space:]]*(--- (PASS|FAIL|SKIP)|PASS$|FAIL|ok[[:space:]]|panic)|^[[:space:]]+[a-z_]+\.go:[0-9]+: ' /out/test.log | head -n 200
+chown -R "$HOST_UID:$HOST_GID" /out 2>/dev/null || true
 exit $code
 EOS
 )
@@ -52,6 +54,7 @@ docker run --rm --name "$name" \
   -e SIMPLENVR_REQUIRE_FFMPEG=1 -e SIMPLENVR_REQUIRE_HYBRID=1 \
   -e SIMPLENVR_MEASURE_FORMAT="$measure" -e SIMPLENVR_MEASURE_REPORT=/out/report.md \
   -e SIMPLENVR_MEASURE_FORMAT_SECONDS="${SIMPLENVR_MEASURE_FORMAT_SECONDS:-300}" \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   -e PATTERN="$pattern" \
   "$image" sh -c "$inner"
 code=$?
