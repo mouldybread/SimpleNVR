@@ -1,0 +1,67 @@
+name: Issue 53 in-progress spike
+
+# Throwaway. Plays snapshots of a growing hybrid_fragmented MP4 in Chrome and checks the pass criteria from the
+# checkpoint plan (#110). It runs on pushes to the spike branch that touch the spike, and by manual dispatch. It uses
+# no secrets and can only read the repository. It is not a required check. Remove it with the spike.
+
+on:
+  push:
+    branches:
+      - feat/issue-53-cp3-inprogress
+    paths:
+      - 'scripts/spike/inprogress/**'
+      - '.github/workflows/issue-53-spike.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: issue-53-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: Chrome plays snapshots of a growing file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Start the source and the snapshot server
+        run: |
+          docker run -d --name spike -p 8099:8099 \
+            -v "$PWD/scripts/spike/inprogress:/spike:ro" --tmpfs /tmp:exec,size=2g \
+            -e GOCACHE=/tmp/gocache -e HOME=/tmp -w /spike golang:1.26-alpine \
+            sh -c 'apk add --no-cache ffmpeg >/dev/null && ffmpeg -version | head -n 1 && go run server.go -addr :8099 -dir /tmp/spike -seconds 220'
+
+      - name: Install pinned Chrome tooling
+        run: |
+          python3 -m venv ${RUNNER_TEMP}/spike-venv
+          . ${RUNNER_TEMP}/spike-venv/bin/activate
+          python -m pip install 'playwright==1.56.0'
+          python -m playwright install --with-deps chrome
+
+      - name: Run the spike
+        run: ${RUNNER_TEMP}/spike-venv/bin/python scripts/spike/inprogress/spike.py http://127.0.0.1:8099 spike-out
+
+      - name: Show the result on the run summary
+        if: ${{ always() }}
+        run: |
+          if [ -f spike-out/summary.md ]; then cat spike-out/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Server log
+        if: ${{ always() }}
+        run: docker logs spike > spike-out-server.log 2>&1 || true; mkdir -p spike-out; mv spike-out-server.log spike-out/server.log
+
+      - name: Upload the result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-out
+          path: spike-out
+          if-no-files-found: warn
+          retention-days: 14

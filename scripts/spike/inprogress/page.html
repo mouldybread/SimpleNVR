@@ -1,0 +1,162 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>In-progress playback spike</title>
+<style>
+body{font:14px sans-serif;margin:12px}
+video{width:640px;max-width:100%;height:360px;background:#000;display:block}
+#b{display:none}
+pre{white-space:pre-wrap}
+</style>
+<video id=a muted playsinline preload=auto></video>
+<video id=b muted playsinline preload=auto></video>
+<pre id=out></pre>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const mode = params.get('mode') === 'double' ? 'double' : 'single';
+  const NEAR_END_S = 3;
+  const t0 = performance.now();
+  const now = () => performance.now() - t0;
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const log = [], gaps = [], swaps = [], samples = [], errors = [];
+  const mark = (type, extra) => log.push(Object.assign({ t: Math.round(now()), type }, extra || {}));
+  const a = document.getElementById('a'), b = document.getElementById('b');
+  let active = a, idle = b, swapping = false, hold = false, measuring = true;
+  let usedFragments = 0, firstFrame = false, lastFrame = null;
+
+  const end = v => {
+    if (Number.isFinite(v.duration) && v.duration > 0) return v.duration;
+    return v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0;
+  };
+  const getState = () => fetch('/api/state', { cache: 'no-store' }).then(r => r.json());
+  const snapshotUrl = k => '/snap.mp4?frags=' + k;
+  const once = (el, name, ms = 8000) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { el.removeEventListener(name, on); reject(new Error('timeout waiting for ' + name)); }, ms);
+    const on = () => { clearTimeout(timer); resolve(); };
+    el.addEventListener(name, on, { once: true });
+  });
+  const until = async (test, ms = 8000) => {
+    const limit = performance.now() + ms;
+    while (!test()) {
+      if (performance.now() > limit) throw new Error('timeout');
+      await sleep(20);
+    }
+  };
+
+  for (const v of [a, b]) {
+    for (const name of ['loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'ended', 'error', 'durationchange']) {
+      v.addEventListener(name, () => mark(name, { el: v.id, cur: Number(v.currentTime.toFixed(2)), end: Number(end(v).toFixed(2)), code: v.error ? v.error.code : null }));
+    }
+    const onFrame = (when, meta) => {
+      if (v === active) {
+        const t = performance.now();
+        if (!firstFrame) { firstFrame = true; mark('first-frame', { mediaTime: meta.mediaTime }); }
+        if (measuring && lastFrame !== null && t - lastFrame > 150) gaps.push({ at: Math.round(now()), gapMs: Math.round(t - lastFrame), mediaTime: Number(meta.mediaTime.toFixed(2)) });
+        lastFrame = t;
+      }
+      v.requestVideoFrameCallback(onFrame);
+    };
+    v.requestVideoFrameCallback(onFrame);
+  }
+
+  async function swapSingle(k, produced) {
+    const v = active, resume = v.currentTime, oldEnd = end(v), began = performance.now();
+    const loaded = once(v, 'loadedmetadata');
+    v.src = snapshotUrl(k);
+    await loaded;
+    v.currentTime = resume;
+    await v.play();
+    await until(() => v.currentTime > resume + 0.04 && !v.seeking);
+    usedFragments = k;
+    swaps.push({ mode, fragments: k, resume: Number(resume.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(v).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
+  }
+
+  async function swapDouble(k, produced) {
+    const from = active, to = idle, began = performance.now(), oldEnd = end(from);
+    const loaded = once(to, 'canplay');
+    to.src = snapshotUrl(k);
+    await loaded;
+    const seeked = once(to, 'seeked');
+    to.currentTime = Math.min(from.currentTime + 0.25, end(to));
+    await seeked;
+    const fromAt = from.currentTime;
+    await to.play();
+    to.style.display = 'block';
+    from.style.display = 'none';
+    const jump = to.currentTime - fromAt;
+    from.pause();
+    from.removeAttribute('src');
+    from.load();
+    active = to;
+    idle = from;
+    usedFragments = k;
+    swaps.push({ mode, fragments: k, jumpS: Number(jump.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(to).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
+  }
+
+  async function tick() {
+    if (swapping || hold) return;
+    const v = active;
+    if (v.paused && !v.seeking && v.readyState > 1) v.play().catch(() => {});
+    if (end(v) - v.currentTime > NEAR_END_S && !v.ended) return;
+    swapping = true;
+    try {
+      const s = await getState();
+      if (s.fragments <= usedFragments) return;
+      if (mode === 'double') await swapDouble(s.fragments, s.elapsed); else await swapSingle(s.fragments, s.elapsed);
+    } catch (e) {
+      errors.push(String(e));
+    } finally {
+      swapping = false;
+    }
+  }
+
+  function renderOut() {
+    const last = swaps.slice(-5).map(s => s.gapMs + ' ms').join(', ');
+    document.getElementById('out').textContent = 'mode ' + mode + ', swaps ' + swaps.length + ', frame gaps over 150 ms ' + gaps.length + ', errors ' + errors.length + ', last swap gaps: ' + last;
+  }
+
+  async function sample() {
+    const q = active.getVideoPlaybackQuality ? active.getVideoPlaybackQuality() : null;
+    samples.push({ t: Math.round(now()), cur: Number(active.currentTime.toFixed(2)), end: Number(end(active).toFixed(2)), fragments: usedFragments, paused: active.paused, ready: active.readyState, dropped: q ? q.droppedVideoFrames : null, corrupted: q ? q.corruptedVideoFrames : null, total: q ? q.totalVideoFrames : null });
+    renderOut();
+  }
+
+  async function start() {
+    let s = await getState();
+    while (s.fragments < 3) { await sleep(500); s = await getState(); }
+    usedFragments = s.fragments;
+    const loaded = once(active, 'loadedmetadata');
+    active.src = snapshotUrl(usedFragments);
+    await loaded;
+    active.currentTime = Math.max(0, end(active) - 4);
+    await active.play();
+    setInterval(tick, 250);
+    setInterval(sample, 1000);
+  }
+
+  window.spikeSeekBack = async seconds => {
+    hold = true;
+    measuring = false;
+    try {
+      while (swapping) await sleep(50);
+      const v = active, target = Math.max(0, v.currentTime - seconds), began = performance.now();
+      const seeked = once(v, 'seeked', 10000);
+      v.currentTime = target;
+      await seeked;
+      const seekedMs = Math.round(performance.now() - began), landedErr = Number((v.currentTime - target).toFixed(3));
+      if (v.paused) await v.play();
+      const from = v.currentTime;
+      await until(() => v.currentTime > from + 0.1, 10000);
+      return { target: Number(target.toFixed(2)), seekedMs, landedErr, playingMs: Math.round(performance.now() - began) };
+    } catch (e) {
+      return { error: String(e) };
+    } finally {
+      hold = false;
+      measuring = true;
+      lastFrame = null;
+    }
+  };
+  window.spikeResult = () => ({ mode, log, gaps, swaps, samples, errors });
+  start().catch(e => { errors.push('start: ' + String(e)); renderOut(); });
+})();
+</script>
