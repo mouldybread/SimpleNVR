@@ -125,7 +125,7 @@ func snapshotContinuousHealth(cam *Camera) continuousRecordingNotice {
 func runContinuousRecorder(ctx context.Context,cam *Camera,attempt func(context.Context,*Camera,int) error,wait func(context.Context) bool) {
  worker:=beginContinuousHealth(ctx,cam);defer endContinuousHealth(cam,worker)
  for ctx.Err()==nil {
-  err:=attempt(ctx,cam,600)
+  err:=attempt(ctx,cam,configuredSegmentSeconds())
   if ctx.Err()!=nil {return}
   updateContinuousHealth(cam,worker,err)
   if err!=nil {
