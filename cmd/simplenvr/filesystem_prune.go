@@ -166,7 +166,7 @@ func (p *filesystemPruner) runPass(ctx context.Context) {
  p.removePrunedEvents(results)
 
  deleted:=0
- for _,r:=range results {deleted+=r.result.Count}
+ for _,r:=range results {deleted+=r.result.Count;resStatPruned(r.result.Count,int64(r.result.Bytes))}
  if len(results)==0 {
   if !inspectFailed && before.UsedPercent>=float64(ceiling) {p.enterNotMet(before.UsedPercent,ceiling)}
   return

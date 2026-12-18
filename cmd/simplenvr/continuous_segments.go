@@ -169,8 +169,10 @@ func (p *continuousSegmentPublisher) submit(segment continuousSegment) bool {
 	}
 	select {
 	case p.jobs <- segment:
+		resStatQueueDepth(len(p.jobs))
 		return true
 	default:
+		resStatQueueRefused()
 		return false
 	}
 }
@@ -198,7 +200,9 @@ func publishContinuousSegment(ctx context.Context, cameraDir string, segment con
 			return err
 		}
 		defer lease.release()
+		token := resStatPublishBegin(segment.Path)
 		_, err = publishStampedRecordingLeased(finalizeCtx, lease, segment.Path, cameraDir, segment.Start, segment.End, segment.Label, segment.Partial)
+		resStatPublishEnd(token, err)
 		return err
 	}()
 	if err != nil {
