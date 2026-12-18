@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Runs the issue 53 recording format tests, or the format measurement, inside a throwaway Go container.
+# Runs the issue 53 tests inside a throwaway Go container: the recording format tests, the format measurement, or
+# the checkpoint 2 timeline refresh tests.
 #
-#   scripts/dev/test-recording-format.sh            run the tests, print a summary
+#   scripts/dev/test-recording-format.sh            run the recording format tests, print a summary
 #   scripts/dev/test-recording-format.sh measure    run the measurement, print the report
+#   scripts/dev/test-recording-format.sh timeline   run the timeline ETag, background session and refresh tests
 #
 # Needs only Docker. The repository is mounted read-only and copied inside the container. Go caches, the copy and
 # every test file live on a tmpfs that disappears with the container, so nothing is installed on the host and the
@@ -11,7 +13,8 @@
 # The container runs as root, so it hands the files in OUT_DIR back to the user who started the script.
 #
 # The tests use the newest FFmpeg that Alpine packages, which is not necessarily the version pinned in the
-# Dockerfile. The first lines of output say which one ran.
+# Dockerfile. The first lines of output say which one ran. The timeline mode also installs Node, because the
+# frontend regression tests are run through Go.
 set -euo pipefail
 
 mode="${1:-test}"
@@ -22,21 +25,24 @@ mkdir -p "$out"
 name="simplenvr-format-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
+extra=""
 case "$mode" in
   test) pattern='^(TestParse|TestConfigured|TestHybrid|TestKilled|TestContinuousSession|TestStartupRecovery)'; measure=0 ;;
   measure) pattern='^TestMeasureRecordingFormat$'; measure=1 ;;
-  *) echo "usage: $0 [test|measure]" >&2; exit 2 ;;
+  timeline) pattern='^(TestTimeline|TestETagMatches|TestBackground|TestSession|TestLongLived|TestFrontendTimelineRefresh)'; measure=0; extra="nodejs" ;;
+  *) echo "usage: $0 [test|measure|timeline]" >&2; exit 2 ;;
 esac
 
 inner=$(cat <<'EOS'
 set -u
-apk add --no-cache ffmpeg python3 tar >/dev/null || { echo "apk add failed"; exit 3; }
+apk add --no-cache ffmpeg python3 tar $EXTRA_PACKAGES >/dev/null || { echo "apk add failed"; exit 3; }
 mkdir /src
 tar -C /repo --exclude=.git -cf - . | tar -C /src -xf -
 cd /src
 ffmpeg -version | head -n 1
 printf 'hybrid_fragmented known to this FFmpeg: '
 ffmpeg -hide_banner -h muxer=mp4 2>&1 | grep -c hybrid_fragmented || true
+if command -v node >/dev/null 2>&1; then node --version; fi
 go version
 go test ./cmd/simplenvr -run "$PATTERN" -count=1 -v -timeout 25m > /out/test.log 2>&1
 code=$?
@@ -55,7 +61,7 @@ docker run --rm --name "$name" \
   -e SIMPLENVR_MEASURE_FORMAT="$measure" -e SIMPLENVR_MEASURE_REPORT=/out/report.md \
   -e SIMPLENVR_MEASURE_FORMAT_SECONDS="${SIMPLENVR_MEASURE_FORMAT_SECONDS:-300}" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-  -e PATTERN="$pattern" \
+  -e PATTERN="$pattern" -e EXTRA_PACKAGES="$extra" \
   "$image" sh -c "$inner"
 code=$?
 set -e
