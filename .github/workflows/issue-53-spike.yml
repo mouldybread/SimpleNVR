@@ -1,8 +1,9 @@
 name: Issue 53 in-progress spike
 
-# Throwaway. Plays snapshots of a growing hybrid_fragmented MP4 in Chrome and checks the pass criteria from the
-# checkpoint plan (#110). It runs on pushes to the spike branch that touch the spike, and by manual dispatch. It uses
-# no secrets and can only read the repository. It is not a required check. Remove it with the spike.
+# Throwaway. Plays snapshots of a growing hybrid_fragmented MP4 in Chrome, on a file pre-grown to about 570 s, with
+# three forms of snapshot index, and compares swap times, frame gaps and requests per swap. It runs on pushes to the
+# spike branch that touch the spike, and by manual dispatch. It uses no secrets and can only read the repository. It is
+# not a required check. Remove it with the spike.
 
 on:
   push:
@@ -22,9 +23,9 @@ permissions:
 
 jobs:
   spike:
-    name: Chrome plays snapshots of a growing file
+    name: Chrome plays snapshots of a long growing file
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,9 +35,9 @@ jobs:
       - name: Start the source and the snapshot server
         run: |
           docker run -d --name spike -p 8099:8099 \
-            -v "$PWD/scripts/spike/inprogress:/spike:ro" --tmpfs /tmp:exec,size=2g \
+            -v "$PWD/scripts/spike/inprogress:/spike:ro" --tmpfs /tmp:exec,size=4g \
             -e GOCACHE=/tmp/gocache -e HOME=/tmp -w /spike golang:1.26-alpine \
-            sh -c 'apk add --no-cache ffmpeg >/dev/null && ffmpeg -version | head -n 1 && go run server.go -addr :8099 -dir /tmp/spike -seconds 220'
+            sh -c 'apk add --no-cache ffmpeg >/dev/null && ffmpeg -version | head -n 1 && go run server.go -addr :8099 -dir /tmp/spike -seconds 1500 -preroll 570 -size 1920x1080 -bitrate 8M'
 
       - name: Install pinned Chrome tooling
         run: |
@@ -46,7 +47,7 @@ jobs:
           python -m playwright install --with-deps chrome
 
       - name: Run the spike
-        run: ${RUNNER_TEMP}/spike-venv/bin/python scripts/spike/inprogress/spike.py http://127.0.0.1:8099 spike-out
+        run: ${RUNNER_TEMP}/spike-venv/bin/python scripts/spike/inprogress/spike.py http://127.0.0.1:8099 spike-out 570
 
       - name: Show the result on the run summary
         if: ${{ always() }}

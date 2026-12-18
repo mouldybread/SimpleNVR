@@ -14,28 +14,29 @@ pre{white-space:pre-wrap}
 (() => {
   const params = new URLSearchParams(location.search);
   const mode = params.get('mode') === 'double' ? 'double' : 'single';
+  const idx = ['mfra', 'sidx'].includes(params.get('idx')) ? params.get('idx') : 'none';
   const NEAR_END_S = 3;
   const t0 = performance.now();
   const now = () => performance.now() - t0;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const log = [], gaps = [], swaps = [], samples = [], errors = [];
+  const log = [], gaps = [], jumps = [], swaps = [], samples = [], errors = [];
   const mark = (type, extra) => log.push(Object.assign({ t: Math.round(now()), type }, extra || {}));
   const a = document.getElementById('a'), b = document.getElementById('b');
   let active = a, idle = b, swapping = false, hold = false, measuring = true;
-  let usedFragments = 0, firstFrame = false, lastFrame = null;
+  let usedFragments = 0, firstFrame = false, lastFrame = null, lastMedia = null;
 
   const end = v => {
     if (Number.isFinite(v.duration) && v.duration > 0) return v.duration;
     return v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0;
   };
   const getState = () => fetch('/api/state', { cache: 'no-store' }).then(r => r.json());
-  const snapshotUrl = k => '/snap.mp4?frags=' + k;
-  const once = (el, name, ms = 8000) => new Promise((resolve, reject) => {
+  const snapshotUrl = k => '/snap.mp4?frags=' + k + '&idx=' + idx + '&r=' + mode + '-' + idx;
+  const once = (el, name, ms = 15000) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => { el.removeEventListener(name, on); reject(new Error('timeout waiting for ' + name)); }, ms);
     const on = () => { clearTimeout(timer); resolve(); };
     el.addEventListener(name, on, { once: true });
   });
-  const until = async (test, ms = 8000) => {
+  const until = async (test, ms = 15000) => {
     const limit = performance.now() + ms;
     while (!test()) {
       if (performance.now() > limit) throw new Error('timeout');
@@ -52,7 +53,9 @@ pre{white-space:pre-wrap}
         const t = performance.now();
         if (!firstFrame) { firstFrame = true; mark('first-frame', { mediaTime: meta.mediaTime }); }
         if (measuring && lastFrame !== null && t - lastFrame > 150) gaps.push({ at: Math.round(now()), gapMs: Math.round(t - lastFrame), mediaTime: Number(meta.mediaTime.toFixed(2)) });
+        if (measuring && lastMedia !== null && Math.abs(meta.mediaTime - lastMedia) > 1) jumps.push({ at: Math.round(now()), from: Number(lastMedia.toFixed(2)), to: Number(meta.mediaTime.toFixed(2)) });
         lastFrame = t;
+        lastMedia = meta.mediaTime;
       }
       v.requestVideoFrameCallback(onFrame);
     };
@@ -68,7 +71,7 @@ pre{white-space:pre-wrap}
     await v.play();
     await until(() => v.currentTime > resume + 0.04 && !v.seeking);
     usedFragments = k;
-    swaps.push({ mode, fragments: k, resume: Number(resume.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(v).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
+    swaps.push({ mode, idx, fragments: k, resume: Number(resume.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(v).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
   }
 
   async function swapDouble(k, produced) {
@@ -90,7 +93,7 @@ pre{white-space:pre-wrap}
     active = to;
     idle = from;
     usedFragments = k;
-    swaps.push({ mode, fragments: k, jumpS: Number(jump.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(to).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
+    swaps.push({ mode, idx, fragments: k, jumpS: Number(jump.toFixed(2)), oldEnd: Number(oldEnd.toFixed(2)), newEnd: Number(end(to).toFixed(2)), produced, gapMs: Math.round(performance.now() - began) });
   }
 
   async function tick() {
@@ -112,7 +115,7 @@ pre{white-space:pre-wrap}
 
   function renderOut() {
     const last = swaps.slice(-5).map(s => s.gapMs + ' ms').join(', ');
-    document.getElementById('out').textContent = 'mode ' + mode + ', swaps ' + swaps.length + ', frame gaps over 150 ms ' + gaps.length + ', errors ' + errors.length + ', last swap gaps: ' + last;
+    document.getElementById('out').textContent = 'mode ' + mode + ', index ' + idx + ', swaps ' + swaps.length + ', frame gaps over 150 ms ' + gaps.length + ', media jumps ' + jumps.length + ', errors ' + errors.length + ', last swap times: ' + last;
   }
 
   async function sample() {
@@ -140,13 +143,13 @@ pre{white-space:pre-wrap}
     try {
       while (swapping) await sleep(50);
       const v = active, target = Math.max(0, v.currentTime - seconds), began = performance.now();
-      const seeked = once(v, 'seeked', 10000);
+      const seeked = once(v, 'seeked', 15000);
       v.currentTime = target;
       await seeked;
       const seekedMs = Math.round(performance.now() - began), landedErr = Number((v.currentTime - target).toFixed(3));
       if (v.paused) await v.play();
       const from = v.currentTime;
-      await until(() => v.currentTime > from + 0.1, 10000);
+      await until(() => v.currentTime > from + 0.1, 15000);
       return { target: Number(target.toFixed(2)), seekedMs, landedErr, playingMs: Math.round(performance.now() - began) };
     } catch (e) {
       return { error: String(e) };
@@ -154,9 +157,10 @@ pre{white-space:pre-wrap}
       hold = false;
       measuring = true;
       lastFrame = null;
+      lastMedia = null;
     }
   };
-  window.spikeResult = () => ({ mode, log, gaps, swaps, samples, errors });
+  window.spikeResult = () => ({ mode, idx, log, gaps, jumps, swaps, samples, errors });
   start().catch(e => { errors.push('start: ' + String(e)); renderOut(); });
 })();
 </script>
