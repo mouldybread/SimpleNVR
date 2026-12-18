@@ -196,8 +196,8 @@ function openRecCanRestart() {
 function openRecPlayingOpen() {
   return isPlaying && videoPlayers.some(video => video && !video.paused && openRecSourceOf(video));
 }
-performSeek = function (time, generation = seekGeneration) {
-  return openRecOriginalPerformSeek(openRecLagged(time), generation);
+performSeek = function (time, generation = seekGeneration, ...rest) {
+  return openRecOriginalPerformSeek(openRecLagged(time), generation, ...rest);
 };
 togglePlayPause = function () {
   if (openRecCanRestart()) { seekToTime(new Date(currentTimePosition)); return undefined; }
