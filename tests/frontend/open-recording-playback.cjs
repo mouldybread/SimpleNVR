@@ -80,6 +80,8 @@ function harness() {
   });
   for (const file of ['web/static/js/playback-state.js', 'web/static/js/playback-seek-session.js', 'web/static/js/timeline-refresh.js', 'web/static/js/playback-open-recording.js']) vm.runInContext(read(file), context, { filename: file });
   const run = code => vm.runInContext(code, context);
+  const seeks = [];
+  context.seekToTime = time => { seeks.push(time.getTime()); return true; };
   run('selectedCameras = ["a"]; allCameras = [{id:"a",name:"Front"}]; currentDate = new Date();');
   const cell = new Cell();
   const watch = (video, { frags = 50, current = 98, playing = true } = {}) => {
@@ -91,7 +93,7 @@ function harness() {
     return video;
   };
   return {
-    context, run, page, calls, created, cell, watch, timers, listeners,
+    context, run, page, calls, created, cell, watch, timers, listeners, seeks,
     renders: () => renders,
     segments: () => JSON.parse(run('JSON.stringify(timelineSegments)')),
     stateCalls: () => calls.filter(call => call.url.startsWith('/api/recordings/open/state')).length,
@@ -366,6 +368,86 @@ async function main() {
     h.context.openRecTick();
     await settleN(4);
     assert.equal(h.stateCalls(), 1);
+  }
+
+  // The muxer closes the file while the viewer is playing it: playback moves on to the published recording at the
+  // same moment once the timeline lists it, and gives up if the viewer seeks elsewhere or the day is reloaded.
+  {
+    const published = { camera_id: 'a', camera_name: 'Front', start_time: STARTED, end_time: '2026-11-10T12:10:00.000Z', file_path: '/recordings/a/20261110/y.mp4', size: 1 };
+    const rotate = async (h, answer) => {
+      h.page.states.a = () => reply(200, open('id_open1', 50));
+      await h.poll(); h.suppressPolling();
+      const from = h.watch(new FakeVideo(h.page), { frags: 50, current: 40 });
+      await adopt(h);
+      h.page.states.a = answer;
+      await h.poll();
+      return from;
+    };
+    const atTime = Date.parse(STARTED) + 40000;
+    const resume = h => h.run('openRecResume');
+    const step = h => { h.context.openRecTick(); };
+
+    // Another open file: wait for the published one, ask for a timeline refresh, then seek to the same moment.
+    {
+      const h = harness();
+      await rotate(h, () => reply(200, open('id_open2', 3)));
+      assert.equal(resume(h).camera, 'a');
+      assert.equal(resume(h).time, atTime);
+      step(h);
+      assert.deepEqual(h.seeks, []);
+      h.run('openRecResume.nudgeAt = 0');
+      step(h);
+      assert.ok([...h.timers.values()].some(timer => timer.fn.name === 'timelineRefreshTick' && timer.delay === 0));
+      assert.ok(resume(h).nudgeAt > Date.now());
+      h.run('timelineSegments.push(' + JSON.stringify(published) + ')');
+      step(h);
+      assert.deepEqual(h.seeks, [atTime]);
+      assert.equal(resume(h), null);
+      step(h);
+      assert.deepEqual(h.seeks, [atTime], 'one seek only');
+    }
+
+    // The session ended: same hand-off.
+    { const h = harness(); await rotate(h, () => reply(200, { available: false })); assert.equal(resume(h).time, atTime); }
+
+    // Playback had already stopped on the media error of the unreadable snapshot: still handed on.
+    {
+      const h = harness();
+      h.page.states.a = () => reply(200, open('id_open1', 50));
+      await h.poll(); h.suppressPolling();
+      const from = h.watch(new FakeVideo(h.page), { frags: 50, current: 40 });
+      await adopt(h);
+      from.paused = true; from.error = { code: 4 }; h.run('isPlaying = false');
+      step(h);
+      h.page.states.a = () => reply(200, open('id_open2', 3));
+      await h.poll();
+      assert.equal(resume(h).time, atTime);
+    }
+
+    // Not playing (paused by the viewer): nothing is resumed.
+    {
+      const h = harness();
+      h.page.states.a = () => reply(200, open('id_open1', 50));
+      await h.poll(); h.suppressPolling();
+      const from = h.watch(new FakeVideo(h.page), { frags: 50, current: 40 });
+      await adopt(h);
+      from.paused = true; h.run('isPlaying = false');
+      step(h);
+      h.page.states.a = () => reply(200, open('id_open2', 3));
+      await h.poll();
+      assert.equal(resume(h), null);
+    }
+
+    // A seek elsewhere, a reloaded day or a minute without the recording ends the wait.
+    for (const cancel of [h => h.run('lastSeekTime = 123'), h => h.run('timelineSegments = []'), h => h.run('openRecResume.until = 0')]) {
+      const h = harness();
+      await rotate(h, () => reply(200, open('id_open2', 3)));
+      cancel(h);
+      h.run('timelineSegments.push(' + JSON.stringify(published) + ')');
+      step(h);
+      assert.deepEqual(h.seeks, []);
+      assert.equal(resume(h), null);
+    }
   }
 
   // The script must not renew the login session, reload the day or rebuild the grid, and the page must load it.

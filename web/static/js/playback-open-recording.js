@@ -9,7 +9,10 @@
 //     fetched near the stream's own rate (the browser spike measured 1.5 times at 10 s and 4.6 times at the edge);
 //   - near the end of a snapshot, loads a newer one into a second video element and switches to it only when it
 //     plays where the old one was, so the picture does not stop. A browser that cannot seek into the file yet
-//     (Firefox reads it from the start) keeps the old element and plays it to its end.
+//     (Firefox reads it from the start) keeps the old element and plays it to its end;
+//   - when the muxer closes the file (the entry's open id changes, or the session ends), a viewer who was playing it
+//     is moved on to the published recording at the same moment, as soon as the timeline lists that recording.
+//     From there the existing single-camera continuation runs into the next open entry.
 // None of its requests renews the login session: the server serves everything under /api/recordings/open/
 // without saving the session, so a page left open still times out.
 const OPEN_REC_PREFIX = '/api/recordings/open/';
@@ -22,9 +25,12 @@ const OPEN_REC_TICK_MS = 250;
 const OPEN_REC_RETRY_MS = 1000;
 const OPEN_REC_FETCH_TIMEOUT_MS = 8000;
 const OPEN_REC_SWAP_TIMEOUT_MS = 8000;
+const OPEN_REC_RESUME_MS = 60000;
+const OPEN_REC_NUDGE_FIRST_MS = 3000;
+const OPEN_REC_NUDGE_MS = 10000;
 let openRecEntries = new Map(), openRecList = null, openRecBusy = false, openRecTimer = null;
-let openRecLastState = 0, openRecLastEnd = 0;
-const openRecAdopted = new WeakMap(), openRecSwapping = new WeakSet(), openRecNoSwap = new WeakSet(), openRecRetryAt = new WeakMap();
+let openRecLastState = 0, openRecLastEnd = 0, openRecResume = null;
+const openRecWasPlaying = new WeakMap(), openRecAdopted = new WeakMap(), openRecSwapping = new WeakSet(), openRecNoSwap = new WeakSet(), openRecRetryAt = new WeakMap();
 
 function openRecSnapshotPath(id, frags) {
   return OPEN_REC_PREFIX + encodeURIComponent(id) + '/snapshot.mp4' + (frags > 0 ? '?frags=' + frags : '');
@@ -68,7 +74,7 @@ function openRecApply(results) {
     if (state === null) return;
     const entry = openRecEntries.get(cameraId);
     if (!state.available || !state.id || !(state.fragments > 0)) {
-      if (entry) { openRecRemove(cameraId); changed = true; }
+      if (entry) { openRecRotated(entry); openRecRemove(cameraId); changed = true; }
       return;
     }
     const start = Date.parse(state.started_at);
@@ -81,7 +87,7 @@ function openRecApply(results) {
       }
       return;
     }
-    if (entry) openRecRemove(cameraId);
+    if (entry) { openRecRotated(entry); openRecRemove(cameraId); }
     const camera = allCameras.find(cam => cam.id === cameraId);
     const segment = {
       camera_id: cameraId, camera_name: camera ? camera.name : cameraId,
@@ -95,6 +101,42 @@ function openRecApply(results) {
   });
   if (changed) renderTimeline();
   return changed;
+}
+// The muxer closed the file this entry stands for (or the session ended). A viewer who was playing it, even
+// one whose playback has just stopped because the old snapshot can no longer be read, is moved on to the same
+// moment in the published recording as soon as the timeline lists it.
+function openRecRotated(entry) {
+  const start = Date.parse(entry.start_time);
+  if (!Number.isFinite(start)) return;
+  for (const video of videoPlayers) {
+    if (!video || !Number.isFinite(video.currentTime)) continue;
+    const source = openRecSourceOf(video);
+    if (!source || source.id !== entry.open_id || !openRecWasPlaying.get(video)) continue;
+    const now = Date.now();
+    openRecResume = { camera: entry.camera_id, time: start + video.currentTime * 1000, seek: lastSeekTime, list: timelineSegments, until: now + OPEN_REC_RESUME_MS, nudgeAt: now + OPEN_REC_NUDGE_FIRST_MS };
+    return;
+  }
+}
+// Whether the viewer wants to be playing: set while it plays, cleared by a pause, kept through a media error.
+function openRecTrack(video) {
+  if (!openRecSourceOf(video)) return;
+  if (isPlaying && !video.paused) openRecWasPlaying.set(video, true);
+  else if (!isPlaying && video.paused && !video.error) openRecWasPlaying.set(video, false);
+}
+// Gives up when the viewer seeks elsewhere or the day is reloaded (the list is replaced), or after a minute.
+function openRecResumeStep() {
+  const resume = openRecResume;
+  if (!resume) return;
+  const now = Date.now();
+  if (resume.list !== timelineSegments || lastSeekTime !== resume.seek || now > resume.until) { openRecResume = null; return; }
+  if (document.visibilityState !== 'visible') return;
+  const published = timelineSegments.some(segment => !segment.in_progress && segment.camera_id === resume.camera
+    && Date.parse(segment.start_time) <= resume.time && resume.time < Date.parse(segment.end_time));
+  if (published) { openRecResume = null; seekToTime(new Date(resume.time)); return; }
+  if (now >= resume.nudgeAt) {
+    resume.nudgeAt = now + OPEN_REC_NUDGE_MS;
+    if (typeof timelineRefreshSchedule === 'function') timelineRefreshSchedule(0);
+  }
 }
 async function openRecPollOnce() {
   if (openRecBusy || !openRecWanted()) return false;
@@ -221,7 +263,8 @@ function openRecTick() {
     openRecLastEnd = now;
     openRecExtend();
   }
-  videoPlayers.forEach((video, index) => { if (video) openRecWatch(video, index); });
+  videoPlayers.forEach((video, index) => { if (video) { openRecTrack(video); openRecWatch(video, index); } });
+  openRecResumeStep();
 }
 function startOpenRecording() {
   if (openRecTimer !== null) return;
