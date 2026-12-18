@@ -72,6 +72,7 @@ jobs:
     with:
       checkpoint_sha: ${{ github.event.pull_request.head.sha || github.sha }}
       skip_heavy: ${{ needs.changes.outputs.docs_only == 'true' }}
+      core_runs: ${{ needs.changes.outputs.web_only != 'true' }}
   prepared_browser:
     needs: changes
     uses: ./.github/workflows/prepared-export-browser.yml
