@@ -151,6 +151,30 @@ func topLevelBoxes(path string) ([]string, error) {
 	return boxes, nil
 }
 
+// moofCount is the number of top-level fragment boxes written so far, including one cut short by a kill.
+func moofCount(path string) int {
+	boxes, _ := topLevelBoxes(path)
+	count := 0
+	for _, kind := range boxes {
+		if kind == "moof" {
+			count++
+		}
+	}
+	return count
+}
+
+// videoPacketCount is how many video packets FFprobe can read from the file as it stands.
+func videoPacketCount(path string) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-f", "mp4", "-count_packets", "-select_streams", "v:0",
+		"-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.Trim(string(out), ", \r\n\t"))
+}
+
 // decodeFile runs FFmpeg over the file as an MP4. frames 0 means the whole file.
 func decodeFile(path string, frames int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -313,11 +337,17 @@ func TestHybridOpenSegmentReadableWhileRecording(t *testing.T) {
 	}
 }
 
-// The claim that justifies the format: a killed FFmpeg no longer loses the open file.
+// The claim that justifies the format: a killed FFmpeg no longer loses the open file, and everything that could
+// be read from it before the kill is still there afterwards.
 func TestKilledHybridSegmentIsPlayable(t *testing.T) {
 	requireHybridFFmpeg(t)
 	run := startFormatRun(t, "hybrid", 600)
-	run.waitReadableTemporary(t)
+	open := run.waitReadableTemporary(t)
+	waitForFormat(t, 90*time.Second, "the open file never reached three fragments", func() bool { return moofCount(open) >= 3 })
+	before, err := videoPacketCount(open)
+	if err != nil || before < 2 {
+		t.Fatalf("video packets readable before the kill: %d, %v", before, err)
+	}
 	pids := activeRecorderPIDs(t, run.pidsDir, run.real, 1)
 	if err := syscall.Kill(pids[0], syscall.SIGKILL); err != nil {
 		t.Fatal(err)
@@ -328,8 +358,15 @@ func TestKilledHybridSegmentIsPlayable(t *testing.T) {
 	if len(published) != 1 {
 		t.Fatalf("the killed segment should be published as one partial recording, got published=%v temporary=%v", published, temporary)
 	}
-	boxes, err := topLevelBoxes(published[0])
-	t.Logf("top-level boxes of the recovered partial: %v (err %v)", boxes, err)
+	boxes, boxErr := topLevelBoxes(published[0])
+	after, err := videoPacketCount(published[0])
+	if err != nil {
+		t.Fatalf("the recovered partial cannot be read: %v", err)
+	}
+	t.Logf("video packets readable before the kill: %d, in the recovered partial: %d; top-level boxes %v (err %v)", before, after, boxes, boxErr)
+	if after < before {
+		t.Errorf("recovery lost footage that was readable before the kill: %d packets before, %d after", before, after)
+	}
 	if err := decodeFile(published[0], 0); err != nil {
 		t.Errorf("the recovered partial does not decode: %v", err)
 	}
