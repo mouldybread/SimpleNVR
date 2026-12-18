@@ -14,29 +14,50 @@ Status: plan only. Nothing here is implemented. The checkpoint plan is in the pu
 
 Issue #53 describes the older one-FFmpeg-per-chunk recorder. Its Option B (shorter chunks) assumed a reconnect gap at every boundary, and its Option C (segment muxer) is already how continuous recording works. CI measurements on a synthetic camera (10 s and 60 s segments) found boundary overlaps of exactly 1 s and wall time minus file length within 0.03 s per run.
 
+## How other projects handle it
+
+None of the projects checked plays a file while it is still being written. They either cut short segments or keep a separate live channel.
+
+- **Frigate.** Writes 10 s segments to an in-memory cache, validates each one, then moves it to disk and records it in SQLite. Recordings play through generated HLS (`/vod/...`); live view uses MSE, WebRTC or jsmpeg. A [maintainer-era discussion](https://github.com/blakeblackshear/frigate/discussions/3406) says the 10 s segment time is also the delay before a clip can be viewed, and users report stutter every 10 s in review playback that goes away with 600 s segments. A [2026 report](https://github.com/blakeblackshear/frigate/discussions/23452) describes Safari and iOS stalling on stitched HLS playback that works for a server-side concatenated export. Short segments also cause cache backlog warnings at scale.
+- **Moonfire NVR.** Rotates recordings every 60 s at keyframes (configurable), keeps an index in SQLite, builds MP4 files on demand over Range requests, and serves live video as segments over a WebSocket.
+- **PlainNVR.** Plays per recording segment and uses go2rtc for live view, as SimpleNVR does.
+- **Vedetta.** Records continuous fragmented MP4 and offers MSE, HLS and WebRTC live view. Only its README was read, so how it plays recordings is not known.
+- **Cerberus.** No recording or playback project of that name was found. The match was OpenIPC's cerberus, a camera-side cloud agent.
+
+What this changes here:
+
+- Playing a growing file in the browser is not the field's norm, so the browser spike stays a hard gate and Safari and iOS get a manual check.
+- Frigate's index lets it afford 10 s segments. SimpleNVR scans names within fixed bounds, so shorter segments cost more here (table below).
+- Boundary stutter is a real complaint with short segments. The spike therefore measures the gap at a source swap, which also bounds what many short files would cost.
+
 ## Options
 
 | Option | Verdict | Reason |
 | --- | --- | --- |
-| Auto-refresh by polling with a validator | Adopt, with a non-renewing request class | Cheap and independent. Polling as the issue describes it would keep an idle session alive for up to 8 hours. |
+| Auto-refresh by polling with a folder-stat validator | Adopt, with a non-renewing request class | Cheap and independent. Polling as the issue describes it would keep an idle session alive for up to 8 hours. |
 | Auto-refresh by SSE | Defer | Needs per-client state, heartbeats and proxy buffering rules, and a long-lived request has its own session behaviour. Not needed at one update per segment per camera. |
-| Shorter segments (Option B) | Measure, do not adopt now | Gap risk is gone, but file counts grow in proportion (table below) and the 20,000-candidate bound is reached with 13 cameras at 60 s. It also still leaves a wait of one segment. |
+| Shorter segments (Option B) | Measure, do not adopt now | Gap risk is gone, but file counts grow in proportion (table below) and the 20,000-candidate bound is reached with 13 cameras at 60 s. It also still leaves a wait of one segment. This is what Frigate does, with an index SimpleNVR does not have. |
 | `hybrid_fragmented` for the open file | Adopt | The open file stays readable while it grows and after a crash, and the finished file is a normal MP4. FFmpeg documents the flag as incompatible with `faststart`, so published files lose the up-front index. This must be measured. |
 | Plain fragmented MP4 as the final file (Option A) | Reject | Weaker seeking in every finished recording, for no benefit over the hybrid form. |
-| Per-viewer `ffmpeg -follow 1` chunked stream | Reject as first choice | One extra process per viewer, a live fMP4 stream into `<video src>` with unknown duration, and known Chrome stalls with live fragmented MP4. Keep as a fallback only. |
-| Serve a box-aligned snapshot of the open file over Range, and have the page re-request near the end | Adopt, behind a spike gate | No extra process, reuses private-media serving and Range handling, and the player sees a finite file. Needs browser proof. |
-| MSE player | Fallback | Best seeking, but a custom player, codec string handling (H.265 support is patchy) and more front-end code than this project has. |
+| Serve a box-aligned snapshot of the open file over Range, and have the page re-request near the end | Adopt, behind a spike gate | No extra process, reuses private-media serving and Range handling, and the player sees a finite file. Unproven in browsers. |
+| Short pieces in a recent area, merged into 600 s files later (the issue's third option; Frigate's cache then store) | First fallback | Only finished, validated MP4 files are ever served, which is safest for Safari and iOS and keeps the serving model unchanged. Cost: a merge job and a two-tier state machine across publication, retention, deletion and orphan cleanup, plus join risks that the Copy export tests already show (B-frames, audio). |
+| MSE player | Second fallback | Best seeking, but a custom player, codec string handling (H.265 support is patchy) and more front-end code than this project has. MSE support on older iPhones is limited and would need checking. |
+| Per-viewer `ffmpeg -follow 1` chunked stream | Reject as first choice | One extra process per viewer, a live fMP4 stream into `<video src>` with unknown duration, and known Chrome stalls with live fragmented MP4. |
 | Tail the file in Go without FFmpeg | Subsumed | The snapshot design is this idea without the chunked response. |
 | MKV, WebM or MPEG-TS for the open file | Reject | Changes every `.mp4` assumption in the pipeline, and Safari and iOS do not play Matroska. |
-| `tee` second output or HLS | Reject for now | A second set of files and a JS dependency for what go2rtc already covers as live view. Revisit only if the snapshot design fails. |
+| `tee` second output or HLS | Reject for now | A second set of files and a JS dependency for what go2rtc already covers as live view. |
 | Wall-clock aligned cuts (`segment_atclocktime`) | Reject | Conflicts with the close-time stamping that makes boundaries gap-free. |
 
 ## Decision
 
-1. Ship refresh first (checkpoint 2). It is useful on its own and has no format dependency.
-2. Change the open file to `hybrid_fragmented` behind a setting, and measure it (checkpoint 1), together with a throwaway browser spike of snapshot playback. The spike decides the design for checkpoint 3.
-3. Build in-progress playback as an opt-in timeline entry with a stable id that resolves to the open file, then to the published file (checkpoints 3 and 4).
+1. Change the open file to `hybrid_fragmented` behind a setting, and measure it (checkpoint 1). It improves crash recovery whatever happens to the rest.
+2. Ship refresh (checkpoint 2). It is useful on its own and has no format dependency.
+3. Start checkpoint 3 with a browser spike of snapshot playback. If it passes, build in-progress playback as an opt-in timeline entry with a stable id that resolves to the open file, then to the published file. If it fails, move to the pieces and merge design, or MSE.
 4. Keep the 600 s segment time. Record the measured cost of shorter segments so the choice is documented.
+
+## Timeline validator
+
+The refresh validator is built from `stat` of the UTC day folders that the scan would open for the window and cameras: inode, mtime and ctime, with absent folders recorded as absent. Creating, renaming or deleting a file changes its folder, so no mutation path can be missed, including retention, delete-all, camera deletion and manual deletion. If any covered folder changed within the last 2 s, the server does not answer 304, which covers two changes in one timestamp tick. A 304 costs a few `stat` calls per camera instead of a directory read, and there is no periodic forced refresh. Network filesystems that cache attributes can delay a change by seconds, which is acceptable at a 15 s poll.
 
 ## Segment length and scale
 
