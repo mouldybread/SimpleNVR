@@ -28,7 +28,7 @@ pre{white-space:pre-wrap}
   const mark = (type, extra) => log.push(Object.assign({ t: Math.round(now()), type }, extra || {}));
   const a = document.getElementById('a'), b = document.getElementById('b');
   let active = a, idle = b, swapping = false, hold = false, measuring = true, shown = false, timersStarted = false;
-  let usedFragments = 0, hiddenFrames = 0, lastFrame = null, lastMedia = null;
+  let usedFragments = 0, hiddenFrames = 0, lastFrame = null, lastMedia = null, diagLeft = 10;
 
   const end = v => {
     if (Number.isFinite(v.duration) && v.duration > 0) return v.duration;
@@ -49,16 +49,38 @@ pre{white-space:pre-wrap}
     }
   };
 
-  // Wait for any seek in progress (a media fragment in the URL may still be applying), then seek only if the
-  // element is not where it should be.
+  const seekableText = v => {
+    const r = [];
+    for (let i = 0; i < v.seekable.length; i++) r.push(v.seekable.start(i).toFixed(1) + '-' + v.seekable.end(i).toFixed(1));
+    return r.join(',') || 'none';
+  };
+  // Compact diagnostic line, kept as a note so it shows in the printed summary. Limited to the first few.
+  const where = (v, label, at) => {
+    if (diagLeft <= 0) return;
+    diagLeft--;
+    notes.push(v.id + ' ' + label + ' t=' + Math.round(now()) + ' cur=' + v.currentTime.toFixed(1) + ' dur=' + v.duration + ' seekable=' + seekableText(v) + ' ready=' + v.readyState + ' net=' + v.networkState + (at === undefined ? '' : ' at=' + at.toFixed(1)));
+  };
+  const checkLanding = (v, at, label) => {
+    const off = v.currentTime - at;
+    where(v, 'landing-' + label, at);
+    if (Math.abs(off) > 1.5) errors.push(label + ' landed ' + off.toFixed(1) + ' s from ' + at.toFixed(1) + ' (cur ' + v.currentTime.toFixed(1) + ', duration ' + v.duration + ', seekable ' + seekableText(v) + ')');
+  };
+
+  // Wait for any seek in progress (a media fragment in the URL may still be applying), wait until the seekable
+  // range covers the target, then seek only if the element is not where it should be. The requested time is
+  // not clamped to the reported end, so what the browser does with it shows up in the diagnostics.
   async function settleAt(v, at) {
+    where(v, 'settle-begin', at);
     if (v.seeking) await once(v, 'seeked', 20000).catch(() => {});
     if (Math.abs(v.currentTime - at) > 0.5) {
+      await until(() => v.seekable.length > 0 && v.seekable.end(v.seekable.length - 1) >= at - 0.5, 10000).catch(() => {
+        notes.push(v.id + ' seekable never covered ' + at.toFixed(2) + ': ' + seekableText(v));
+      });
+      where(v, 'before-seek', at);
       const seeked = once(v, 'seeked', 20000);
-      const limit = end(v);
-      v.currentTime = limit > 0 ? Math.min(at, limit) : at;
+      v.currentTime = at;
       await seeked;
-      notes.push(v.id + ' needed a seek to ' + at.toFixed(2) + ' after the media fragment');
+      where(v, 'after-seek', at);
     }
   }
 
@@ -116,6 +138,7 @@ pre{white-space:pre-wrap}
     await settleAt(to, target);
     const fromAt = from.currentTime;
     await playSafely(to);
+    checkLanding(to, target, 'swap');
     to.style.display = 'block';
     from.style.display = 'none';
     const jump = to.currentTime - fromAt;
@@ -152,6 +175,7 @@ pre{white-space:pre-wrap}
 
   async function sample() {
     const q = active.getVideoPlaybackQuality ? active.getVideoPlaybackQuality() : null;
+    if (samples.length === 1 || samples.length === 3 || samples.length === 10) where(active, 'sample' + samples.length);
     samples.push({ t: Math.round(now()), cur: Number(active.currentTime.toFixed(2)), end: Number(end(active).toFixed(2)), fragments: usedFragments, paused: active.paused, ready: active.readyState, dropped: q ? q.droppedVideoFrames : null, corrupted: q ? q.corruptedVideoFrames : null, total: q ? q.totalVideoFrames : null });
     renderOut();
   }
@@ -176,6 +200,8 @@ pre{white-space:pre-wrap}
     await loaded;
     await settleAt(active, startAt);
     await playSafely(active);
+    await sleep(500);
+    checkLanding(active, startAt + 0.5, 'start');
     active.style.visibility = 'visible';
     lastFrame = null;
     lastMedia = null;
