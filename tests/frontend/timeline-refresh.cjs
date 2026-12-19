@@ -6,9 +6,10 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const reply = (status, body = [], etag = null) => ({ status, ok: status >= 200 && status < 300, headers: { get: name => (String(name).toLowerCase() === 'etag' ? etag : null) }, json: async () => copy(body) });
 const seg = (camera, name) => ({ camera_id: camera, camera_name: camera, start_time: '2026-11-10T12:00:00.000Z', end_time: '2026-11-10T12:10:00.000Z', file_path: `/recordings/${camera}/20261110/${name}.mp4`, size: 1 });
 const path = (camera, name) => seg(camera, name).file_path;
+const event = (id, time = '2026-11-10T12:00:00.000Z') => ({ id, camera_name: 'a', label: 'Person', start_time: time, duration_seconds: 30 });
 
 function harness() {
-  const timers = new Map(), calls = [], listeners = {};
+  const timers = new Map(), calls = [], listeners = {}, eventLoads = [];
   let nextTimer = 0, renders = 0;
   const state = { visibility: 'visible', responder: () => reply(200, []) };
   const context = vm.createContext({
@@ -21,17 +22,20 @@ function harness() {
     setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
     fetch(url, init) { calls.push({ url, init }); return Promise.resolve().then(() => state.responder(url, init)); },
-    renderTimeline() { renders++; }
+    renderTimeline() { renders++; },
+    loadTimelineEvents(day) { eventLoads.push(day); }
   });
   for (const file of ['web/static/js/playback-state.js', 'web/static/js/timeline-refresh.js']) vm.runInContext(read(file), context, { filename: file });
   const run = code => vm.runInContext(code, context);
   run('selectedCameras = ["a"]; currentDate = new Date();');
   const entries = () => [...timers].filter(([, timer]) => timer.fn.name === 'timelineRefreshTick');
   return {
-    state, calls, listeners, run,
+    state, calls, listeners, run, eventLoads,
     renders: () => renders,
     paths: () => JSON.parse(run('JSON.stringify(timelineSegments.map(segment => segment.file_path))')),
+    eventIds: () => JSON.parse(run('JSON.stringify(allEvents.map(event => event.id))')),
     refresh: () => context.timelineRefreshOnce(),
+    refreshEvents: () => context.timelineRefreshEvents(),
     delays: () => entries().map(([, timer]) => timer.delay),
     async tick() { const [id, timer] = entries()[0]; timers.delete(id); await timer.fn(); }
   };
@@ -88,6 +92,7 @@ async function main() {
     const h = harness();
     setup(h);
     assert.equal(await h.refresh(), false, name);
+    assert.equal(await h.refreshEvents(), false, name);
     assert.equal(h.calls.length, 0, name);
   }
 
@@ -161,6 +166,83 @@ async function main() {
     assert.deepEqual(h.paths(), [path('a', '1')]);
   }
 
+  // Events: the list is fetched with the background header, and the markers are rebuilt and drawn only when it changed.
+  {
+    const h = harness();
+    const first = [event('e1')];
+    h.state.responder = () => reply(200, first);
+    assert.equal(await h.refreshEvents(), true);
+    assert.deepEqual(h.eventIds(), ['e1']);
+    assert.equal(h.eventLoads.length, 1);
+    assert.equal(h.eventLoads[0], h.run('localDateKey(currentDate)'));
+    assert.equal(h.renders(), 1);
+    const { url, init } = h.calls[0];
+    assert.equal(url, '/api/events/list');
+    assert.equal(init.headers['X-SimpleNVR-Background'], '1');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(init.cache, 'no-store');
+    assert.ok(init.signal);
+
+    // The same list changes and draws nothing.
+    assert.equal(await h.refreshEvents(), false);
+    assert.equal(h.eventLoads.length, 1);
+    assert.equal(h.renders(), 1);
+
+    // A new event is taken over and drawn.
+    h.state.responder = () => reply(200, [...first, event('e2', '2026-11-10T12:05:00.000Z')]);
+    assert.equal(await h.refreshEvents(), true);
+    assert.deepEqual(h.eventIds(), ['e1', 'e2']);
+    assert.equal(h.eventLoads.length, 2);
+    assert.equal(h.renders(), 2);
+
+    // Cleared events are taken over too.
+    h.state.responder = () => reply(200, []);
+    assert.equal(await h.refreshEvents(), true);
+    assert.deepEqual(h.eventIds(), []);
+    assert.equal(h.renders(), 3);
+
+    // Failures and unusable answers change nothing.
+    h.state.responder = () => reply(200, first);
+    await h.refreshEvents();
+    const before = h.renders();
+    for (const responder of [() => reply(500), () => reply(401), () => reply(200, {}), () => { throw new Error('offline'); }]) {
+      h.state.responder = responder;
+      assert.equal(await h.refreshEvents(), false);
+    }
+    assert.deepEqual(h.eventIds(), ['e1']);
+    assert.equal(h.renders(), before);
+  }
+
+  // Events: one request at a time, and an answer that arrives after the load version changed is ignored.
+  {
+    const h = harness();
+    let release;
+    h.state.responder = () => new Promise(resolve => { release = () => resolve(reply(200, [event('e1')])); });
+    const pending = h.refreshEvents();
+    await settle();
+    assert.equal(await h.refreshEvents(), false);
+    assert.equal(h.calls.length, 1);
+    h.run('timelineRequestVersion++');
+    release();
+    assert.equal(await pending, false);
+    assert.equal(h.eventLoads.length, 0);
+    assert.equal(h.renders(), 0);
+  }
+
+  // A tick asks for the recordings and then the events. A failing event list does not change the polling delay.
+  {
+    const h = harness();
+    h.state.responder = url => (url === '/api/events/list' ? reply(200, [event('e1')]) : reply(200, [seg('a', '1')], '"v1"'));
+    await h.tick();
+    assert.deepEqual(h.calls.map(call => call.url.split('?')[0]), ['/api/timeline/recordings', '/api/events/list']);
+    assert.deepEqual(h.delays(), [15000]);
+    assert.deepEqual(h.eventIds(), ['e1']);
+    h.state.responder = url => (url === '/api/events/list' ? reply(500) : reply(200, [seg('a', '1')], '"v1"'));
+    await h.tick();
+    assert.deepEqual(h.delays(), [15000]);
+    assert.deepEqual(h.eventIds(), ['e1']);
+  }
+
   // Becoming visible polls straight away.
   {
     const h = harness();
@@ -175,6 +257,7 @@ async function main() {
   const source = read('web/static/js/timeline-refresh.js');
   for (const forbidden of ['updateVideoGrid', 'loadTimelineData', 'performLoadTimelineData', '/api/download']) assert.ok(!source.includes(forbidden), forbidden);
   assert.ok(source.includes('X-SimpleNVR-Background'));
+  assert.ok(source.includes('/api/events/list'));
   const html = read('web/templates/index.html');
   assert.ok(html.indexOf('/static/js/timeline-refresh.js') > html.indexOf('/static/js/playback-video-controls.js'));
 

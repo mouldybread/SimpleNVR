@@ -14,8 +14,11 @@ const backgroundHeader = "X-SimpleNVR-Background"
 // backgroundReadPaths is the whole allowlist. A path is added only when its
 // handler never needs to write to the session. The header is ignored anywhere
 // else, so a page cannot opt an arbitrary request out of renewal.
+// /api/events/list only reads the event list; the timeline refresh polls it so
+// new event markers appear without a reload.
 var backgroundReadPaths = map[string]bool{
 	"/api/timeline/recordings": true,
+	"/api/events/list":         true,
 }
 
 // openRecordingPrefix is the route family for recordings that are still being
