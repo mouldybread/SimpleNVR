@@ -115,7 +115,7 @@ function performSeek(time,generation=seekGeneration,preferredPath=null) {
     const contains=s=>s.camera_id===id && time.getTime()>=new Date(s.start_time).getTime() && time.getTime()<new Date(s.end_time).getTime();
     const segment=(preferredPath && timelineSegments.find(s=>s.file_path===preferredPath && contains(s))) || timelineSegments.find(contains);
     const message=video.parentElement?.querySelector('.no-video-message');
-    video.pause(); video.removeAttribute('src'); video.style.display=segment?'block':'none'; if (message) message.style.display=segment?'none':'block';
+    video.pause(); video.removeAttribute('src'); video.style.visibility=''; video.style.display=segment?'block':'none'; if (message) message.style.display=segment?'none':'block';
     if (!segment) {
       if (!pendingVideoTimeouts.length && !mediaCleanups.length && !playbackSessions.size) {isPlaying=false;setPlaybackButton();}
       return;
@@ -126,12 +126,16 @@ function performSeek(time,generation=seekGeneration,preferredPath=null) {
       const cleanup=() => { video.removeEventListener('loadedmetadata',metadata); video.removeEventListener('error',failed); mediaCleanups=mediaCleanups.filter(fn=>fn!==cleanup); };
       // A browser may report only the part of a growing file it has read so far when the metadata is ready (Firefox: the
       // first megabyte). A position at the very end of that part ends the video at once, so a growing file is entered half
-      // a second before it; the open recording script moves on to the real position when the duration has grown.
+      // a second before it; the open recording script moves on to the real position when the duration has grown. When
+      // the wanted position lies beyond that part the video is kept hidden and paused meanwhile (openRecDefer), so the
+      // footage half a minute before the wanted time is never shown; the script releases it once it has moved on.
       const metadata=() => {
         cleanup(); if (generation!==seekGeneration || videoPlayers[index]!==video) return;
+        const partial=segment.in_progress && offset>video.duration-0.5;
         video.currentTime=Math.max(0,Math.min(offset,segment.in_progress?Math.max(0,video.duration-0.5):video.duration)); video.playbackRate=playbackSpeed;
         const session=attachPlaybackSession(video,index,generation);
         attachSingleCameraContinuation(video,index,segment,generation);
+        if (partial && typeof openRecDefer==='function' && openRecDefer(video,session)) return;
         if (isPlaying) playSession(session);
       };
       const failed=() => { cleanup(); if (generation!==seekGeneration || videoPlayers[index]!==video) return; stopMediaPlayback('Unable to load playback media; select a time to retry',video); };

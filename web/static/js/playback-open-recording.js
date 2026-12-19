@@ -18,7 +18,8 @@
 //   - starts a seek into the open block already 10 s behind the end of the snapshot, so playback does not begin at
 //     the very end and jump back, and lets the Play button restart playback inside the open block after it ran dry;
 //   - remembers where a seek wanted to start and, when a browser reported only part of the snapshot's duration when
-//     its metadata was ready (Firefox), moves on to that position once the duration has grown;
+//     its metadata was ready (Firefox), moves on to that position once the duration has grown. Until then the video
+//     is kept hidden and paused, so the footage at the end of the part it has read is never shown;
 //   - names the part of each open block that cannot be played yet (the last OPEN_REC_LAG_S seconds of the snapshot, or the
 //     whole block of a file that has just been closed and is not listed yet). The timeline draws it in amber and a click on
 //     the timeline inside it is ignored.
@@ -327,6 +328,22 @@ async function openRecSwap(from, index, source) {
     openRecSwapping.delete(from);
   }
 }
+// The page entered a growing file at the end of the part the browser had read, short of the position the seek wanted:
+// the video stays hidden and does not play until openRecRelease. False when there is nothing to wait for.
+function openRecDefer(video, session) {
+  if (!session || !video || !video.style) return false;
+  session.deferred = true;
+  video.style.visibility = 'hidden';
+  return true;
+}
+// Shows the video again and starts it if the viewer still wants to play. Called once the position has moved on or the
+// wait has ended.
+function openRecRelease(video, session) {
+  if (!session || !session.deferred) return;
+  session.deferred = false;
+  if (video && video.style) video.style.visibility = '';
+  playSession(session);
+}
 // Where the last seek wanted to start in the file of this session's snapshot, in seconds, or null.
 function openRecWantedOffset(session, source) {
   const want = openRecWant;
@@ -356,14 +373,16 @@ function openRecWatch(video, index) {
         openRecAdopted.set(video, session);
         const target = getOrderedSelectedCameras().length === 1 ? wanted : Math.min(wanted, Math.max(0, duration - OPEN_REC_LAG_S));
         if (Math.abs(video.currentTime - target) > 1) video.currentTime = target;
+        openRecRelease(video, session);
         return;
       }
-      if (Date.now() - openRecSeenAt.get(session) >= OPEN_REC_DURATION_WAIT_MS) openRecAdopted.set(video, session);
+      if (Date.now() - openRecSeenAt.get(session) >= OPEN_REC_DURATION_WAIT_MS) { openRecAdopted.set(video, session); openRecRelease(video, session); }
       return;
     }
     openRecAdopted.set(video, session);
     const limit = Math.max(0, duration - OPEN_REC_LAG_S);
     if (video.currentTime > limit) video.currentTime = limit;
+    openRecRelease(video, session);
     return;
   }
   if (!isPlaying || video.paused || video.seeking || openRecSwapping.has(video) || openRecNoSwap.has(video)) return;
