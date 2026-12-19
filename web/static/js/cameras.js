@@ -49,6 +49,20 @@ function loadCameraList() {
         });
 }
 
+// Write a camera-list fragment to the page's list and to the Cameras dialog's list, whichever exist.
+function setCameraLists(html) {
+    const mainList = document.getElementById('camera-list');
+    const modalList = document.getElementById('modal-camera-list');
+    if (mainList) mainList.innerHTML = html;
+    if (modalList) modalList.innerHTML = html;
+    if (typeof updateSectionHeight === 'function') {
+        updateSectionHeight('cameras-content');
+    }
+    if (modalList && typeof initializeDragAndDrop === 'function') {
+        initializeDragAndDrop();
+    }
+}
+
 // Setup form handlers
 function setupForms() {
     const addForm = document.getElementById('add-camera-form');
@@ -66,14 +80,11 @@ function setupForms() {
                 return response.text();
             })
             .then(html => {
-                document.getElementById('camera-list').innerHTML = html;
-                if (typeof updateSectionHeight === 'function') {
-                    updateSectionHeight('cameras-content');
-                }
+                setCameraLists(html);
                 
-                // Reload timeline camera selector
+                // Reload timeline camera selector and select the new camera when there is room
                 if (typeof loadTimelineCameras === 'function') {
-                    loadTimelineCameras();
+                    loadTimelineCameras({ selectNew: true });
                 }
                 
                 addForm.reset();
@@ -101,14 +112,11 @@ function setupForms() {
                 return response.text();
             })
             .then(html => {
-                document.getElementById('camera-list').innerHTML = html;
-                if (typeof updateSectionHeight === 'function') {
-                    updateSectionHeight('cameras-content');
-                }
+                setCameraLists(html);
                 
-                // Reload timeline camera selector
+                // Reload timeline camera selector and select the new cameras when there is room
                 if (typeof loadTimelineCameras === 'function') {
-                    loadTimelineCameras();
+                    loadTimelineCameras({ selectNew: true });
                 }
                 
                 showSuccess('Go2RTC streams imported successfully');

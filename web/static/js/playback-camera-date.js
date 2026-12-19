@@ -3,10 +3,14 @@ function loadTimelineEvents(date) {
     const time = new Date(event.start_time); return Number.isFinite(time.getTime()) && localDateKey(time) === date;
   }) : [];
 }
-function loadTimelineCameras() {
+// With {selectNew: true}, a camera that was not in the list before is selected while fewer than four are selected.
+// The add-camera and go2rtc import handlers ask for it; every other caller keeps the saved selection as it was.
+function loadTimelineCameras(options) {
+  const selectNew = !!(options && options.selectNew);
   const version = ++cameraLoadVersion; invalidateTimelineLoad();
   return fetch('/api/cameras').then(response => { if (!response.ok) throw new Error('Camera request failed'); return response.text(); }).then(html => {
     if (version !== cameraLoadVersion) return;
+    const known = new Set(allCameras.map(cam => cam.id));
     const doc = new DOMParser().parseFromString(html,'text/html');
     allCameras = [];
     doc.querySelectorAll('.camera-box').forEach(box => {
@@ -18,7 +22,15 @@ function loadTimelineCameras() {
       selectedCameras = Array.isArray(saved) ? saved.filter(id => allCameras.some(cam => cam.id === id)) : allCameras.slice(0,4).map(cam => cam.id);
     } catch (_) { selectedCameras = allCameras.slice(0,4).map(cam => cam.id); }
     if (!selectedCameras.length && allCameras.length) selectedCameras = allCameras.slice(0,4).map(cam => cam.id);
+    let added = false;
+    if (selectNew) {
+      allCameras.forEach(cam => {
+        if (!known.has(cam.id) && !selectedCameras.includes(cam.id) && selectedCameras.length < 4) { selectedCameras = [...selectedCameras,cam.id]; added = true; }
+      });
+      if (added) { saveCameraSelection(); gridLayout = selectedCameras.length; }
+    }
     renderCameraSelector(); loadTimelineData();
+    if (added && typeof updateVideoGrid === 'function') updateVideoGrid();
   }).catch(error => { if (version === cameraLoadVersion) playbackError('Unable to load cameras for playback'); });
 }
 function renderCameraSelector() {
