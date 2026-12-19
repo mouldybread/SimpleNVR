@@ -18,7 +18,10 @@
 //   - starts a seek into the open block already 10 s behind the end of the snapshot, so playback does not begin at
 //     the very end and jump back, and lets the Play button restart playback inside the open block after it ran dry;
 //   - remembers where a seek wanted to start and, when a browser reported only part of the snapshot's duration when
-//     its metadata was ready (Firefox), moves on to that position once the duration has grown.
+//     its metadata was ready (Firefox), moves on to that position once the duration has grown;
+//   - names the part of each open block that cannot be played yet (the last OPEN_REC_LAG_S seconds of the snapshot, or the
+//     whole block of a file that has just been closed and is not listed yet). The timeline draws it in amber and a click on
+//     the timeline inside it is ignored.
 // None of its requests renews the login session: the server serves everything under /api/recordings/open/
 // without saving the session, so a page left open still times out.
 const OPEN_REC_PREFIX = '/api/recordings/open/';
@@ -186,6 +189,30 @@ function openRecLagged(time) {
   if (ms < start || ms <= limit || ms >= Date.parse(entry.end_time)) return time;
   currentTimePosition = limit;
   return new Date(limit);
+}
+// The parts of the open blocks a viewer cannot play yet, as {camera_id, start, end} in milliseconds. A running file can be
+// played up to OPEN_REC_LAG_S before the end of its latest snapshot; the rest is amber on the timeline. A file that has
+// just been closed has no snapshot any more and its published recording is not listed yet, so all of it counts.
+function openRecUnplayableSpans() {
+  const spans = [];
+  timelineSegments.forEach(segment => {
+    if (!segment.in_progress) return;
+    const start = Date.parse(segment.start_time), end = Date.parse(segment.end_time);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+    const from = segment.closing || !(segment.open_duration_ms > 0) ? start : Math.max(start, start + segment.open_duration_ms - OPEN_REC_LAG_S * 1000);
+    if (end > from) spans.push({ camera_id: segment.camera_id, start: from, end });
+  });
+  return spans;
+}
+// Whether a click on the timeline at this time lands in one of those parts and nothing else the viewer selected has
+// footage there (a published recording of another selected camera does).
+function openRecUnplayableAt(time) {
+  const ms = time && typeof time.getTime === 'function' ? time.getTime() : NaN;
+  if (!Number.isFinite(ms)) return false;
+  const cameras = getOrderedSelectedCameras();
+  if (!openRecUnplayableSpans().some(span => cameras.includes(span.camera_id) && span.start <= ms && ms < span.end)) return false;
+  return !timelineSegments.some(segment => !segment.in_progress && cameras.includes(segment.camera_id)
+    && Date.parse(segment.start_time) <= ms && ms < Date.parse(segment.end_time));
 }
 // Play after playback ran dry inside the open block: start again from the position that is still selected. Only the
 // open block: after a media error in a published recording the page asks for a new selection on purpose (the browser

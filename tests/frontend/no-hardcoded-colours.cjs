@@ -48,6 +48,7 @@ const ALLOW = {
     ['#333', 1, 'dark fallback of --tl-tick-minor'],
     ['rgba(76,175,80,0.3)', 1, 'dark fallback of --accent-shadow'],
     ['#f44336', 1, 'dark fallback of --danger'],
+    ['#ffb300', 1, 'dark fallback of --warn-text, the amber of the part of an open block that cannot be played yet'],
     ['#fff', 4, 'dark fallbacks of --tl-playhead and --on-fill, the white icon stroke on the marker disc, and the tooltip text'],
     ['#888', 4, 'dark fallback of --tl-label, the segment colour when a camera has no palette entry, and two tooltip hint lines'],
     ['#4caf50', 3, 'dark fallback of --accent and two tooltip headings'],

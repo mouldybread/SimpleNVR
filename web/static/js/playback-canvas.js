@@ -59,8 +59,8 @@ function drawTimelineIcon(ctx,name,x,y,size) {
 }
 // Canvas drawing cannot use CSS variables directly, so the timeline reads them from the root element. The
 // fallback is the dark set. It is used when the page has no computed style (the test fake) or a variable is empty.
-const TIMELINE_THEME_FALLBACK={bg:'#1a1a1a',tickMajor:'#555',tickMinor:'#333',label:'#888',playhead:'#fff',accent:'#4CAF50',accentLine:'rgba(76, 175, 80, 0.3)',danger:'#f44336',onFill:'#fff'};
-const TIMELINE_THEME_VARIABLES={bg:'--tl-bg',tickMajor:'--tl-tick-major',tickMinor:'--tl-tick-minor',label:'--tl-label',playhead:'--tl-playhead',accent:'--accent',accentLine:'--accent-shadow',danger:'--danger',onFill:'--on-fill'};
+const TIMELINE_THEME_FALLBACK={bg:'#1a1a1a',tickMajor:'#555',tickMinor:'#333',label:'#888',playhead:'#fff',accent:'#4CAF50',accentLine:'rgba(76, 175, 80, 0.3)',danger:'#f44336',onFill:'#fff',warning:'#ffb300'};
+const TIMELINE_THEME_VARIABLES={bg:'--tl-bg',tickMajor:'--tl-tick-major',tickMinor:'--tl-tick-minor',label:'--tl-label',playhead:'--tl-playhead',accent:'--accent',accentLine:'--accent-shadow',danger:'--danger',onFill:'--on-fill',warning:'--warn-text'};
 function timelineTheme() {
   const theme={...TIMELINE_THEME_FALLBACK};
   if (typeof getComputedStyle!=='function' || typeof document!=='object' || !document || !document.documentElement) return theme;
@@ -117,6 +117,14 @@ function renderTimeline() {
     const span=TimelineGeometry.clip(joined.start,joined.end,viewport);if (!span) return;
     ctx.fillStyle=cameraColorMap[id] || '#888';ctx.fillRect(span.left*width,32+index*blockHeight,(span.right-span.left)*width,blockHeight-2);
   }));
+  // The part of an open block that cannot be played yet (playback-open-recording.js) is amber: at least 3 px wide, with a
+  // gap of the background colour either side so it shows on a whole day and against camera colours that are amber too.
+  if (typeof openRecUnplayableSpans==='function') openRecUnplayableSpans().forEach(span=>{
+    const index=cameras.indexOf(span.camera_id),clip=TimelineGeometry.clip(span.start,span.end,viewport);if (index<0 || !clip) return;
+    const spanWidth=Math.max(3,(clip.right-clip.left)*width),left=Math.max(0,clip.right*width-spanWidth),top=32+index*blockHeight;
+    ctx.fillStyle=theme.bg;ctx.fillRect(left-1,top,spanWidth+2,blockHeight-2);
+    ctx.fillStyle=theme.warning;ctx.fillRect(left,top,spanWidth,blockHeight-2);
+  });
   if (Number.isFinite(currentTimePosition) && currentTimePosition>=viewport.start && currentTimePosition<viewport.end) {
     const x=TimelineGeometry.fractionAt(currentTimePosition,viewport)*width;
     ctx.strokeStyle=theme.playhead;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke();ctx.lineWidth=1;
@@ -143,7 +151,10 @@ function setupTimelineControls() {
       const target=Array.isArray(event._cluster) && event._cluster.length?event._cluster[0]:event;
       navigateToEvent(target.camera_name,target.start_time);return;
     }
-    const viewport=timelineViewport();seekToTime(new Date(Math.min(viewport.dayEnd-1,TimelineGeometry.timeAt(pointer.fraction,viewport))));
+    const viewport=timelineViewport(),when=new Date(Math.min(viewport.dayEnd-1,TimelineGeometry.timeAt(pointer.fraction,viewport)));
+    // The amber part of an open block cannot be played yet; a click there does nothing.
+    if (typeof openRecUnplayableAt==='function' && openRecUnplayableAt(when)) return;
+    seekToTime(when);
   });
   canvas.addEventListener('mousemove',e=>{
     const pointer=timelinePointer(canvas,e),event=pointer && hit(pointer);
