@@ -69,11 +69,25 @@ If you lose your password, stop SimpleNVR and run `docker compose run --rm simpl
 
 Recordings are saved to `recordings/<camera>/<YYYYMMDD>/`. The day folder uses the UTC date, not your local date.
 
-A continuous camera is recorded by one long-running FFmpeg process that keeps the camera connection open and starts a new file about every 10 minutes, at the next keyframe. Files join with no gap between them. A file appears on the timeline and can be played only once it is finished, so the newest part of a recording is not available until then. If the camera drops, SimpleNVR reconnects after 5 seconds, and the time in between is a real gap in the recording.
+A continuous camera is recorded by one long-running FFmpeg process that keeps the camera connection open and starts a new file about every 10 minutes, at the next keyframe. Files join with no gap between them. By default a file appears on the timeline and can be played only once it is finished. To play the newest recording while it is still being written, set `SIMPLENVR_RECORDING_FORMAT=hybrid` (see below). If the camera drops, SimpleNVR reconnects after 5 seconds, and the time in between is a real gap in the recording.
+
+### Recording settings (optional)
+
+Both settings are environment variables in your `compose.yaml`. They are read when a recording session starts, so restart SimpleNVR after changing them. A value that is not valid is ignored with one line in the log, and recording continues with the default.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SIMPLENVR_RECORDING_FORMAT` | `faststart` | `faststart` or `hybrid`. See below. |
+| `SIMPLENVR_SEGMENT_SECONDS` | `600` | Target length of each file, in whole seconds from 15 to 3600. |
+
+- **faststart** writes each file so it can be read only after it is closed, when FFmpeg moves the index to the front. If FFmpeg is killed, the file that was open is lost.
+- **hybrid** writes a fragmented MP4 that can be read while it grows and after a crash. FFmpeg turns it into a regular MP4 when it closes. It needs FFmpeg 7.1 or newer. With an older FFmpeg, SimpleNVR logs one line and uses `faststart`.
+
+With `hybrid`, the newest recording is drawn on the timeline as an amber block that advances in 10-second steps. You can play it, about 10 seconds behind the newest footage. It has been tried in Chrome and Firefox, not in Safari or on iOS. Shorter files mean more files: at 60 seconds, 34 cameras over a year is about 17.9 million files, against 1.8 million at 600 seconds.
 
 ## Play back
 
-Use the timeline to find recordings and events. Recordings that meet, overlap or are less than 5 seconds apart are drawn as one block, and playback carries on into the next recording. A longer gap, such as a camera restart or an outage, shows as a gap, and playback stops there. Playback can pause briefly while the next recording loads.
+Use the timeline to find recordings and events. Recordings that meet, overlap or are less than 5 seconds apart are drawn as one block, and playback carries on into the next recording. A longer gap, such as a camera restart or an outage, shows as a gap, and playback stops there. Playback can pause briefly while the next recording loads. With the `hybrid` recording format you can also play the newest recording while it is still being written.
 
 ## Light and dark theme
 
