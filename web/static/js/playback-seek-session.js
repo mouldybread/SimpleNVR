@@ -93,7 +93,9 @@ function attachSingleCameraContinuation(video,index,segment,generation) {
       return item.camera_id===segment.camera_id && item.file_path!==segment.file_path && itemStart>start && itemStart-end<=TIMELINE_JOIN_GAP_MS && itemEnd>end;
     });
     if (next.length!==1 || !next[0].file_path) {
-      stop(end,'No unique contiguous recording; select another time to continue');return;
+      const giveUp=()=>{if(valid())stop(end,'No unique contiguous recording; select another time to continue');};
+      if (segment.in_progress && typeof openRecEndedHold==='function' && openRecEndedHold(segment,giveUp)) return;
+      giveUp();return;
     }
     const resume=Date.parse(next[0].start_time);
     if (resume>=dayEnd) {stop(dayEnd,'Selected playback day ended; select another day to continue');return;}

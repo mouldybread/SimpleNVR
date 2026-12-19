@@ -33,7 +33,9 @@ const OPEN_REC_PREFIX = '/api/recordings/open/';
 const OPEN_REC_LAG_S = 10;
 const OPEN_REC_NEAR_END_S = 3;
 const OPEN_REC_LANDING_S = 1.5;
-const OPEN_REC_STATE_MS = 5000;
+const OPEN_REC_STATE_MS = 2000;
+const OPEN_REC_FRESH_MS = 1500;
+const OPEN_REC_ENDED_GRACE_MS = 3000;
 const OPEN_REC_STATE_PLAYING_MS = 1000;
 const OPEN_REC_TICK_MS = 250;
 const OPEN_REC_RETRY_MS = 1000;
@@ -47,7 +49,7 @@ const OPEN_REC_CLOSING_MS = 60000;
 const OPEN_REC_MATCH_MS = 5000;
 const OPEN_REC_DURATION_WAIT_MS = 5000;
 let openRecEntries = new Map(), openRecList = null, openRecBusy = false, openRecTimer = null;
-let openRecLastState = 0, openRecResume = null, openRecClosing = [], openRecWant = null;
+let openRecLastState = 0, openRecLastApplied = 0, openRecVerifyToken = 0, openRecResume = null, openRecClosing = [], openRecWant = null;
 let openRecOriginalPerformSeek = performSeek, openRecOriginalToggle = togglePlayPause, openRecOriginalSeekToTime = seekToTime;
 const openRecSeenAt = new WeakMap(), openRecWasPlaying = new WeakMap(), openRecAdopted = new WeakMap(), openRecSwapping = new WeakSet(), openRecNoSwap = new WeakSet(), openRecRetryAt = new WeakMap();
 
@@ -132,7 +134,7 @@ function openRecRotated(entry) {
     const source = openRecSourceOf(video);
     if (!source || source.id !== entry.open_id || !openRecWasPlaying.get(video)) continue;
     const now = Date.now();
-    openRecResume = { camera: entry.camera_id, time: start + video.currentTime * 1000, seek: lastSeekTime, list: timelineSegments, until: now + OPEN_REC_RESUME_MS, nudgeAt: now + OPEN_REC_NUDGE_FIRST_MS };
+    openRecResume = { camera: entry.camera_id, time: start + video.currentTime * 1000, follow: { id: entry.open_id, start }, seek: lastSeekTime, list: timelineSegments, until: now + OPEN_REC_RESUME_MS, nudgeAt: now + OPEN_REC_NUDGE_FIRST_MS };
     return;
   }
 }
@@ -151,7 +153,19 @@ function openRecResumeStep() {
   if (document.visibilityState !== 'visible') return;
   const published = timelineSegments.some(segment => !segment.in_progress && segment.camera_id === resume.camera
     && Date.parse(segment.start_time) <= resume.time && resume.time < Date.parse(segment.end_time));
-  if (published) { openRecResume = null; seekToTime(new Date(resume.time)); return; }
+  if (published) {
+    // The old snapshot may have played on since the rotation was seen: continue from where it got to, not from where
+    // it was, or the footage in between is shown twice.
+    let time = resume.time;
+    if (resume.follow) {
+      for (const video of videoPlayers) {
+        if (!video || !Number.isFinite(video.currentTime)) continue;
+        const source = openRecSourceOf(video);
+        if (source && source.id === resume.follow.id) time = Math.max(time, resume.follow.start + video.currentTime * 1000);
+      }
+    }
+    openRecResume = null; seekToTime(new Date(time)); return;
+  }
   if (now >= resume.nudgeAt) {
     resume.nudgeAt = now + OPEN_REC_NUDGE_MS;
     if (typeof timelineRefreshSchedule === 'function') timelineRefreshSchedule(0);
@@ -257,8 +271,45 @@ function openRecHoldClosing(time) {
   openRecResume = { camera, time: ms, seek: lastSeekTime, list: timelineSegments, until: now + OPEN_REC_RESUME_MS, nudgeAt: now + OPEN_REC_NUDGE_FIRST_MS };
   return true;
 }
+// A click on a running block when the page has not heard from the server for a moment: the file may have been rotated
+// since, and its snapshot would answer 404. The state is asked for first and the seek is made, or held, after it.
+function openRecNeedsVerify(time) {
+  if (Date.now() - openRecLastApplied < OPEN_REC_FRESH_MS) return null;
+  const ms = time && typeof time.getTime === 'function' ? time.getTime() : NaN;
+  const cameras = getOrderedSelectedCameras();
+  if (!Number.isFinite(ms) || cameras.length !== 1) return null;
+  const entry = openRecEntries.get(cameras[0]);
+  if (!entry || !(ms >= Date.parse(entry.start_time) && ms < Date.parse(entry.end_time))) return null;
+  return entry.camera_id;
+}
+async function openRecVerifyThenSeek(camera, time) {
+  const token = openRecVerifyToken, list = timelineSegments;
+  const state = await openRecFetchState(camera);
+  if (token !== openRecVerifyToken) return;
+  if (state !== null && list === timelineSegments) openRecApply([[camera, state]]);
+  openRecLastApplied = Date.now();
+  seekToTime(time);
+}
+// The snapshot of a running file ended and no recording follows it. Right after a rotation the page may not know yet
+// that the file was closed, and the hand-off to the published recording is what continues playback, so the message is
+// held back for a moment and only shown if the file turns out not to have been closed.
+function openRecEndedHold(segment, giveUp) {
+  if (!segment || !segment.in_progress) return false;
+  const generation = seekGeneration, seek = lastSeekTime;
+  const pending = () => segment.closing || (openRecResume && openRecResume.camera === segment.camera_id);
+  if (pending()) return true;
+  openRecLastState = 0;
+  setTimeout(() => {
+    if (generation !== seekGeneration || seek !== lastSeekTime || pending()) return;
+    giveUp();
+  }, OPEN_REC_ENDED_GRACE_MS);
+  return true;
+}
 seekToTime = function (time) {
+  openRecVerifyToken++;
   if (openRecHoldClosing(time)) return true;
+  const camera = openRecNeedsVerify(time);
+  if (camera !== null) { openRecVerifyThenSeek(camera, time); return true; }
   return openRecOriginalSeekToTime.apply(this, arguments);
 };
 performSeek = function (time, generation = seekGeneration, ...rest) {
@@ -277,6 +328,7 @@ async function openRecPollOnce() {
   try {
     const answers = await Promise.all(cameras.map(openRecFetchState));
     if (version !== timelineRequestVersion || day !== localDateKey(currentDate) || JSON.stringify(cameras) !== JSON.stringify(selectedCameras)) return false;
+    openRecLastApplied = Date.now();
     return openRecApply(cameras.map((id, index) => [id, answers[index]]));
   } finally {
     openRecBusy = false;
@@ -421,7 +473,7 @@ function openRecTick() {
     openRecEntries.clear();
     openRecLastState = 0;
   }
-  if (now - openRecLastState >= (openRecPlayingOpen() ? OPEN_REC_STATE_PLAYING_MS : OPEN_REC_STATE_MS)) {
+  if (now - openRecLastState >= (openRecPlayingOpen() || openRecClosing.length ? OPEN_REC_STATE_PLAYING_MS : OPEN_REC_STATE_MS)) {
     openRecLastState = now;
     openRecPollOnce().catch(() => {});
   }
