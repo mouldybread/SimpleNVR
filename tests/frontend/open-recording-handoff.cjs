@@ -144,6 +144,30 @@ async function main() {
     assert.equal(gaveUp, 1);
   }
 
+  // While a video waits hidden for its growing file to reach the wanted position, the playhead stays where the click put it
+  // and does not follow the position the page entered the file at.
+  {
+    const h = harness();
+    await running(h);
+    const listeners = {};
+    const video = { currentTime: 5.5, duration: 6, paused: false, ended: false, style: {}, addEventListener(name, fn) { (listeners[name] = listeners[name] || []).push(fn); }, removeEventListener() {}, getAttribute() { return null; }, play() { return Promise.resolve(); }, pause() {} };
+    h.context.__video = video;
+    h.run('videoPlayers = [__video]; isPlaying = true; currentTimePosition = ' + (base + 26000));
+    const generation = h.run('seekGeneration'), segment = h.run('timelineSegments[0]');
+    const session = h.context.attachPlaybackSession(video, 0, generation);
+    h.context.attachSingleCameraContinuation(video, 0, segment, generation);
+    h.context.openRecDefer(video, session);
+    listeners.timeupdate.forEach(fn => fn());
+    assert.equal(h.run('currentTimePosition'), base + 26000, 'the playhead stays at the click');
+    h.context.openRecRelease(video, session);
+    video.currentTime = 26;
+    listeners.timeupdate.forEach(fn => fn());
+    assert.equal(h.run('currentTimePosition'), base + 26000);
+    video.currentTime = 27;
+    listeners.timeupdate.forEach(fn => fn());
+    assert.equal(h.run('currentTimePosition'), base + 27000, 'and follows the video again once it is released');
+  }
+
   console.log('Open recording hand-off regressions passed in ' + process.env.TZ);
 }
 

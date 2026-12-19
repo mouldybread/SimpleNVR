@@ -61,7 +61,7 @@ run('timelineZoomLevel = 24; timelineOffset = ' + ((start - day.dayStart) / 3600
   const view = context.timelineViewport(), amber = rectangles[at], gap = rectangles[at - 1];
   assert.equal(fills[at - 1], '#1a1a1a', 'a gap of the background colour comes first');
   assert.ok(Math.abs(amber[0] + amber[2] - (start + 50000 - view.start) / (view.end - view.start) * 1000) < 1e-6, 'it ends where the block ends');
-  assert.ok(Math.abs(amber[2] - 10000 / (view.end - view.start) * 1000) < 1e-6, 'and is the last 10 s of the block (the snapshot is 40 s long)');
+  assert.ok(Math.abs(amber[2] - Math.max(3, 10000 / (view.end - view.start) * 1000)) < 1e-6, 'and is the last 10 s of the block (the snapshot is 40 s long), three pixels at least');
   assert.equal(gap[0], amber[0] - 1);
   assert.equal(gap[2], amber[2] + 2);
   assert.equal(fills.filter(color => color === '#ffb300').length, 1);

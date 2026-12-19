@@ -81,6 +81,8 @@ function attachSingleCameraContinuation(video,index,segment,generation) {
   }
   const update=()=>{
     if (!valid() || !isPlaying || !Number.isFinite(video.currentTime)) return;
+    const held=playbackSessions.get(video);
+    if (held && held.deferred) return;
     const time=start+Math.max(0,video.currentTime)*1000;
     if (time>=dayEnd) {stop(dayEnd,'Selected playback day ended; select another day to continue');return;}
     currentTimePosition=Math.min(time,end);renderTimeline();
