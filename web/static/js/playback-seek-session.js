@@ -62,7 +62,10 @@ function playSession(session) {
 // At the end of a chunk it continues with the one later chunk of the same camera that starts no more than
 // TIMELINE_JOIN_GAP_MS after this one ends. Stamped names can overlap by up to a second and separate FFmpeg
 // runs leave a gap of about a keyframe interval (issue 54), so an exact match would stop playback at almost
-// every boundary. Playback resumes at the later of the end of this chunk and the start of the next one.
+// every boundary. Playback resumes at the start of the next chunk, from its first frame. The stamped end of a
+// chunk is rounded up to the next second, so the file really ends where the next one starts; resuming at the
+// stamped end would skip the first second of the next chunk. The next chunk is named to performSeek, because
+// that time also lies inside the chunk that has just ended, which would otherwise be found first.
 function attachSingleCameraContinuation(video,index,segment,generation) {
   const cameras=getOrderedSelectedCameras();
   if (cameras.length!==1 || cameras[0]!==segment.camera_id) return;
@@ -78,6 +81,8 @@ function attachSingleCameraContinuation(video,index,segment,generation) {
   }
   const update=()=>{
     if (!valid() || !isPlaying || !Number.isFinite(video.currentTime)) return;
+    const held=playbackSessions.get(video);
+    if (held && held.deferred) return;
     const time=start+Math.max(0,video.currentTime)*1000;
     if (time>=dayEnd) {stop(dayEnd,'Selected playback day ended; select another day to continue');return;}
     currentTimePosition=Math.min(time,end);renderTimeline();
@@ -90,26 +95,31 @@ function attachSingleCameraContinuation(video,index,segment,generation) {
       return item.camera_id===segment.camera_id && item.file_path!==segment.file_path && itemStart>start && itemStart-end<=TIMELINE_JOIN_GAP_MS && itemEnd>end;
     });
     if (next.length!==1 || !next[0].file_path) {
-      stop(end,'No unique contiguous recording; select another time to continue');return;
+      const giveUp=()=>{if(valid())stop(end,'No unique contiguous recording; select another time to continue');};
+      if (segment.in_progress && typeof openRecEndedHold==='function' && openRecEndedHold(segment,giveUp)) return;
+      giveUp();return;
     }
-    const resume=Math.max(end,Date.parse(next[0].start_time));
+    const resume=Date.parse(next[0].start_time);
     if (resume>=dayEnd) {stop(dayEnd,'Selected playback day ended; select another day to continue');return;}
     cancelPlaybackTasks();currentTimePosition=resume;lastSeekTime=resume;
-    performSeek(new Date(resume),seekGeneration);
+    performSeek(new Date(resume),seekGeneration,next[0].file_path);
   };
   const session=playbackSessions.get(video);
   if (session) session.resumeEnded=ended;
   const cleanup=()=>{video.removeEventListener('timeupdate',update);video.removeEventListener('ended',ended);if(session && session.resumeEnded===ended)session.resumeEnded=null;segmentCleanups=segmentCleanups.filter(fn=>fn!==cleanup);};
   segmentCleanups.push(cleanup);video.addEventListener('timeupdate',update);video.addEventListener('ended',ended);
 }
-function performSeek(time,generation=seekGeneration) {
+// preferredPath, when given, names the chunk to play if it contains the time; it settles which of two chunks that
+// overlap by the stamped second is played.
+function performSeek(time,generation=seekGeneration,preferredPath=null) {
   if (generation!==seekGeneration) return;
   if (!getOrderedSelectedCameras().length) {isPlaying=false;videoPlayers.forEach(video=>{if(video)video.pause();});setPlaybackButton();return;}
   getOrderedSelectedCameras().forEach((id,index) => scheduleVideoTask(() => {
     const video=videoPlayers[index]; if (!video) return;
-    const segment=timelineSegments.find(s=>s.camera_id===id && time.getTime()>=new Date(s.start_time).getTime() && time.getTime()<new Date(s.end_time).getTime());
+    const contains=s=>s.camera_id===id && time.getTime()>=new Date(s.start_time).getTime() && time.getTime()<new Date(s.end_time).getTime();
+    const segment=(preferredPath && timelineSegments.find(s=>s.file_path===preferredPath && contains(s))) || timelineSegments.find(contains);
     const message=video.parentElement?.querySelector('.no-video-message');
-    video.pause(); video.removeAttribute('src'); video.style.display=segment?'block':'none'; if (message) message.style.display=segment?'none':'block';
+    video.pause(); video.removeAttribute('src'); video.style.visibility=''; video.style.display=segment?'block':'none'; if (message) message.style.display=segment?'none':'block';
     if (!segment) {
       if (!pendingVideoTimeouts.length && !mediaCleanups.length && !playbackSessions.size) {isPlaying=false;setPlaybackButton();}
       return;
@@ -118,11 +128,18 @@ function performSeek(time,generation=seekGeneration) {
       if (videoPlayers[index]!==video) return;
       const offset=(time.getTime()-new Date(segment.start_time).getTime())/1000;
       const cleanup=() => { video.removeEventListener('loadedmetadata',metadata); video.removeEventListener('error',failed); mediaCleanups=mediaCleanups.filter(fn=>fn!==cleanup); };
+      // A browser may report only the part of a growing file it has read so far when the metadata is ready (Firefox: the
+      // first megabyte). A position at the very end of that part ends the video at once, so a growing file is entered half
+      // a second before it; the open recording script moves on to the real position when the duration has grown. When
+      // the wanted position lies beyond that part the video is kept hidden and paused meanwhile (openRecDefer), so the
+      // footage half a minute before the wanted time is never shown; the script releases it once it has moved on.
       const metadata=() => {
         cleanup(); if (generation!==seekGeneration || videoPlayers[index]!==video) return;
-        video.currentTime=Math.max(0,Math.min(offset,video.duration)); video.playbackRate=playbackSpeed;
+        const partial=segment.in_progress && offset>video.duration-0.5;
+        video.currentTime=Math.max(0,Math.min(offset,segment.in_progress?Math.max(0,video.duration-0.5):video.duration)); video.playbackRate=playbackSpeed;
         const session=attachPlaybackSession(video,index,generation);
         attachSingleCameraContinuation(video,index,segment,generation);
+        if (partial && typeof openRecDefer==='function' && openRecDefer(video,session)) return;
         if (isPlaying) playSession(session);
       };
       const failed=() => { cleanup(); if (generation!==seekGeneration || videoPlayers[index]!==video) return; stopMediaPlayback('Unable to load playback media; select a time to retry',video); };

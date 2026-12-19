@@ -1,6 +1,10 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+	"path"
+	"strings"
+)
 
 // backgroundHeader marks a request the dashboard makes on its own, without the
 // user doing anything. Such a request must not keep a session alive, or an
@@ -14,7 +18,26 @@ var backgroundReadPaths = map[string]bool{
 	"/api/timeline/recordings": true,
 }
 
+// openRecordingPrefix is the route family for recordings that are still being
+// written (issue 53, checkpoint 3). A video element cannot send the background
+// header, so these requests are classified by path instead. Every request
+// under the prefix is made by the page on its own, so none of them may keep an
+// idle session alive. Only GET and HEAD, and only a path that is already
+// clean, so a crafted path cannot borrow the exemption for another route.
+const openRecordingPrefix = "/api/recordings/open/"
+
+func isOpenRecordingRead(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	p := r.URL.Path
+	return strings.HasPrefix(p, openRecordingPrefix) && len(p) > len(openRecordingPrefix) && path.Clean(p) == p
+}
+
 func isBackgroundRead(r *http.Request) bool {
+	if isOpenRecordingRead(r) {
+		return true
+	}
 	if r.Header.Get(backgroundHeader) != "1" {
 		return false
 	}
