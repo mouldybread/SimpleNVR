@@ -4,7 +4,8 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 // Firefox reports only the part of an open snapshot it has read when the metadata is ready. When the position the seek
 // wanted lies beyond that part, the page enters the file at the end of it (so the video does not end at once) and used
 // to play there until the open recording script moved on: half a second of footage ten or more seconds before the
-// wanted time. Now the video stays hidden and paused until the script has moved it, or has given up waiting.
+// wanted time. Now the video stays hidden and paused until the script has moved it and the seek has finished, or has
+// given up waiting.
 const STARTED = '2026-11-10T12:00:00.000Z', base = Date.parse(STARTED);
 const SNAPSHOT = '/api/recordings/open/id_open1/snapshot.mp4?frags=25';
 
@@ -52,7 +53,8 @@ function harness({ inProgress = true, playing = true } = {}) {
 }
 
 {
-  // Partial duration: hidden and paused at the end of the part read, then moved to the wanted position and shown playing.
+  // Partial duration: hidden and paused at the end of the part read, then moved to the wanted position, and shown playing
+  // once the seek has finished.
   const h = harness();
   h.seek(15, 3.3);
   assert.equal(h.video.currentTime, 2.8, 'entered half a second before the end of the part read');
@@ -67,10 +69,29 @@ function harness({ inProgress = true, playing = true } = {}) {
   h.video.duration = 50;
   h.tick();
   assert.equal(h.video.currentTime, 15);
+  assert.equal(h.video.style.visibility, 'hidden', 'stays hidden until the seek has finished');
+  assert.equal(h.video.playCalls, 0);
+  h.tick();
+  assert.equal(h.video.playCalls, 0, 'still waiting for the seek');
+  h.video.emit('seeked');
   assert.equal(h.video.style.visibility, '');
   assert.equal(h.video.playCalls, 1);
+  h.video.emit('seeked');
   h.tick();
   assert.equal(h.video.playCalls, 1, 'started once');
+}
+
+{
+  // The seek never reports its end: after the wait the video is shown and played anyway.
+  const h = harness();
+  h.seek(15, 3.3);
+  h.video.duration = 50;
+  h.tick();
+  assert.equal(h.video.currentTime, 15);
+  assert.equal(h.video.style.visibility, 'hidden');
+  h.flush();
+  assert.equal(h.video.style.visibility, '');
+  assert.equal(h.video.playCalls, 1);
 }
 
 {
@@ -101,13 +122,14 @@ function harness({ inProgress = true, playing = true } = {}) {
 }
 
 {
-  // The viewer paused meanwhile: the video is shown again but not started.
+  // The viewer paused meanwhile: the video is shown again, once the seek has finished, but not started.
   const h = harness();
   h.seek(15, 3.3);
   h.run('isPlaying = false');
   h.video.duration = 50;
   h.tick();
   assert.equal(h.video.currentTime, 15);
+  h.video.emit('seeked');
   assert.equal(h.video.style.visibility, '');
   assert.equal(h.video.playCalls, 0);
 }
