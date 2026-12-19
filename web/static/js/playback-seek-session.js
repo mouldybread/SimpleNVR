@@ -47,7 +47,8 @@ function attachPlaybackSession(video,index,generation) {
 function playSession(session) {
   if (!session || !session.valid() || !isPlaying) return;
   const intent=playbackIntentVersion,token=++session.playToken;
-  const rejected=()=>{
+  const rejected=(error)=>{
+    if (error && error.name==='AbortError') return;
     if (!session.valid() || !isPlaying || intent!==playbackIntentVersion || token!==session.playToken) return;
     playbackIntentVersion++;isPlaying=false;
     videoPlayers.forEach(player=>{if(player)player.pause();});
@@ -56,7 +57,7 @@ function playSession(session) {
   try {
     const result=session.video.play();
     if (result!==undefined) Promise.resolve(result).catch(rejected);
-  } catch (_) {rejected();}
+  } catch (error) {rejected(error);}
 }
 // This first continuation policy deliberately excludes multi-camera playback.
 // At the end of a chunk it continues with the one later chunk of the same camera that starts no more than
@@ -129,14 +130,17 @@ function performSeek(time,generation=seekGeneration,preferredPath=null) {
       const offset=(time.getTime()-new Date(segment.start_time).getTime())/1000;
       const cleanup=() => { video.removeEventListener('loadedmetadata',metadata); video.removeEventListener('error',failed); mediaCleanups=mediaCleanups.filter(fn=>fn!==cleanup); };
       // A browser may report only the part of a growing file it has read so far when the metadata is ready (Firefox: the
-      // first megabyte). A position at the very end of that part ends the video at once, so a growing file is entered half
-      // a second before it; the open recording script moves on to the real position when the duration has grown. When
-      // the wanted position lies beyond that part the video is kept hidden and paused meanwhile (openRecDefer), so the
-      // footage half a minute before the wanted time is never shown; the script releases it once it has moved on.
+      // first megabyte), or no duration at all (Infinity). A position at the very end of that part ends the video at once,
+      // and a position beyond it is clamped to it (the video ends and its play promise is rejected), so a growing file is
+      // entered half a second before the end of the part that is known, or at 0 when no duration is known; the open
+      // recording script moves on to the real position when the duration has grown. When the wanted position lies beyond
+      // that part the video is kept hidden and paused meanwhile (openRecDefer), so the footage half a minute before the
+      // wanted time is never shown; the script releases it once it has moved on.
       const metadata=() => {
         cleanup(); if (generation!==seekGeneration || videoPlayers[index]!==video) return;
-        const partial=segment.in_progress && offset>video.duration-0.5;
-        video.currentTime=Math.max(0,Math.min(offset,segment.in_progress?Math.max(0,video.duration-0.5):video.duration)); video.playbackRate=playbackSpeed;
+        const known=Number.isFinite(video.duration);
+        const partial=segment.in_progress && (!known || offset>video.duration-0.5);
+        video.currentTime=!segment.in_progress?Math.max(0,Math.min(offset,video.duration)):(known?Math.max(0,Math.min(offset,video.duration-0.5)):0); video.playbackRate=playbackSpeed;
         const session=attachPlaybackSession(video,index,generation);
         attachSingleCameraContinuation(video,index,segment,generation);
         if (partial && typeof openRecDefer==='function' && openRecDefer(video,session)) return;
