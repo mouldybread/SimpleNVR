@@ -118,6 +118,25 @@ async function main() {
     assert.equal(JSON.stringify(h.run('errors')), JSON.stringify(['No unique contiguous recording; select another time to continue']), name);
   }
 
+  // A growing file: a browser may report only the part it has read when the metadata is ready. A position beyond that
+  // part is entered half a second before its end, so the video does not end at once. A finished file keeps the old clamp.
+  for (const [name, inProgress, expected] of [['growing', true, 5.5], ['finished', false, 6]]) {
+    const open = { camera_id: 'a', start_time: iso(0), end_time: iso(100), file_path: '/recordings/a/20261110/open.mp4', in_progress: inProgress };
+    const h = harness([open]);
+    const video = new Video();
+    h.context.__video = video; h.run('videoPlayers=[__video]');
+    h.run('performSeek(new Date(' + (START + 26000) + '))'); h.flush();
+    video.duration = 6; video.emit('loadedmetadata');
+    assert.equal(video.currentTime, expected, name);
+    video.currentTime = 0;
+    const early = harness([open]);
+    const v2 = new Video();
+    early.context.__video = v2; early.run('videoPlayers=[__video]');
+    early.run('performSeek(new Date(' + (START + 3000) + '))'); early.flush();
+    v2.duration = 6; v2.emit('loadedmetadata');
+    assert.equal(v2.currentTime, 3, name + ' within the part that is known');
+  }
+
   console.log('Chunk continuation regressions passed in ' + process.env.TZ);
 }
 

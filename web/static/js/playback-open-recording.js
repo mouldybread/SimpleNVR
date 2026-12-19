@@ -16,7 +16,9 @@
 //   - keeps the block of a file that has just been closed on the timeline until the published recording is listed,
 //     so it does not vanish for the seconds the publication and the next timeline refresh take;
 //   - starts a seek into the open block already 10 s behind the end of the snapshot, so playback does not begin at
-//     the very end and jump back, and lets the Play button restart playback inside the open block after it ran dry.
+//     the very end and jump back, and lets the Play button restart playback inside the open block after it ran dry;
+//   - remembers where a seek wanted to start and, when a browser reported only part of the snapshot's duration when
+//     its metadata was ready (Firefox), moves on to that position once the duration has grown.
 // None of its requests renews the login session: the server serves everything under /api/recordings/open/
 // without saving the session, so a page left open still times out.
 const OPEN_REC_PREFIX = '/api/recordings/open/';
@@ -35,10 +37,11 @@ const OPEN_REC_NUDGE_FIRST_MS = 3000;
 const OPEN_REC_NUDGE_MS = 10000;
 const OPEN_REC_CLOSING_MS = 60000;
 const OPEN_REC_MATCH_MS = 5000;
+const OPEN_REC_DURATION_WAIT_MS = 5000;
 let openRecEntries = new Map(), openRecList = null, openRecBusy = false, openRecTimer = null;
-let openRecLastState = 0, openRecLastEnd = 0, openRecResume = null, openRecClosing = [];
+let openRecLastState = 0, openRecLastEnd = 0, openRecResume = null, openRecClosing = [], openRecWant = null;
 let openRecOriginalPerformSeek = performSeek, openRecOriginalToggle = togglePlayPause;
-const openRecWasPlaying = new WeakMap(), openRecAdopted = new WeakMap(), openRecSwapping = new WeakSet(), openRecNoSwap = new WeakSet(), openRecRetryAt = new WeakMap();
+const openRecSeenAt = new WeakMap(), openRecWasPlaying = new WeakMap(), openRecAdopted = new WeakMap(), openRecSwapping = new WeakSet(), openRecNoSwap = new WeakSet(), openRecRetryAt = new WeakMap();
 
 function openRecSnapshotPath(id, frags) {
   return OPEN_REC_PREFIX + encodeURIComponent(id) + '/snapshot.mp4' + (frags > 0 ? '?frags=' + frags : '');
@@ -197,7 +200,9 @@ function openRecPlayingOpen() {
   return isPlaying && videoPlayers.some(video => video && !video.paused && openRecSourceOf(video));
 }
 performSeek = function (time, generation = seekGeneration, ...rest) {
-  return openRecOriginalPerformSeek(openRecLagged(time), generation, ...rest);
+  const target = openRecLagged(time);
+  openRecWant = target && typeof target.getTime === 'function' ? { ms: target.getTime(), generation } : null;
+  return openRecOriginalPerformSeek(target, generation, ...rest);
 };
 togglePlayPause = function () {
   if (openRecCanRestart()) { seekToTime(new Date(currentTimePosition)); return undefined; }
@@ -293,8 +298,20 @@ async function openRecSwap(from, index, source) {
     openRecSwapping.delete(from);
   }
 }
-// A playback session is adopted once: when it starts, it is moved back to OPEN_REC_LAG_S behind the end of its
-// snapshot if it began closer than that.
+// Where the last seek wanted to start in the file of this session's snapshot, in seconds, or null.
+function openRecWantedOffset(session, source) {
+  const want = openRecWant;
+  if (!want || want.generation !== session.generation) return null;
+  const entry = timelineSegments.find(item => item.open_id === source.id);
+  const offset = (want.ms - (entry ? Date.parse(entry.start_time) : NaN)) / 1000;
+  return Number.isFinite(offset) && offset >= 0 ? offset : null;
+}
+// A playback session is adopted once. When the seek that started it is known, playback moves to the position that
+// seek wanted as soon as the video's duration reaches it: a browser may report only the part of the snapshot it has
+// read when the metadata is ready, and the page enters the file before the end of that part. After
+// OPEN_REC_DURATION_WAIT_MS the position is left where it is. With several cameras the position is also kept
+// OPEN_REC_LAG_S behind the end. Without a known seek, a session that began closer than OPEN_REC_LAG_S to the end of
+// its snapshot is moved back to OPEN_REC_LAG_S before it.
 function openRecWatch(video, index) {
   const source = openRecSourceOf(video);
   if (!source) return;
@@ -303,6 +320,18 @@ function openRecWatch(video, index) {
   const duration = video.duration;
   if (!Number.isFinite(duration) || duration <= 0) return;
   if (openRecAdopted.get(video) !== session) {
+    const wanted = openRecWantedOffset(session, source);
+    if (wanted !== null) {
+      if (!openRecSeenAt.has(session)) openRecSeenAt.set(session, Date.now());
+      if (wanted <= duration - 0.5) {
+        openRecAdopted.set(video, session);
+        const target = getOrderedSelectedCameras().length === 1 ? wanted : Math.min(wanted, Math.max(0, duration - OPEN_REC_LAG_S));
+        if (Math.abs(video.currentTime - target) > 1) video.currentTime = target;
+        return;
+      }
+      if (Date.now() - openRecSeenAt.get(session) >= OPEN_REC_DURATION_WAIT_MS) openRecAdopted.set(video, session);
+      return;
+    }
     openRecAdopted.set(video, session);
     const limit = Math.max(0, duration - OPEN_REC_LAG_S);
     if (video.currentTime > limit) video.currentTime = limit;

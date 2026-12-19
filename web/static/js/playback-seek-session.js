@@ -124,9 +124,12 @@ function performSeek(time,generation=seekGeneration,preferredPath=null) {
       if (videoPlayers[index]!==video) return;
       const offset=(time.getTime()-new Date(segment.start_time).getTime())/1000;
       const cleanup=() => { video.removeEventListener('loadedmetadata',metadata); video.removeEventListener('error',failed); mediaCleanups=mediaCleanups.filter(fn=>fn!==cleanup); };
+      // A browser may report only the part of a growing file it has read so far when the metadata is ready (Firefox: the
+      // first megabyte). A position at the very end of that part ends the video at once, so a growing file is entered half
+      // a second before it; the open recording script moves on to the real position when the duration has grown.
       const metadata=() => {
         cleanup(); if (generation!==seekGeneration || videoPlayers[index]!==video) return;
-        video.currentTime=Math.max(0,Math.min(offset,video.duration)); video.playbackRate=playbackSpeed;
+        video.currentTime=Math.max(0,Math.min(offset,segment.in_progress?Math.max(0,video.duration-0.5):video.duration)); video.playbackRate=playbackSpeed;
         const session=attachPlaybackSession(video,index,generation);
         attachSingleCameraContinuation(video,index,segment,generation);
         if (isPlaying) playSession(session);
