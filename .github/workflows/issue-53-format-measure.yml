@@ -1,0 +1,61 @@
+name: Issue 53 recording format
+
+# Runs the checkpoint 1 format tests and measurement in the same throwaway container as
+# scripts/dev/test-recording-format.sh, and posts the measurement to issue 53.
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Length in seconds of the synthetic source and of the one segment made from it
+        default: '300'
+  push:
+    branches: [feat/issue-53-cp1-recording-format]
+    paths:
+      - .github/workflows/issue-53-format-measure.yml
+      - scripts/dev/test-recording-format.sh
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Format tests
+        env:
+          OUT_DIR: ${{ github.workspace }}/test-out
+        run: bash scripts/dev/test-recording-format.sh test
+      - name: Format measurement
+        if: always()
+        env:
+          OUT_DIR: ${{ github.workspace }}/measure-out
+          SIMPLENVR_MEASURE_FORMAT_SECONDS: ${{ inputs.seconds || '300' }}
+        run: bash scripts/dev/test-recording-format.sh measure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: format-results
+          path: |
+            test-out/test.log
+            measure-out/test.log
+            measure-out/report.md
+      - name: Post the measurement
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [ -f measure-out/report.md ] || exit 0
+          {
+            echo "## Issue 53 checkpoint 1: recording format measurement"
+            echo
+            cat measure-out/report.md
+          } > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh issue comment 53 --body-file comment.md

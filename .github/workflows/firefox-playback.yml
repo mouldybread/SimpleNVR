@@ -1,0 +1,91 @@
+name: Firefox playback acceptance
+
+# Real Firefox against the real app container and a live synthetic camera (issue 53): seeking into the file that is
+# being written, playback across the swap to a newer snapshot and the rotation to the next file, Play after a failed
+# load, a real click on the zoomed timeline, and the timeline staying whole. See tests/firefox/run.py. Separate from the required checks.
+
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'tests/firefox/**'
+      - '.github/workflows/firefox-playback.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefox-playback-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  firefox:
+    name: Firefox playback of recordings being written
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Analysis unit tests
+        run: python3 -m unittest discover -s tests/firefox -p 'test_*.py' -v
+
+      - run: bash .github/scripts/ci-media-apt.sh update
+      - run: bash .github/scripts/ci-media-apt.sh install ffmpeg python3-venv openssl
+
+      - name: Build the app image
+        run: bash .github/scripts/ci-docker-build.sh simplenvr-firefox-test
+
+      - name: Start the RTSP server and a synthetic camera
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo bluenviron/mediamtx --pattern '*linux_amd64.tar.gz' --output mediamtx.tgz
+          tar xzf mediamtx.tgz mediamtx
+          printf 'paths:\n  all_others:\n' > mediamtx-firefox.yml
+          ./mediamtx mediamtx-firefox.yml > mediamtx.log 2>&1 &
+          sleep 2
+          # The frame number is burned into the top left corner as 24 black or white blocks of 16 px (least significant
+          # bit first) and a white block 25, so the test can read the footage back from the decoded picture.
+          printf '%s\n' "[0:v]split[a][b];[b]crop=400:16:0:0,format=gray,geq=lum='255*if(eq(floor(X/16),24),1,mod(floor(N/pow(2,floor(X/16))),2))'[s];[a][s]overlay=0:0,format=yuv420p[out]" > overlay.fc
+          ffmpeg -hide_banner -loglevel error -re -f lavfi -i 'testsrc2=size=1280x720:rate=15,noise=alls=20:allf=t' \
+            -filter_complex "$(cat overlay.fc)" -map '[out]' -c:v libx264 -pix_fmt yuv420p -preset ultrafast -tune zerolatency \
+            -b:v 2M -maxrate 2M -bufsize 2M -g 30 -keyint_min 30 -sc_threshold 0 \
+            -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/cam > publisher.log 2>&1 &
+          ready=0
+          for i in $(seq 1 30); do
+            if ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name -of csv=p=0 rtsp://127.0.0.1:8554/cam; then ready=1; break; fi
+            sleep 1
+          done
+          [ "$ready" = 1 ] || { cat mediamtx.log publisher.log; exit 1; }
+
+      - name: Install Firefox for Playwright
+        run: |
+          python3 -m venv "$RUNNER_TEMP/firefox-venv"
+          . "$RUNNER_TEMP/firefox-venv/bin/activate"
+          python -m pip install 'playwright==1.56.0'
+          python -m playwright install --with-deps firefox
+
+      - name: Firefox acceptance
+        run: |
+          . "$RUNNER_TEMP/firefox-venv/bin/activate"
+          python tests/firefox/run.py --image simplenvr-firefox-test --evidence "$RUNNER_TEMP/firefox-evidence"
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/firefox-evidence/report.md" ]; then cat "$RUNNER_TEMP/firefox-evidence/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefox-playback-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/firefox-evidence
+            mediamtx.log
+            publisher.log
+          if-no-files-found: warn
+          retention-days: 14

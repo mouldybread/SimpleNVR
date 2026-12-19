@@ -282,6 +282,12 @@ func (a *authManager) Handler(next http.Handler) http.Handler {
     a.checkSession(w, r)
     return
    }
+   // A background read of an allowlisted path is served without the session
+   // middleware, so it can never renew the idle deadline. See auth_background.go.
+   if isBackgroundRead(r) {
+    a.serveBackground(protected, w, r)
+    return
+   }
    normal.ServeHTTP(w, r)
   },
  ))

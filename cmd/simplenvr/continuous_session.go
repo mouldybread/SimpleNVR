@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,8 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 	label := sanitizeFilename(cam.Name) + "_" + generateID("segment", time.Now().UTC())
 	sessionCtx, cancelSession := context.WithCancel(ctx)
 	defer cancelSession()
+	// Read once, so the session knows whether its files can be read while they grow (issue 53, checkpoint 3).
+	formatOptions := continuousSegmentFormatOptions()
 	// The explicit -map is required. With the segment muxer and an output named *.mp4.tmp, FFmpeg cannot
 	// choose streams from the file name and fails with "Output file does not contain any stream" (exit 234).
 	// Video is mapped, audio only when the camera has it.
@@ -40,7 +43,7 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 		"-fflags", "+genpts+igndts+ignidx+discardcorrupt", "-i", cam.RTSPUrl,
 		"-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
 		"-f", "segment", "-segment_time", strconv.Itoa(durationSeconds), "-segment_format", "mp4",
-		"-segment_format_options", "movflags=+faststart", "-reset_timestamps", "1", "-strftime", "1",
+		"-segment_format_options", formatOptions, "-reset_timestamps", "1", "-strftime", "1",
 		"-segment_list", "pipe:1", "-segment_list_type", "csv", "-segment_list_size", "0",
 		continuousSegmentPattern(label))
 	cmd.Dir = cam.RecordDir
@@ -56,6 +59,8 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 	if err != nil {
 		return continuousAttemptOutcome(ctx.Err(), nil, err, nil, "", nil)
 	}
+	openRecordings.begin(cam.ID, label, strings.Contains(formatOptions, "hybrid_fragmented"))
+	defer openRecordings.end(cam.ID, label)
 
 	// Watchdog: every closed file proves FFmpeg is alive. Silence for longer than a segment plus the grace
 	// means a hung process, which is interrupted (and killed after ffmpegStopGrace) so the retry loop restarts it.
@@ -91,6 +96,8 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 	skipped, readErr := readContinuousSegmentList(stdout, cam.RecordDir, label, func(segment continuousSegment) {
 		segments++
 		watchdog.Reset(limit)
+		// The muxer closed this file, so the open file is now a different one.
+		openRecordings.rotate(cam.ID, label, filepath.Base(segment.Path))
 		// Stamp from when the muxer closed the file, not from the file name (see continuous_segments.go).
 		segment = segment.anchoredAt(time.Now(), previousEnd)
 		previousEnd = segment.End
