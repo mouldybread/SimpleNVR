@@ -43,7 +43,7 @@ const iso = ms => new Date(ms).toISOString();
 run('currentDate = new Date(); timelineZoomLevel = 1; timelineOffset = 0; timelineEvents = []; allCameras = [{id:"a",name:"Front"},{id:"b",name:"Back"}]; selectedCameras = ["a"];');
 const day = context.timelineViewport();
 const start = day.dayStart + 10 * 3600000;
-const entry = (extra = {}) => ({ camera_id: 'a', camera_name: 'Front', start_time: iso(start), end_time: iso(start + 52000), file_path: '/api/recordings/open/id1/snapshot.mp4?frags=20', size: 0, in_progress: true, open_id: 'id1', open_fragments: 20, open_duration_ms: 40000, ...extra });
+const entry = (extra = {}) => ({ camera_id: 'a', camera_name: 'Front', start_time: iso(start), end_time: iso(start + 50000), file_path: '/api/recordings/open/id1/snapshot.mp4?frags=20', size: 0, in_progress: true, open_id: 'id1', open_fragments: 20, open_duration_ms: 40000, ...extra });
 const set = list => run('timelineSegments = ' + JSON.stringify(list) + ';');
 const draw = () => { rectangles.length = 0; fills.length = 0; context.renderTimeline(); };
 const amberIndex = color => fills.indexOf(color);
@@ -53,15 +53,15 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < 2, `${a} is not within 2 ms o
 run('timelineZoomLevel = 24; timelineOffset = ' + ((start - day.dayStart) / 3600000 - 0.5) + ';');
 
 {
-  // Drawn: amber, from where the snapshot can still be played to the end of the block, with a gap of background either side.
+  // Drawn: amber, the ten second unit that holds the end of the snapshot, with a gap of background either side.
   set([entry()]);
   draw();
   const at = amberIndex('#ffb300');
   assert.ok(at > 0, 'the unplayable part is drawn in the warning colour');
   const view = context.timelineViewport(), amber = rectangles[at], gap = rectangles[at - 1];
   assert.equal(fills[at - 1], '#1a1a1a', 'a gap of the background colour comes first');
-  assert.ok(Math.abs(amber[0] + amber[2] - (start + 52000 - view.start) / (view.end - view.start) * 1000) < 1e-6, 'it ends where the block ends');
-  assert.ok(Math.abs(amber[2] - 22000 / (view.end - view.start) * 1000) < 1e-6, 'and is the last 22 s of a 52 s block (the snapshot is 40 s long)');
+  assert.ok(Math.abs(amber[0] + amber[2] - (start + 50000 - view.start) / (view.end - view.start) * 1000) < 1e-6, 'it ends where the block ends');
+  assert.ok(Math.abs(amber[2] - 10000 / (view.end - view.start) * 1000) < 1e-6, 'and is the last 10 s of the block (the snapshot is 40 s long)');
   assert.equal(gap[0], amber[0] - 1);
   assert.equal(gap[2], amber[2] + 2);
   assert.equal(fills.filter(color => color === '#ffb300').length, 1);
@@ -77,11 +77,10 @@ run('timelineZoomLevel = 24; timelineOffset = ' + ((start - day.dayStart) / 3600
 }
 
 {
-  // A file that has just been closed is amber all over, and nothing is amber without an open block.
+  // A file that has just been closed is not amber, and nothing is amber without an open block.
   set([entry({ closing: true })]);
   draw();
-  const view = context.timelineViewport(), amber = rectangles[amberIndex('#ffb300')];
-  assert.ok(Math.abs(amber[2] - 52000 / (view.end - view.start) * 1000) < 1e-6);
+  assert.equal(amberIndex('#ffb300'), -1);
   set([{ camera_id: 'a', start_time: iso(start), end_time: iso(start + 60000), file_path: '/recordings/a/20261110/x.mp4', size: 1 }]);
   draw();
   assert.equal(amberIndex('#ffb300'), -1);
@@ -104,8 +103,8 @@ run('timelineZoomLevel = 24; timelineOffset = ' + ((start - day.dayStart) / 3600
   draw();
   seeks.length = 0;
   clickAt(start + 40000);
-  clickAt(start + 30500);
-  clickAt(start + 51500);
+  clickAt(start + 45000);
+  clickAt(start + 49500);
   assert.deepEqual(seeks, [], 'clicks in the amber do nothing');
   clickAt(start + 20000);
   assert.equal(seeks.length, 1);
@@ -114,17 +113,18 @@ run('timelineZoomLevel = 24; timelineOffset = ' + ((start - day.dayStart) / 3600
   near(seeks[1], start + 29000);
   clickAt(start + 600000);
   near(seeks[2], start + 600000);
+  clickAt(start + 39500);
+  near(seeks[3], start + 39500);
 }
 
 {
-  // The whole of a closed block is ignored, and a published recording of the same camera is not.
+  // A closed block is not ignored: the click goes on to seekToTime, where the open recording script holds it until the
+  // published recording is listed (open-recording-playback.cjs).
   set([entry({ closing: true })]);
   seeks.length = 0;
   clickAt(start + 10000);
-  assert.deepEqual(seeks, []);
-  set([entry({ closing: true }), { camera_id: 'a', start_time: iso(start - 60000), end_time: iso(start + 1000), file_path: '/recordings/a/20261110/old.mp4', size: 1 }]);
-  clickAt(start + 500);
-  assert.equal(seeks.length, 1, 'footage published at that time is played');
+  assert.equal(seeks.length, 1);
+  near(seeks[0], start + 10000);
 }
 
 {

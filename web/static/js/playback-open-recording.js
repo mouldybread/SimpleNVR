@@ -20,9 +20,13 @@
 //   - remembers where a seek wanted to start and, when a browser reported only part of the snapshot's duration when
 //     its metadata was ready (Firefox), moves on to that position once the duration has grown. Until then the video
 //     is kept hidden and paused, so the footage at the end of the part it has read is never shown;
-//   - names the part of each open block that cannot be played yet (the last OPEN_REC_LAG_S seconds of the snapshot, or the
-//     whole block of a file that has just been closed and is not listed yet). The timeline draws it in amber and a click on
-//     the timeline inside it is ignored.
+//   - draws the open block in whole units of OPEN_REC_UNIT_MS from the start of the file. The unit that holds the end of
+//     the newest snapshot is the recording head: it is amber, reaches into the future and is not clickable. It does not
+//     grow and does not follow the clock; it moves on by one unit when the snapshot's duration crosses a unit boundary,
+//     and the unit it leaves is blue and can be played. Nothing before the head is amber, also not the block of a file
+//     that has just been closed;
+//   - holds a click on the block of a file that has just been closed (its snapshot is gone and its published recording
+//     is not listed yet) and seeks as soon as the recording is listed.
 // None of its requests renews the login session: the server serves everything under /api/recordings/open/
 // without saving the session, so a page left open still times out.
 const OPEN_REC_PREFIX = '/api/recordings/open/';
@@ -31,24 +35,29 @@ const OPEN_REC_NEAR_END_S = 3;
 const OPEN_REC_LANDING_S = 1.5;
 const OPEN_REC_STATE_MS = 5000;
 const OPEN_REC_STATE_PLAYING_MS = 1000;
-const OPEN_REC_END_MS = 5000;
 const OPEN_REC_TICK_MS = 250;
 const OPEN_REC_RETRY_MS = 1000;
 const OPEN_REC_FETCH_TIMEOUT_MS = 8000;
 const OPEN_REC_SWAP_TIMEOUT_MS = 8000;
 const OPEN_REC_RESUME_MS = 60000;
-const OPEN_REC_NUDGE_FIRST_MS = 3000;
-const OPEN_REC_NUDGE_MS = 10000;
+const OPEN_REC_NUDGE_FIRST_MS = 500;
+const OPEN_REC_NUDGE_MS = 1000;
+const OPEN_REC_UNIT_MS = 10000;
 const OPEN_REC_CLOSING_MS = 60000;
 const OPEN_REC_MATCH_MS = 5000;
 const OPEN_REC_DURATION_WAIT_MS = 5000;
 let openRecEntries = new Map(), openRecList = null, openRecBusy = false, openRecTimer = null;
-let openRecLastState = 0, openRecLastEnd = 0, openRecResume = null, openRecClosing = [], openRecWant = null;
-let openRecOriginalPerformSeek = performSeek, openRecOriginalToggle = togglePlayPause;
+let openRecLastState = 0, openRecResume = null, openRecClosing = [], openRecWant = null;
+let openRecOriginalPerformSeek = performSeek, openRecOriginalToggle = togglePlayPause, openRecOriginalSeekToTime = seekToTime;
 const openRecSeenAt = new WeakMap(), openRecWasPlaying = new WeakMap(), openRecAdopted = new WeakMap(), openRecSwapping = new WeakSet(), openRecNoSwap = new WeakSet(), openRecRetryAt = new WeakMap();
 
 function openRecSnapshotPath(id, frags) {
   return OPEN_REC_PREFIX + encodeURIComponent(id) + '/snapshot.mp4' + (frags > 0 ? '?frags=' + frags : '');
+}
+// The end of the unit that holds the end of a snapshot of the given duration: the block is drawn up to here.
+function openRecBlockEnd(startMs, durationMs) {
+  const duration = durationMs > 0 ? durationMs : 0;
+  return startMs + (Math.floor(duration / OPEN_REC_UNIT_MS) + 1) * OPEN_REC_UNIT_MS;
 }
 function openRecSourceOf(video) {
   const raw = typeof video.getAttribute === 'function' ? video.getAttribute('src') : video.src;
@@ -78,7 +87,6 @@ async function openRecFetchState(cameraId) {
 // the entry. A known entry keeps its object while it is the same open file, so a session holding it keeps working.
 function openRecApply(results) {
   let changed = false;
-  const now = Date.now();
   results.forEach(([cameraId, state]) => {
     if (state === null) return;
     const entry = openRecEntries.get(cameraId);
@@ -92,6 +100,7 @@ function openRecApply(results) {
       if (entry.open_fragments !== state.fragments) {
         entry.open_fragments = state.fragments;
         entry.open_duration_ms = state.duration_ms;
+        entry.end_time = new Date(openRecBlockEnd(Date.parse(entry.start_time), state.duration_ms)).toISOString();
         entry.file_path = openRecSnapshotPath(state.id, state.fragments);
         changed = true;
       }
@@ -101,7 +110,7 @@ function openRecApply(results) {
     const camera = allCameras.find(cam => cam.id === cameraId);
     const segment = {
       camera_id: cameraId, camera_name: camera ? camera.name : cameraId,
-      start_time: new Date(start).toISOString(), end_time: new Date(now).toISOString(),
+      start_time: new Date(start).toISOString(), end_time: new Date(openRecBlockEnd(start, state.duration_ms)).toISOString(),
       file_path: openRecSnapshotPath(state.id, state.fragments), size: 0,
       in_progress: true, open_id: state.id, open_fragments: state.fragments, open_duration_ms: state.duration_ms
     };
@@ -148,12 +157,12 @@ function openRecResumeStep() {
     if (typeof timelineRefreshSchedule === 'function') timelineRefreshSchedule(0);
   }
 }
-// The muxer closed the file this entry stands for. The block stays on the timeline, frozen at the moment it was
-// seen closed, until the published recording of the same start is listed (or a minute has passed), and a timeline
-// refresh is asked for meanwhile. Without this the block would vanish for the seconds publication takes.
+// The muxer closed the file this entry stands for. The block stays on the timeline as it was drawn (blue, with the
+// head unit now part of it) until the published recording of the same start is listed (or a minute has passed), and a
+// timeline refresh is asked for meanwhile. Without this the block would vanish for the seconds publication takes. Its
+// snapshot is gone, so a click on it is held (openRecHoldClosing) until the recording is listed.
 function openRecClose(entry) {
   openRecEntries.delete(entry.camera_id);
-  entry.end_time = new Date().toISOString();
   entry.closing = true;
   const now = Date.now();
   openRecClosing.push({ entry, until: now + OPEN_REC_CLOSING_MS, nudgeAt: now + OPEN_REC_NUDGE_FIRST_MS });
@@ -191,16 +200,17 @@ function openRecLagged(time) {
   currentTimePosition = limit;
   return new Date(limit);
 }
-// The parts of the open blocks a viewer cannot play yet, as {camera_id, start, end} in milliseconds. A running file can be
-// played up to OPEN_REC_LAG_S before the end of its latest snapshot; the rest is amber on the timeline. A file that has
-// just been closed has no snapshot any more and its published recording is not listed yet, so all of it counts.
+// The parts of the open blocks a viewer cannot play yet, as {camera_id, start, end} in milliseconds: for each running
+// file, the unit that holds the end of its newest snapshot (the recording head). A file that has just been closed has
+// none; clicks on it are held instead.
 function openRecUnplayableSpans() {
   const spans = [];
   timelineSegments.forEach(segment => {
-    if (!segment.in_progress) return;
+    if (!segment.in_progress || segment.closing) return;
     const start = Date.parse(segment.start_time), end = Date.parse(segment.end_time);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-    const from = segment.closing || !(segment.open_duration_ms > 0) ? start : Math.max(start, start + segment.open_duration_ms - OPEN_REC_LAG_S * 1000);
+    const duration = segment.open_duration_ms > 0 ? segment.open_duration_ms : 0;
+    const from = start + Math.floor(duration / OPEN_REC_UNIT_MS) * OPEN_REC_UNIT_MS;
     if (end > from) spans.push({ camera_id: segment.camera_id, start: from, end });
   });
   return spans;
@@ -229,6 +239,28 @@ function openRecCanRestart() {
 function openRecPlayingOpen() {
   return isPlaying && videoPlayers.some(video => video && !video.paused && openRecSourceOf(video));
 }
+// A click on the block of a file that has just been closed: its snapshot is gone and the published recording is not
+// listed yet. The seek is not made now; the hand-off that follows a rotation makes it when the recording is listed,
+// and gives up if the viewer seeks elsewhere first.
+function openRecHoldClosing(time) {
+  const ms = time && typeof time.getTime === 'function' ? time.getTime() : NaN;
+  const cameras = getOrderedSelectedCameras();
+  if (!Number.isFinite(ms) || cameras.length !== 1) return false;
+  const camera = cameras[0];
+  const held = openRecClosing.some(item => item.entry.camera_id === camera && timelineSegments.includes(item.entry)
+    && Date.parse(item.entry.start_time) <= ms && ms < Date.parse(item.entry.end_time));
+  if (!held) return false;
+  const published = timelineSegments.some(segment => !segment.in_progress && segment.camera_id === camera
+    && Date.parse(segment.start_time) <= ms && ms < Date.parse(segment.end_time));
+  if (published) return false;
+  const now = Date.now();
+  openRecResume = { camera, time: ms, seek: lastSeekTime, list: timelineSegments, until: now + OPEN_REC_RESUME_MS, nudgeAt: now + OPEN_REC_NUDGE_FIRST_MS };
+  return true;
+}
+seekToTime = function (time) {
+  if (openRecHoldClosing(time)) return true;
+  return openRecOriginalSeekToTime.apply(this, arguments);
+};
 performSeek = function (time, generation = seekGeneration, ...rest) {
   const target = openRecLagged(time);
   openRecWant = target && typeof target.getTime === 'function' ? { ms: target.getTime(), generation } : null;
@@ -249,14 +281,6 @@ async function openRecPollOnce() {
   } finally {
     openRecBusy = false;
   }
-}
-// The open block ends now. Only the canvas is redrawn.
-function openRecExtend() {
-  if (!openRecEntries.size) return false;
-  const end = new Date().toISOString();
-  openRecEntries.forEach(entry => { entry.end_time = end; });
-  renderTimeline();
-  return true;
 }
 function openRecStillCurrent(video, index, generation) {
   return generation === seekGeneration && videoPlayers[index] === video && isPlaying;
@@ -400,10 +424,6 @@ function openRecTick() {
   if (now - openRecLastState >= (openRecPlayingOpen() ? OPEN_REC_STATE_PLAYING_MS : OPEN_REC_STATE_MS)) {
     openRecLastState = now;
     openRecPollOnce().catch(() => {});
-  }
-  if (now - openRecLastEnd >= OPEN_REC_END_MS && document.visibilityState === 'visible') {
-    openRecLastEnd = now;
-    openRecExtend();
   }
   videoPlayers.forEach((video, index) => { if (video) { openRecTrack(video); openRecWatch(video, index); } });
   openRecResumeStep();

@@ -83,10 +83,10 @@ function harness() {
   for (const file of ['web/static/js/playback-state.js', 'web/static/js/playback-seek-session.js', 'web/static/js/timeline-refresh.js', 'web/static/js/playback-open-recording.js']) vm.runInContext(read(file), context, { filename: file });
   const run = code => vm.runInContext(code, context);
   const seeks = [];
-  context.seekToTime = time => { seeks.push(time.getTime()); return true; };
-  context.__perform = (time, generation) => { performed.push([time.getTime(), generation]); };
+  context.__seek = time => { seeks.push(time.getTime()); return true; };
+  context.__perform = (time, generation, preferred) => { performed.push(preferred === undefined ? [time.getTime(), generation] : [time.getTime(), generation, preferred]); };
   context.__toggle = () => { toggles.push(1); };
-  run('openRecOriginalPerformSeek = __perform; openRecOriginalToggle = __toggle');
+  run('openRecOriginalPerformSeek = __perform; openRecOriginalToggle = __toggle; openRecOriginalSeekToTime = __seek');
   run('selectedCameras = ["a"]; allCameras = [{id:"a",name:"Front"}]; currentDate = new Date();');
   const cell = new Cell();
   const watch = (video, { frags = 50, current = 98, playing = true } = {}) => {
@@ -182,7 +182,7 @@ async function main() {
     assert.deepEqual(h.segments(), []);
   }
 
-  // A normal load replaces the list: the entries are forgotten and polled again at once. The block is moved to now.
+  // A normal load replaces the list: the entries are forgotten and polled again at once.
   {
     const h = harness();
     h.page.states.a = () => reply(200, open('id_open1', 50));
@@ -192,12 +192,59 @@ async function main() {
     assert.equal(h.run('openRecEntries.size'), 0);
     await settleN(4);
     assert.equal(h.segments().length, 1);
-    const before = h.segments()[0].end_time, renders = h.renders();
+  }
+
+  // The block is drawn in whole ten second units from the start of the file and does not follow the clock: it ends at the
+  // end of the unit that holds the end of the snapshot, and moves on only when the duration crosses a unit boundary.
+  {
+    const h = harness();
+    const base = Date.parse(STARTED), endOf = () => Date.parse(h.segments()[0].end_time);
+    h.page.states.a = () => reply(200, open('id_open1', 50));
+    await h.poll();
+    assert.equal(endOf(), base + 110000, '100 s of snapshot: the unit from 100 s to 110 s');
+    const renders = h.renders();
     await new Promise(resolve => setTimeout(resolve, 5));
-    h.run('openRecLastEnd = 0; openRecLastState = Date.now() + 1e9');
+    h.suppressPolling();
     h.context.openRecTick();
-    assert.ok(Date.parse(h.segments()[0].end_time) >= Date.parse(before));
-    assert.equal(h.renders(), renders + 1);
+    assert.equal(endOf(), base + 110000, 'time passing changes nothing');
+    assert.equal(h.renders(), renders);
+    h.page.states.a = () => reply(200, open('id_open1', 54));
+    await h.poll();
+    assert.equal(endOf(), base + 110000, '108 s: still the same unit');
+    h.page.states.a = () => reply(200, open('id_open1', 55));
+    await h.poll();
+    assert.equal(endOf(), base + 120000, '110 s: the next unit');
+    h.page.states.a = () => reply(200, open('id_open1', 1));
+    h.run('timelineSegments = []; openRecEntries.clear()');
+    await h.poll();
+    assert.equal(endOf(), base + 10000, '2 s: the first unit');
+  }
+
+  // A click on the block of a file that has just been closed is held and made when the published recording is listed.
+  {
+    const h = harness();
+    const base = Date.parse(STARTED);
+    h.page.states.a = () => reply(200, open('id_open1', 20));
+    await h.poll(); h.suppressPolling();
+    h.page.states.a = () => reply(200, open('id_open2', 3));
+    await h.poll();
+    assert.deepEqual(h.segments().map(segment => !!segment.closing), [true, false]);
+    h.run('lastSeekTime = 1');
+    assert.equal(h.context.seekToTime(new Date(base + 20000)), true);
+    assert.deepEqual(h.seeks, [], 'not made yet');
+    assert.equal(h.run('openRecResume.time'), base + 20000);
+    h.context.openRecTick();
+    assert.deepEqual(h.seeks, [], 'the recording is not listed yet');
+    h.run('timelineSegments.push({camera_id:\"a\",camera_name:\"Front\",start_time:\"' + STARTED + '\",end_time:\"' + new Date(base + 60000).toISOString() + '\",file_path:\"/recordings/a/20261110/x.mp4\",size:1})');
+    h.context.openRecTick();
+    assert.deepEqual(h.seeks, [base + 20000], 'made when it is listed');
+    // The viewer seeks elsewhere first: the held click is dropped.
+    h.seeks.length = 0;
+    h.run('timelineSegments = timelineSegments.filter(segment => segment.in_progress); openRecResume = null');
+    h.context.seekToTime(new Date(base + 30000));
+    h.run('lastSeekTime = 2');
+    h.context.openRecTick();
+    assert.equal(h.run('openRecResume'), null);
   }
 
   // The published-segment refresh keeps the entries it did not ask for.
@@ -510,6 +557,8 @@ async function main() {
     assert.equal(h.run('currentTimePosition'), null);
     h.context.performSeek(new Date(base + 98000), 7);
     assert.deepEqual(h.performed.pop(), [base + 90000, 7]);
+    h.context.performSeek(new Date(base + 98000), 5, '/recordings/a/20261110/next.mp4');
+    assert.deepEqual(h.performed.pop(), [base + 90000, 5, '/recordings/a/20261110/next.mp4'], 'the chunk the continuation named is passed on');
     h.run('timelineSegments[0].end_time = new Date(' + (base + 95000) + ').toISOString()');
     assert.deepEqual(seekAt(98), [base + 98000, 0], 'a time after the block is left alone');
     h.run('timelineSegments[0].end_time = new Date().toISOString(); allCameras = [{id:"a",name:"Front"},{id:"b",name:"Back"}]; selectedCameras = ["a","b"]');
