@@ -29,6 +29,18 @@ func recoverStampedTemporary(ctx context.Context,cameraDir,path string,validate 
  return publishStampedLeasedWith(ctx,lease,path,cameraDir,start,end,label,true,validate)
 }
 
+// isStampedTemporaryName reports whether name has the shape recoverStampedTemporary owns: a direct,
+// timestamp-prefixed .mp4.tmp file. Camera removal uses it to tell the unrecovered partial of a killed
+// recording from an unknown file. It checks the name only; the caller still requires a regular file.
+func isStampedTemporaryName(name string) bool {
+ if !strings.HasSuffix(name,".mp4.tmp") || len(name)<25 || name[15]!='_' {return false}
+ if _,err:=time.ParseInLocation(stampTimeLayout,name[:15],time.UTC);err!=nil {return false}
+ label:=strings.TrimSuffix(name[16:],".mp4.tmp")
+ if _,err:=parseStampedName(strings.TrimSuffix(name,".tmp"));err==nil {label=strings.TrimSuffix(strings.TrimSuffix(name,".tmp")[33:],".mp4")}
+ label=strings.TrimSuffix(label,"_partial")
+ return stampedLabelValid(label)
+}
+
 func recoverStampedCameraTemps(ctx context.Context,cameraDir string,validate func(context.Context,string) error) error {
  files,err:=filepath.Glob(filepath.Join(cameraDir,"*.tmp"));if err!=nil {return err}
  var failures error
