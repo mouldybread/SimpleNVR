@@ -4,7 +4,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 // A browser may report only the part of an open snapshot it has read when the metadata is ready (Firefox: the first
 // megabyte, 6 s of a 50 s snapshot). The seek has entered the file before the end of that part; the open recording
 // script moves on to the position the seek wanted once the duration has grown, and gives up after a few seconds.
-// The same file covers the Play button after playback stopped with a time still selected.
+// The same file covers the Play button after playback ran dry inside the open block.
 const STARTED = '2026-11-10T12:00:00.000Z', base = Date.parse(STARTED);
 const SNAPSHOT = '/api/recordings/open/id_open1/snapshot.mp4?frags=25';
 
@@ -122,9 +122,10 @@ async function main() {
     assert.equal(h.run('openRecWant.ms'), base + 40000);
   }
 
-  // Play after playback stopped with a time still selected starts again from that time, in a published recording as well
-  // as in the open one; with no recording at the time it is left to the page, which asks for a time.
-  for (const [name, at, expectSeek] of [['open block', 20, true], ['published recording', -300, true], ['no recording at the time', -900, false]]) {
+  // Play after playback ran dry starts again from the selected time inside the open block. In a published recording the
+  // page asks for a new selection after a media error on purpose, and with no recording at the time it asks as well; both
+  // are left to the page.
+  for (const [name, at, expectSeek] of [['open block', 20, true], ['published recording', -300, false], ['no recording at the time', -900, false]]) {
     const h = harness();
     const calls = [], original = [];
     h.context.seekToTime = time => { calls.push(time.getTime()); return true; };

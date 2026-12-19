@@ -2,7 +2,7 @@ name: Firefox playback acceptance
 
 # Real Firefox against the real app container and a live synthetic camera (issue 53): seeking into the file that is
 # being written, playback across the swap to a newer snapshot and the rotation to the next file, Play after a failed
-# load, and the timeline staying whole. See tests/firefox/run.py. Separate from the required checks.
+# load, a real click on the zoomed timeline, and the timeline staying whole. See tests/firefox/run.py. Separate from the required checks.
 
 on:
   pull_request:
@@ -47,8 +47,11 @@ jobs:
           printf 'paths:\n  all_others:\n' > mediamtx-firefox.yml
           ./mediamtx mediamtx-firefox.yml > mediamtx.log 2>&1 &
           sleep 2
+          # The frame number is burned into the top left corner as 24 black or white blocks of 16 px (least significant
+          # bit first) and a white block 25, so the test can read the footage back from the decoded picture.
+          printf '%s\n' "[0:v]split[a][b];[b]crop=400:16:0:0,format=gray,geq=lum='255*if(eq(floor(X/16),24),1,mod(floor(N/pow(2,floor(X/16))),2))'[s];[a][s]overlay=0:0,format=yuv420p[out]" > overlay.fc
           ffmpeg -hide_banner -loglevel error -re -f lavfi -i 'testsrc2=size=1280x720:rate=15,noise=alls=20:allf=t' \
-            -c:v libx264 -pix_fmt yuv420p -preset ultrafast -tune zerolatency \
+            -filter_complex "$(cat overlay.fc)" -map '[out]' -c:v libx264 -pix_fmt yuv420p -preset ultrafast -tune zerolatency \
             -b:v 2M -maxrate 2M -bufsize 2M -g 30 -keyint_min 30 -sc_threshold 0 \
             -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/cam > publisher.log 2>&1 &
           ready=0

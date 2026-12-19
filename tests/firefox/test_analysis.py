@@ -63,6 +63,42 @@ class Settle(unittest.TestCase):
         self.assertIsNone(A.settle_time(s, 0, 5_000_000))
 
 
+def frame(t, n, **kw):
+    f = {'t': t, 'n': n, 'v': 1, 'abs': 1_000_000 + (n or 0) * 1000 / 15, 'paused': False, 'ended': False, 'seeking': False, 'src': '/x'}
+    f.update(kw)
+    return f
+
+
+class Frames(unittest.TestCase):
+    def test_steady_footage_has_no_jump(self):
+        frames = [frame(i * 250, int(i * 250 * 15 / 1000)) for i in range(40)]
+        self.assertEqual(A.frame_jumps(frames, []), [])
+
+    def test_repeated_footage_is_found_even_when_the_timestamps_agree(self):
+        frames = [frame(i * 250, int(i * 250 * 15 / 1000)) for i in range(20)]
+        frames += [frame(5000 + i * 250, int(i * 250 * 15 / 1000) + 10, abs=1_000_000 + (5000 + i * 250)) for i in range(20)]
+        jumps = A.frame_jumps(frames, [])
+        self.assertEqual(len(jumps), 1)
+        self.assertEqual((jumps[0]['direction'], jumps[0]['explained']), ('back', False))
+
+    def test_skipped_second_after_a_source_change_is_explained_but_found(self):
+        frames = [frame(i * 250, int(i * 250 * 15 / 1000)) for i in range(20)]
+        frames += [frame(5000 + i * 250, int((5000 + i * 250) * 15 / 1000) + 15) for i in range(20)]
+        jumps = A.frame_jumps(frames, [{'t': 4900, 'kind': 'SET src'}])
+        self.assertEqual(len(jumps), 1)
+        self.assertTrue(jumps[0]['explained'])
+        self.assertAlmostEqual(jumps[0]['seconds'], 1.0, places=1)
+
+    def test_frames_that_could_not_be_read_are_left_out(self):
+        frames = [frame(i * 250, None) for i in range(10)]
+        self.assertEqual(A.frame_jumps(frames, []), [])
+        self.assertIsNone(A.content_offset_spread(frames))
+
+    def test_offset_spread(self):
+        frames = [frame(0, 0), frame(250, 4, abs=1_000_000 + 4 * 1000 / 15 + 1500)]
+        self.assertAlmostEqual(A.content_offset_spread(frames), 1500, places=0)
+
+
 class Coverage(unittest.TestCase):
     def snap(self, t, *segments):
         return {'t': t, 'segments': [{'camera': 'a', 'start': s, 'end': e, 'open': False, 'closing': False, 'file': 'f'} for s, e in segments]}

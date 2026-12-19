@@ -36,6 +36,23 @@
     ['showError', 'showWarning', 'showInfo', 'playbackError'].forEach(n => { const f = window[n]; if (typeof f !== 'function') return;
       window[n] = function () { ev('MESSAGE ' + n, { text: arguments[0] }); return f.apply(this, arguments); }; });
   };
+  // The test camera burns the number of each frame into the top left corner: 24 blocks of 16 px, black or white, least
+  // significant bit first, and a 25th block that is white when a number is there. Reading it back from the decoded
+  // picture shows footage that is repeated or skipped whatever the file names and timestamps say.
+  const strip = document.createElement('canvas'); strip.width = 400; strip.height = 16;
+  const stripContext = strip.getContext('2d', { willReadFrequently: true });
+  const frameNumber = v => {
+    try {
+      if (v.readyState < 2 || !v.videoWidth) return null;
+      stripContext.drawImage(v, 0, 0, 400, 16, 0, 0, 400, 16);
+      const data = stripContext.getImageData(0, 0, 400, 16).data;
+      const bit = i => { const o = (8 * 400 + i * 16 + 8) * 4; return (0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2]) > 128 ? 1 : 0; };
+      if (!bit(24)) return null;
+      let n = 0;
+      for (let i = 0; i < 24; i++) n += bit(i) * Math.pow(2, i);
+      return n;
+    } catch (e) { return null; }
+  };
   const snapshotOf = v => ({ v: vid(v), src: v.currentSrc || v.getAttribute('src') || '', ct: v.currentTime, dur: v.duration, abs: absOf(v), paused: v.paused, ended: v.ended,
     seeking: v.seeking, ready: v.readyState, err: v.error ? v.error.code : null });
   setInterval(() => {
@@ -45,6 +62,13 @@
     P.samples.push({ t: now(), playing: typeof isPlaying !== 'undefined' ? isPlaying : null, video: v ? snapshotOf(v) : null });
     if (P.samples.length > 60000) P.samples.shift();
   }, 100);
+  P.frames = [];
+  setInterval(() => {
+    const v = [...document.querySelectorAll('video')].find(x => x.style.display !== 'none' && (x.currentSrc || x.getAttribute('src')));
+    if (!v || v.paused) return;
+    P.frames.push({ t: now(), n: frameNumber(v), v: vid(v), abs: absOf(v), paused: v.paused, ended: v.ended, seeking: v.seeking, src: v.currentSrc || '' });
+    if (P.frames.length > 20000) P.frames.shift();
+  }, 250);
   setInterval(() => {
     P.timeline.push({ t: now(), segments: segs().map(s => ({ camera: s.camera_id, start: Date.parse(s.start_time), end: Date.parse(s.end_time), open: !!s.in_progress, closing: !!s.closing, file: s.file_path })) });
     if (P.timeline.length > 5000) P.timeline.shift();

@@ -137,6 +137,22 @@ def coverage_lost(timeline, tolerance_ms=3000):
     return out
 
 
+def frame_jumps(frames, events, fps=15, threshold_ms=700, window_ms=1500):
+    """The same judgement on the footage itself: the frame number read back from the picture (see probe.js) stands in
+    for the position, so footage that is repeated or skipped is found whatever the file timestamps say."""
+    samples = [{'t': f['t'], 'video': {'abs': f['n'] * 1000.0 / fps, 'paused': f['paused'], 'ended': f['ended'],
+                                       'seeking': f['seeking'], 'src': f.get('src', '')}} for f in frames if f.get('n') is not None]
+    return detect_jumps(samples, events, threshold_ms, window_ms, max_gap_ms=1500)
+
+
+def content_offset_spread(frames, fps=15):
+    """How far the file timestamps drift from the footage: the largest minus the smallest of (timeline position minus
+    footage time) over the frames read. The files are stamped to the second, so a little is normal."""
+    offsets = [f['abs'] - f['n'] * 1000.0 / fps for f in frames
+               if f.get('n') is not None and f.get('abs') is not None and not f['paused'] and not f['ended'] and not f['seeking']]
+    return (max(offsets) - min(offsets)) if offsets else None
+
+
 def messages(events, kinds=('MESSAGE playbackError', 'MESSAGE showError')):
     return [e for e in events if e['kind'] in kinds]
 

@@ -3,13 +3,16 @@
 
 Real app container, real Firefox (Playwright), a live synthetic camera recorded in the hybrid format with 60 second
 files. Nothing the page does is replaced; the only injected fault is an aborted media request in the failure
-scenario. A probe in the page (probe.js) records what the picture does and tests/firefox/analysis.py judges it.
+scenario. A probe in the page (probe.js) records what the picture does and tests/firefox/analysis.py judges it. The
+test camera burns a frame counter into the picture, which the probe reads back, so repeated or skipped footage is
+found from the footage itself and not only from file names and timestamps.
 
 Scenarios, each from something seen by hand in Firefox:
   codec      the browser can decode the recorded H.264 at all (no point going on if it cannot)
   seek       a seek into the open file lands where it was asked, soon, and keeps playing (the partial duration bug)
   sustained  playback across the swap to a newer snapshot and the rotation to the next file, without a jump,
              a long stall, an error message, or the picture ending
+  click      a real mouse click on the zoomed timeline, inside the block being written, lands where it was clicked
   failure    after a failed load, Play starts again from the selected time (not "select a recording time")
   timeline   footage that was listed on the timeline stays listed while files open, close and are published
 
@@ -36,6 +39,9 @@ CAM_ID = 'id_firefox'
 USER = 'ci-firefox'
 SEGMENT_SECONDS = 60
 FRESH_MIN_MS, FRESH_MAX_MS = 38000, 46000
+FPS = 15
+MAX_FOOTAGE_JUMP_S = 1.0
+MAX_OFFSET_SPREAD_MS = 3000
 PROBE = Path(__file__).with_name('probe.js')
 
 checks = []
@@ -134,7 +140,7 @@ class Ctx:
         raise AssertionError('no open file of %d to %d seconds appeared in %d s' % (FRESH_MIN_MS // 1000, FRESH_MAX_MS // 1000, timeout))
 
     async def data(self, since):
-        return await self.page.evaluate('t => ({samples: __probe.samples.filter(s => s.t >= t), events: __probe.events.filter(e => e.t >= t)})', since)
+        return await self.page.evaluate('t => ({samples: __probe.samples.filter(s => s.t >= t), events: __probe.events.filter(e => e.t >= t), frames: __probe.frames.filter(f => f.t >= t)})', since)
 
     async def page_value(self, expression):
         return await self.page.evaluate(expression)
@@ -175,7 +181,15 @@ def judge_run(label, d, t_from, t_to, max_stall_ms, max_jump_s=2.0, min_ratio=0.
     check(label + ': picture advanced with the clock (%.2f, at least %.2f)' % (ratio, min_ratio), ratio >= min_ratio, '%d ms of picture in %d ms' % (media, clock))
     check(label + ': no play() rejection', not A.rejected_plays(events), A.rejected_plays(events)[:2])
     check(label + ': no error message shown', not A.messages(events), [m.get('text') for m in A.messages(events)][:3])
-    return {'jumps': jumps, 'stalls': A.stalls(span), 'ratio': round(ratio, 3)}
+    frames = [f for f in d['frames'] if t_from <= f['t'] <= t_to and f['n'] is not None]
+    expected = (t_to - t_from) / 250
+    check(label + ': the frame counter was read from the picture (%d of about %d)' % (len(frames), expected), len(frames) >= 0.5 * expected)
+    footage = A.frame_jumps(frames, events, FPS)
+    check(label + ': no footage repeated or skipped without a cause', not [j for j in footage if not j['explained']], [j for j in footage if not j['explained']][:3])
+    check(label + ': no footage repeated or skipped over %.1f s' % MAX_FOOTAGE_JUMP_S, not [j for j in footage if abs(j['seconds']) > MAX_FOOTAGE_JUMP_S], [j for j in footage if abs(j['seconds']) > MAX_FOOTAGE_JUMP_S][:3])
+    spread = A.content_offset_spread(frames, FPS)
+    check(label + ': file timestamps agree with the footage within %d ms (spread %s)' % (MAX_OFFSET_SPREAD_MS, None if spread is None else round(spread)), spread is not None and spread <= MAX_OFFSET_SPREAD_MS)
+    return {'jumps': jumps, 'footage_jumps': footage, 'stalls': A.stalls(span), 'ratio': round(ratio, 3)}
 
 
 # ---------------------------------------------------------------- scenarios
@@ -204,7 +218,6 @@ async def scenario_seek(ctx):
     quality = await ctx.page.evaluate('() => { const v = [...document.querySelectorAll("video")].find(x => x.style.display !== "none"); const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null; return q ? {total: q.totalVideoFrames, dropped: q.droppedVideoFrames} : null; }')
     measurements['seek_frames'] = quality
     check('seek: Firefox decoded frames', bool(quality and quality['total'] > 0), quality)
-    d = await ctx.data(t0)
     check('seek: ended on a playing page', await ctx.page_value('isPlaying') is True)
 
 
@@ -275,6 +288,46 @@ async def scenario_failure(ctx):
     check('failure: the page is playing again', await ctx.page_value('isPlaying') is True)
 
 
+async def scenario_click(ctx):
+    """The whole way a viewer does it: wheel over the timeline to zoom in on the open block, then click in it."""
+    state = await ctx.wait_fresh_file()
+    target = started_ms(state) + 20000
+    where = '''ms => { const r = document.getElementById('timeline-canvas').getBoundingClientRect(); const v = timelineViewport();
+        return {x: r.left + TimelineGeometry.fractionAt(ms, v) * r.width, y: r.top + r.height * 0.8, zoom: timelineZoomLevel, left: r.left, right: r.right,
+                secondsPerPixel: (v.end - v.start) / 1000 / r.width}; }'''
+    point = await ctx.page.evaluate(where, target)
+    for _ in range(20):
+        if point['zoom'] >= 24:
+            break
+        await ctx.page.mouse.move(point['x'], point['y'])
+        await ctx.page.mouse.wheel(0, -120)
+        await asyncio.sleep(0.05)
+        point = await ctx.page.evaluate(where, target)
+    measurements['click_seconds_per_pixel'] = round(point['secondsPerPixel'], 2)
+    check('click: the wheel zoomed the timeline in (zoom %s, %.1f s per pixel)' % (point['zoom'], point['secondsPerPixel']), point['zoom'] >= 24)
+    check('click: the target is inside the canvas', point['left'] < point['x'] < point['right'], point)
+    t0 = await ctx.now()
+    await ctx.page.mouse.move(point['x'], point['y'])
+    await ctx.page.mouse.click(point['x'], point['y'])
+    requested = None
+    for _ in range(20):
+        await asyncio.sleep(0.25)
+        found = [e for e in (await ctx.data(t0))['events'] if e['kind'] == 'seekToTime']
+        if found:
+            requested = found[0]
+            break
+    if not check('click: the click asked the page to seek', requested is not None):
+        return
+    allowed = max(4000, 2.5 * point['secondsPerPixel'] * 1000)
+    check('click: the time asked for is within %d ms of the point clicked (off by %d ms)' % (allowed, abs(requested['ms'] - target)), abs(requested['ms'] - target) <= allowed)
+    settled = await ctx.settle(requested['t'], requested['ms'])
+    check('click: playback started where the click was within 4 s (settled in %s ms)' % (None if settled is None else round(settled)), settled is not None and settled <= 4000)
+    await asyncio.sleep(8)
+    t1 = await ctx.now()
+    if settled is not None:
+        judge_run('click', await ctx.data(t0), requested['t'] + settled, t1, max_stall_ms=2500)
+
+
 def scenario_timeline(timeline):
     lost = A.coverage_lost(timeline)
     check('timeline: listed footage stayed listed (%d snapshots)' % len(timeline), not lost, lost[:3])
@@ -316,17 +369,18 @@ async def run(args):
             await page.evaluate('__probe.install()')
             ctx = Ctx(page, context.request, origin, evidence)
             if await scenario_codec(ctx):
-                for scenario in (scenario_seek, scenario_sustained, scenario_failure):
+                for scenario in (scenario_seek, scenario_sustained, scenario_failure, scenario_click):
                     try:
                         await scenario(ctx)
                     except BaseException as error:  # a scenario that breaks is a failure, and the others still run
                         check(scenario.__name__ + ' ran to the end', False, type(error).__name__ + ': ' + str(error)[:400])
                         traceback.print_exc()
                         await page.screenshot(path=str(evidence / (scenario.__name__ + '-failure.png')))
-                dump = await page.evaluate('({events: __probe.events, samples: __probe.samples, timeline: __probe.timeline})')
+                dump = await page.evaluate('({events: __probe.events, samples: __probe.samples, timeline: __probe.timeline, frames: __probe.frames})')
                 scenario_timeline(dump['timeline'])
                 (evidence / 'probe-events.json').write_text(json.dumps(dump['events']))
                 (evidence / 'probe-samples.json').write_text(json.dumps(dump['samples'][::2]))
+                (evidence / 'probe-frames.json').write_text(json.dumps(dump['frames']))
             else:
                 check('the remaining scenarios were skipped because the browser cannot decode H.264', False)
             check('no page error', not errors, errors[:3])

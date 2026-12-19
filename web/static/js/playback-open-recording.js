@@ -16,7 +16,7 @@
 //   - keeps the block of a file that has just been closed on the timeline until the published recording is listed,
 //     so it does not vanish for the seconds the publication and the next timeline refresh take;
 //   - starts a seek into the open block already 10 s behind the end of the snapshot, so playback does not begin at
-//     the very end and jump back, and lets the Play button restart playback from the selected time after it stopped;
+//     the very end and jump back, and lets the Play button restart playback inside the open block after it ran dry;
 //   - remembers where a seek wanted to start and, when a browser reported only part of the snapshot's duration when
 //     its metadata was ready (Firefox), moves on to that position once the duration has grown.
 // None of its requests renews the login session: the server serves everything under /api/recordings/open/
@@ -187,15 +187,15 @@ function openRecLagged(time) {
   currentTimePosition = limit;
   return new Date(limit);
 }
-// Play after playback stopped (it ran dry, or a failure stopped it) with a time still selected: start again from the
-// position that is still selected. The page's own Play button says "Select a recording time" in that state, which is
-// wrong while a time is selected and listed on the timeline.
+// Play after playback ran dry inside the open block: start again from the position that is still selected. Only the
+// open block: after a media error in a published recording the page asks for a new selection on purpose (the browser
+// acceptance run checks that), and this must not undo it.
 function openRecCanRestart() {
   if (isPlaying || !Number.isFinite(currentTimePosition)) return false;
   const sessions = videoPlayers.filter(Boolean).map(video => playbackSessions.get(video)).filter(session => session && session.valid());
   if (sessions.length || mediaCleanups.length || pendingVideoTimeouts.length || seekTimeoutId !== null) return false;
   const cameras = getOrderedSelectedCameras();
-  return timelineSegments.some(segment => cameras.includes(segment.camera_id)
+  return timelineSegments.some(segment => segment.in_progress && cameras.includes(segment.camera_id)
     && currentTimePosition >= Date.parse(segment.start_time) && currentTimePosition <= Date.parse(segment.end_time));
 }
 function openRecPlayingOpen() {
