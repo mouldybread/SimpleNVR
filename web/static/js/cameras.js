@@ -322,7 +322,7 @@ function removeCamera(cameraId) {
         .catch(error => {
             console.error('Error removing camera:', error);
             const status = Number.isInteger(responseStatus) ? ` (HTTP ${responseStatus})` : '';
-            showError(`Camera-removal outcome could not be verified${status}. The displayed camera row may be stale: camera registration or recordings may already have changed. Refresh and review current state before retrying. No automatic retry was made.`);
+            const refused = responseStatus === 409 ? ' A 409 usually means the camera folder holds files removal will not delete, such as leftover .mp4.tmp files from an interrupted recording.' : ''; showError(`Camera-removal outcome could not be verified${status}.${refused} The displayed camera row may be stale: camera registration or recordings may already have changed. Refresh and review current state before retrying. No automatic retry was made.`);
         });
     } else {
         button.textContent = 'Click Again to Confirm';

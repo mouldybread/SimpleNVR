@@ -399,6 +399,9 @@ func TestKeyIsAskedForAtEveryHandshake(t *testing.T) {
 	ts := startTestServer(t, func(c *Config) {
 		c.KeySource = source
 		c.AllowPlaintext = false
+		// One connection stays open and the refused one may still hold its slot when the
+		// next client dials, so two slots are not enough.
+		c.MaxClients = 4
 	})
 	nc := ts.handshakeOK(t, testKey(7))
 	nc.sendMsg(t, &proto.HelloRequest{ClientInfo: "test", APIVersionMajor: 1, APIVersionMinor: 10})

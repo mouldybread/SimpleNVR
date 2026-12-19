@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <style>
+    .r { fill: none; stroke: #162540; stroke-width: 2.5 }
+    .d { fill: #162540 }
+    @media (prefers-color-scheme: dark) { .r { stroke: #e8ebf1 } .d { fill: #e8ebf1 } }
+  </style>
+  <circle class="r" cx="12" cy="12" r="9.5"/>
+  <circle class="d" cx="12" cy="12" r="3"/>
+</svg>
