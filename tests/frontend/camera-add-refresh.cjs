@@ -45,15 +45,17 @@ function harness({ main = true, modal = true, known = ['a', 'b'], selected = ['a
   };
   const context = vm.createContext(sandbox);
   const run = code => vm.runInContext(code, context);
+  // Arrays made inside the context have its own Array.prototype, which strict deepEqual rejects: read them as JSON.
+  const read = expression => JSON.parse(run('JSON.stringify(' + expression + ')'));
   run('var cameraLoadVersion = 0, allCameras = [], selectedCameras = [], gridLayout = 0;');
   for (const file of ['web/static/js/cameras.js', 'web/static/js/playback-camera-date.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
   run('allCameras = ' + JSON.stringify(known.map(id => ({ id, name: 'Cam ' + id }))) + '; selectedCameras = ' + JSON.stringify(selected) + ';');
   context.setupForms();
   return {
-    lists, forms, messages, stored, requests, answer, run,
+    lists, forms, messages, stored, requests, answer, run, read,
     errors: () => messages.filter(message => message[0] === 'error' || message[0] === 'playback'),
     submit: async name => { forms[name].onsubmit({ preventDefault() {} }); await settle(); },
-    selected: () => run('selectedCameras'),
+    selected: () => read('selectedCameras'),
     saved: () => JSON.parse(stored.selectedCameras)
   };
 }
@@ -110,7 +112,7 @@ for (const [name, form] of [['the add-camera form', 'add-camera-form'], ['the go
   });
 }
 
-test('a camera the viewer deselected earlier is not selected again', async () => {
+test('a new camera is selected even when another camera was deselected earlier', async () => {
   const h = harness({ known: ['a', 'b'], selected: ['a'], saved: ['a'] });
   await h.submit('add-camera-form');
   assert.deepEqual(h.selected(), ['a', 'c']);
@@ -118,9 +120,8 @@ test('a camera the viewer deselected earlier is not selected again', async () =>
 
 test('loading the timeline cameras without the option keeps the saved selection', async () => {
   const h = harness();
-  await h.context_load;
   h.run('loadTimelineCameras()');
   await settle();
   assert.deepEqual(h.selected(), ['a', 'b']);
-  assert.deepEqual(h.run('allCameras.map(cam => cam.id)'), ['a', 'b', 'c']);
+  assert.deepEqual(h.read('allCameras.map(cam => cam.id)'), ['a', 'b', 'c']);
 });
