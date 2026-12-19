@@ -4,6 +4,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 // A browser may report only the part of an open snapshot it has read when the metadata is ready (Firefox: the first
 // megabyte, 6 s of a 50 s snapshot). The seek has entered the file before the end of that part; the open recording
 // script moves on to the position the seek wanted once the duration has grown, and gives up after a few seconds.
+// The same file covers the Play button after playback stopped with a time still selected.
 const STARTED = '2026-11-10T12:00:00.000Z', base = Date.parse(STARTED);
 const SNAPSHOT = '/api/recordings/open/id_open1/snapshot.mp4?frags=25';
 
@@ -119,6 +120,22 @@ async function main() {
     h.context.performSeek(new Date(base + 48000), 4);
     assert.equal(h.run('openRecWant.generation'), 4);
     assert.equal(h.run('openRecWant.ms'), base + 40000);
+  }
+
+  // Play after playback stopped with a time still selected starts again from that time, in a published recording as well
+  // as in the open one; with no recording at the time it is left to the page, which asks for a time.
+  for (const [name, at, expectSeek] of [['open block', 20, true], ['published recording', -300, true], ['no recording at the time', -900, false]]) {
+    const h = harness();
+    const calls = [], original = [];
+    h.context.seekToTime = time => { calls.push(time.getTime()); return true; };
+    h.context.__toggle = () => { original.push(1); };
+    h.run('openRecOriginalToggle = __toggle');
+    h.run('timelineSegments.push({camera_id:"a",start_time:"' + new Date(base - 600000).toISOString() + '",end_time:"' + new Date(base - 120000).toISOString() + '",file_path:"/recordings/a/20261110/old.mp4",size:1})');
+    h.run('isPlaying = false; videoPlayers = []; currentTimePosition = ' + (base + at * 1000));
+    h.context.togglePlayPause();
+    assert.equal(calls.length, expectSeek ? 1 : 0, name);
+    assert.equal(original.length, expectSeek ? 0 : 1, name);
+    if (expectSeek) assert.equal(calls[0], base + at * 1000, name);
   }
 
   console.log('Open recording partial duration regressions passed in ' + process.env.TZ);
