@@ -10,6 +10,8 @@ import (
 
 const backgroundTimelinePath = "/api/timeline/recordings?start_time=2026-01-01T00%3A00%3A00.000Z&end_time=2026-01-02T00%3A00%3A00.000Z"
 
+const backgroundEventListPath = "/api/events/list"
+
 func backgroundDo(h *probeHarness, method, path string, cookie *http.Cookie, extra map[string]string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "https://nvr.test"+path, nil)
 	r.Header.Set(backgroundHeader, "1")
@@ -24,38 +26,47 @@ func backgroundDo(h *probeHarness, method, path string, cookie *http.Cookie, ext
 	return w
 }
 
-// Polling the timeline with the background header must not move the idle
-// deadline: 204 from the stub downstream before it, 401 after it, and never a
-// Set-Cookie.
+// Polling the timeline or the event list with the background header must not
+// move the idle deadline: 204 from the stub downstream before it, 401 after it,
+// and never a Set-Cookie.
 func TestBackgroundReadNeverRenewsIdleDeadline(t *testing.T) {
-	h := newRenewalHarness(t, 0, renewalIdle, renewalDownstream)
-	deadline := h.start.Add(renewalIdle)
-	valid, expired := 0, 0
-	for time.Now().Before(deadline.Add(2 * probeGrace)) {
-		now := time.Now()
-		w := backgroundDo(h, "GET", backgroundTimelinePath, h.cookie, nil)
-		if c := setCookies(w); len(c) != 0 {
-			t.Fatalf("background read wrote Set-Cookie: %v", c)
-		}
-		switch {
-		case now.Before(deadline.Add(-probeGrace)):
-			if w.Code != http.StatusNoContent {
-				t.Fatalf("before deadline: got %d, want 204", w.Code)
+	for _, route := range []struct{ name, path string }{
+		{"timeline", backgroundTimelinePath},
+		{"event_list", backgroundEventListPath},
+	} {
+		route := route
+		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
+			h := newRenewalHarness(t, 0, renewalIdle, renewalDownstream)
+			deadline := h.start.Add(renewalIdle)
+			valid, expired := 0, 0
+			for time.Now().Before(deadline.Add(2 * probeGrace)) {
+				now := time.Now()
+				w := backgroundDo(h, "GET", route.path, h.cookie, nil)
+				if c := setCookies(w); len(c) != 0 {
+					t.Fatalf("background read wrote Set-Cookie: %v", c)
+				}
+				switch {
+				case now.Before(deadline.Add(-probeGrace)):
+					if w.Code != http.StatusNoContent {
+						t.Fatalf("before deadline: got %d, want 204", w.Code)
+					}
+					valid++
+				case now.After(deadline.Add(probeGrace)):
+					if w.Code != http.StatusUnauthorized {
+						t.Fatalf("after deadline: got %d, want 401 (background read renewed the session)", w.Code)
+					}
+					expired++
+				}
+				time.Sleep(renewalPoll)
 			}
-			valid++
-		case now.After(deadline.Add(probeGrace)):
-			if w.Code != http.StatusUnauthorized {
-				t.Fatalf("after deadline: got %d, want 401 (background read renewed the session)", w.Code)
+			if valid == 0 || expired == 0 {
+				t.Fatalf("test did not observe both states: valid=%d expired=%d", valid, expired)
 			}
-			expired++
-		}
-		time.Sleep(renewalPoll)
-	}
-	if valid == 0 || expired == 0 {
-		t.Fatalf("test did not observe both states: valid=%d expired=%d", valid, expired)
-	}
-	if w := h.get("/auth/session"); w.Code != http.StatusUnauthorized {
-		t.Fatalf("session probe after the deadline: got %d, want 401", w.Code)
+			if w := h.get("/auth/session"); w.Code != http.StatusUnauthorized {
+				t.Fatalf("session probe after the deadline: got %d, want 401", w.Code)
+			}
+		})
 	}
 }
 
@@ -64,7 +75,6 @@ func TestBackgroundReadNeverRenewsIdleDeadline(t *testing.T) {
 func TestBackgroundHeaderIgnoredOnOtherRoutes(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/api/cameras"},
-		{"GET", "/api/events/list"},
 		{"POST", "/api/record/start"},
 	} {
 		route := route
@@ -108,6 +118,14 @@ func TestBackgroundReadStatusMatrix(t *testing.T) {
 		}
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("Cache-Control: %q", w.Header().Get("Cache-Control"))
+		}
+		noCookie(t, w)
+	})
+	t.Run("event list", func(t *testing.T) {
+		h := newProbeHarness(t)
+		w := backgroundDo(h, "GET", backgroundEventListPath, h.cookie, nil)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("got %d, want 204", w.Code)
 		}
 		noCookie(t, w)
 	})

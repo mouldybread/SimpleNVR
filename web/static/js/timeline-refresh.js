@@ -6,11 +6,15 @@
 // X-SimpleNVR-Background, so they do not extend the login session: a page left
 // open still times out, and the existing /auth/session probe sends it to the
 // login screen.
+//
+// The event markers are kept current the same way: each refresh also fetches
+// the event list, and the markers are rebuilt only when that list changed.
 const TIMELINE_REFRESH_MS = 15000;
 const TIMELINE_REFRESH_MAX_MS = 120000;
 const TIMELINE_REFRESH_TIMEOUT_MS = 10000;
 let timelineRefreshTimer = null, timelineRefreshBusy = false, timelineRefreshFailures = 0;
 let timelineRefreshQuery = null, timelineRefreshEtag = null, timelineRefreshList = null;
+let timelineRefreshEventsBusy = false;
 
 function timelineRefreshWanted() {
   if (document.visibilityState !== 'visible') return false;
@@ -71,13 +75,44 @@ async function timelineRefreshOnce() {
     timelineRefreshBusy = false;
   }
 }
+// The event list is the same one the page loaded at the start (allEvents). It is
+// replaced, and the markers of the day on screen rebuilt and drawn, only when an
+// event was added or removed. A failed or unusable answer changes nothing and
+// does not count toward the back-off of the recordings poll.
+function timelineRefreshSameEvents(next) {
+  const known = typeof allEvents !== 'undefined' && Array.isArray(allEvents) ? allEvents : [];
+  return known.length === next.length && known.every((event, index) => event && next[index] && event.id === next[index].id);
+}
+async function timelineRefreshEvents() {
+  if (timelineRefreshEventsBusy || typeof loadTimelineEvents !== 'function' || !timelineRefreshWanted()) return false;
+  const version = timelineRequestVersion, day = localDateKey(currentDate);
+  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), TIMELINE_REFRESH_TIMEOUT_MS);
+  timelineRefreshEventsBusy = true;
+  try {
+    const response = await fetch('/api/events/list', { headers: { 'X-SimpleNVR-Background': '1' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return false;
+    const events = await response.json();
+    if (!Array.isArray(events) || timelineRefreshSameEvents(events)) return false;
+    if (version !== timelineRequestVersion || day !== localDateKey(currentDate)) return false;
+    allEvents = events;
+    if (typeof window === 'object' && window) window.allEvents = events;
+    loadTimelineEvents(day);
+    renderTimeline();
+    return true;
+  } catch (error) {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+    timelineRefreshEventsBusy = false;
+  }
+}
 function timelineRefreshSchedule(delay = timelineRefreshDelay()) {
   if (timelineRefreshTimer !== null) clearTimeout(timelineRefreshTimer);
   timelineRefreshTimer = setTimeout(timelineRefreshTick, delay);
 }
 async function timelineRefreshTick() {
   timelineRefreshTimer = null;
-  try { await timelineRefreshOnce(); } finally { timelineRefreshSchedule(); }
+  try { await timelineRefreshOnce(); await timelineRefreshEvents(); } finally { timelineRefreshSchedule(); }
 }
 function startTimelineRefresh() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') timelineRefreshSchedule(0); });
