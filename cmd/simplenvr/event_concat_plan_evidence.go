@@ -8,7 +8,6 @@ import (
  "fmt"
  "io"
  "os"
- "strings"
 
  "golang.org/x/sys/unix"
 )
@@ -37,14 +36,11 @@ type eventConcatPlanEvidence struct {
 }
 func expectedEventConcatPlan(p *eventExecutionProvenance,bm *BufferManager,job *bufferEvent) ([]byte,error) {
  if p==nil || !p.bound(bm,job) || !p.selection.captureComplete() {return nil,errEventConcatPlan}
- var list strings.Builder
- for i:=range p.selection.inputs {
-  fmt.Fprintf(&list,"file 'pre_%03d.mp4'\n",i)
-  if list.Len()>maxEventConcatPlanBytes {return nil,errEventConcatPlan}
- }
- list.WriteString("file 'event.mp4'\n")
- if list.Len()>maxEventConcatPlanBytes {return nil,errEventConcatPlan}
- return []byte(list.String()),nil
+ names:=make([]string,len(p.selection.inputs))
+ for i:=range names {names[i]=fmt.Sprintf("pre_%03d.mp4",i)}
+ plan,err:=eventConcatPlan(names,"event.mp4",job.join)
+ if err!=nil || len(plan)>maxEventConcatPlanBytes {return nil,errEventConcatPlan}
+ return []byte(plan),nil
 }
 func (c *eventConcatPlanEvidence) bound(p *eventExecutionProvenance,bm *BufferManager,job *bufferEvent) bool {
  if c==nil || c.self!=c || p==nil || c.execution!=p || p.concat!=c || !p.bound(bm,job) || c.selection!=p.selection || c.inventory!=p.inventory || c.file==nil || c.capture==nil || p.stage<eventExecutionAssembling || p.stage>eventExecutionAssembled {return false}

@@ -3,11 +3,9 @@ package main
 import (
  "context"
  "errors"
- "fmt"
  "os"
  "path/filepath"
  "strconv"
- "strings"
  "time"
 
  "golang.org/x/sys/unix"
@@ -88,14 +86,17 @@ func (bm *BufferManager) captureEventFile(ctx context.Context,job *bufferEvent,p
 func (job *bufferEvent) writeEventConcat(ctx context.Context,eventFile string) (result error) {
  if job.recoveryBorrow!=nil {return errPublicationOwnership}
  write:=func(list *os.File)error{
-  files:=append(append([]string(nil),job.preFiles...),eventFile)
-  for _,file:=range files {
-   if filepath.Dir(file)!=job.dir {return errStagingInventory}
-   base:=filepath.Base(file)
-   if strings.ContainsAny(base,"'\r\n\\") {return errStagingInventory}
-   if _,err:=fmt.Fprintf(list,"file '%s'\n",base);err!=nil {return err}
+  names:=make([]string,0,len(job.preFiles)+1)
+  for _,file:=range append(append([]string(nil),job.preFiles...),eventFile) {
+   // A file elsewhere keeps its path, which the plan refuses.
+   if filepath.Dir(file)==job.dir {file=filepath.Base(file)}
+   names=append(names,file)
   }
-  return nil
+  last:=len(names)-1
+  // A refused name still leaves the entries before it as evidence.
+  plan,err:=eventConcatPlan(names[:last],names[last],job.join)
+  _,writeErr:=list.WriteString(plan)
+  return errors.Join(err,writeErr)
  }
  if job.inventory!=nil {
   err:=job.withOwnedStagingCreator(ctx,"concat.txt",write)

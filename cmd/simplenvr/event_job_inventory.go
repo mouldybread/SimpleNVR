@@ -66,6 +66,7 @@ func (bm *BufferManager) pinOwnedBufferWithOpen(event Event,open func(context.Co
  job.recoveryWriter=job.writeOwnedJobRecovery
  job.execution=newEventExecutionProvenance(bm,job)
  job.execution.selection=newEventSelectionTiming(bm,job,selected,selectedAt,time.Now())
+ bm.holdBridge(job,selectedAt)
  return job,nil
 }
 
@@ -111,6 +112,7 @@ func (job *bufferEvent) closeOwnedInventory() error {
 }
 
 func (bm *BufferManager) releaseOwnedJob(job *bufferEvent) {
+ bm.releaseBridge(job)
  borrowed:=job.recoveryBorrow
  defer func(){
   // Close pins and return capacity before releasing transferred acquisition

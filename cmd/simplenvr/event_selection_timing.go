@@ -44,6 +44,8 @@ type eventSelectionTiming struct {
  inputs []eventSelectedInputTiming
  runStage eventCaptureRunStage
  runEntered,runReturned time.Time
+ bridged int // trailing inputs that closed after selectedAt, see event_bridge.go
+ bridgedAt time.Time
 }
 
 // Called once after real pinning/checkpoint success while the existing buffer

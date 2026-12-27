@@ -1,6 +1,7 @@
 package main
 
 import (
+ "fmt"
  "os"
  "path/filepath"
  "strings"
@@ -76,8 +77,8 @@ func TestTriggerEventWithLeadInKeepsAdmissionRules(t *testing.T) {
  }
  if _,err:=bm.TriggerEventWithLeadIn(Event{Duration:5});err!=errEventInvalid {t.Fatalf("missing id accepted: %v",err)}
  if len(bm.slots)!=0 {t.Fatal("invalid event reserved a slot")}
- for _,id:=range []string{"one","two"} {if _,err:=bm.TriggerEventWithLeadIn(bufferTestEvent(id));err!=nil {t.Fatal(err)}}
- if _,err:=bm.TriggerEventWithLeadIn(bufferTestEvent("three"));err!=errEventBusy {t.Fatalf("capacity not enforced: %v",err)}
+ for i:=0;i<eventWorkers;i++ {if _,err:=bm.TriggerEventWithLeadIn(bufferTestEvent(fmt.Sprintf("event-%d",i)));err!=nil {t.Fatal(err)}}
+ if _,err:=bm.TriggerEventWithLeadIn(bufferTestEvent("one too many"));err!=errEventBusy {t.Fatalf("capacity not enforced: %v",err)}
  bm.cancel()
  for len(bm.eventChan)>0 {bm.releaseJob(<-bm.eventChan)}
  if _,err:=bm.TriggerEventWithLeadIn(bufferTestEvent("late"));err!=errEventStopped {t.Fatalf("stopped recorder accepted event: %v",err)}

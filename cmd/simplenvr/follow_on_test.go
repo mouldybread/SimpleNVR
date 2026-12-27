@@ -86,10 +86,10 @@ func TestPromoteDropsFollowOnWhenNoSlot(t *testing.T) {
  bm:=followFixture(t)
  first:=openFirstClip(t,bm);defer bm.releaseJob(first)
  if _,_,err:=bm.TriggerEventOrFollowOn(bufferTestEvent("repeat"));err!=nil {t.Fatal(err)}
- bm.slots<-struct{}{}
+ for len(bm.slots)<cap(bm.slots) {bm.slots<-struct{}{}}
  bm.promoteFollowOn(first)
- if len(bm.eventChan)!=0 || len(bm.slots)!=2 || pendingFollowOn(bm)!=nil {t.Fatal("follow-on took a slot it did not have")}
- <-bm.slots
+ if len(bm.eventChan)!=0 || len(bm.slots)!=cap(bm.slots) || pendingFollowOn(bm)!=nil {t.Fatal("follow-on took a slot it did not have")}
+ for len(bm.slots)>1 {<-bm.slots}
 }
 
 func TestFinishedCaptureWithoutRepeatReopensAdmission(t *testing.T) {

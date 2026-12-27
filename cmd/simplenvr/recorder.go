@@ -15,14 +15,17 @@ import (
  "strconv"
  "strings"
  "sync"
+ "sync/atomic"
  "time"
 )
 
-const (bufferDuration=30*time.Second; segmentSize=5*time.Second; eventWorkers=2; maxEventSeconds=3600)
+// One capture is open at a time; the other workers assemble clips or wait for the
+// segment that completes them (event_bridge.go).
+const (bufferDuration=30*time.Second; segmentSize=5*time.Second; eventWorkers=4; maxEventSeconds=3600)
 var (errEventStopped=errors.New("event recorder stopping or unavailable");errEventBusy=errors.New("event recorder at capacity");errEventInvalid=errors.New("invalid event capture request"))
 
 type BufferSegment struct {StartTime time.Time; EndTime time.Time; FilePath string}
-type bufferEvent struct {event Event;preFiles []string;preStart time.Time;dir string;keepStaging bool;recovery *eventRecoveryManifest;recoveryFailed bool;recoveryWriter func(string,[]byte) error;inventory *ownedStagingInventory;recoveryBorrow *eventRecoveryBorrow;execution *eventExecutionProvenance;openHeld bool}
+type bufferEvent struct {event Event;preFiles []string;preStart time.Time;dir string;keepStaging bool;recovery *eventRecoveryManifest;recoveryFailed bool;recoveryWriter func(string,[]byte) error;inventory *ownedStagingInventory;recoveryBorrow *eventRecoveryBorrow;execution *eventExecutionProvenance;openHeld bool;join *eventJoin}
 type BufferManager struct {
  camera *Camera
  buffer []BufferSegment
@@ -38,6 +41,9 @@ type BufferManager struct {
  openCaptures int
  openDuration int
  pending *followRequest
+ segmenting atomic.Bool // a segmenter process is running
+ bridgeMutex sync.Mutex // guards bridgeHolds; taken after bufferMutex
+ bridgeHolds map[*bufferEvent]time.Time // selection time of jobs that may still need the next segments
 }
 
 func newBufferManager(ctx context.Context,cam *Camera) *BufferManager {
@@ -111,6 +117,7 @@ func (bm *BufferManager) segmentBuffer() {
   stdout,err:=cmd.StdoutPipe()
   if err!=nil {if !waitRecordingRetry(bm.ctx) {return};continue}
   if err=cmd.Start();err!=nil {stdout.Close();if !waitRecordingRetry(bm.ctx) {return};continue}
+  bm.segmenting.Store(true)
   clock:=segmentClockSession{id:nonce,startReturned:time.Now()}
   reader:=csv.NewReader(stdout);reader.FieldsPerRecord=-1
   for {
@@ -130,6 +137,7 @@ func (bm *BufferManager) segmentBuffer() {
    if !bm.registerCompletedObserved(filepath.Join(dir,base),start,start.Add(time.Duration(duration*float64(time.Second))),observation) {clock.uncertain=true}
   }
   err=cmd.Wait();stdout.Close()
+  bm.segmenting.Store(false)
   bm.discardUnclosed(filepath.Join(dir,"*_"+nonce+".mp4"))
   if bm.ctx.Err()!=nil {return}
   log.Printf("Buffer segmenter exited for camera %s: %v",bm.camera.ID,err)
@@ -184,7 +192,7 @@ func (bm *BufferManager) pruneBefore(cutoff time.Time) {
  bm.bufferMutex.Lock();defer bm.bufferMutex.Unlock()
  kept:=make([]BufferSegment,0,len(bm.buffer))
  for _,seg:=range bm.buffer {
-  if seg.EndTime.Before(cutoff) {if err:=os.Remove(seg.FilePath);err!=nil && !os.IsNotExist(err) {kept=append(kept,seg)} else {delete(bm.segmentClocks,seg.FilePath)}} else {kept=append(kept,seg)}
+  if seg.EndTime.Before(cutoff) && !bm.bridgeHeld(seg.FilePath) {if err:=os.Remove(seg.FilePath);err!=nil && !os.IsNotExist(err) {kept=append(kept,seg)} else {delete(bm.segmentClocks,seg.FilePath)}} else {kept=append(kept,seg)}
  }
  bm.buffer=kept
 }
@@ -204,6 +212,7 @@ func (bm *BufferManager) handleEvent(job *bufferEvent) {
  if bm.ctx.Err()!=nil {job.keepStaging=true;return}
  // The capture finished: a pending follow-on pins its own prebuffer now, before assembly.
  bm.promoteFollowOn(job)
+ bm.bridgeEventGap(job,file)
  if final:=bm.concatenateEventRecording(job,file);final!="" {log.Printf("Event output published for camera %s event %s; publication does not certify complete capture",bm.camera.ID,job.event.ID)}
 }
 

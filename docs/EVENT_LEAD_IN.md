@@ -17,11 +17,21 @@ Events logged without a capture (camera not recording in event mode) have no `le
 
 ## What to expect
 
-A typical lead-in is about 25 to 30 s, and `partial` is the normal status. The ring is made of 5 s segments that are indexed when they finish, so the segment still being written when the trigger arrives is not part of the window. `full` happens only when a trigger lands just after a segment closes. In a test with an idle test-pattern camera, two events declared 24.5 s and 25.4 s of the 30 s requested, both `partial`.
+A typical declared lead-in is about 25 to 30 s, and `partial` is the normal status. The ring is made of segments of about 5 s that are indexed when they finish, so the segment still being written when the trigger arrives is not counted. `full` happens only when a trigger lands just after a segment closes. In a test with an idle test-pattern camera, two events declared 24.5 s and 25.4 s of the 30 s requested, both `partial`.
+
+## The join between prebuffer and capture
+
+The segment that was still being written at the trigger is added to the clip after the capture ends, so the clip usually has more footage before the trigger than `lead_in` declares. The capture's first video frames are looked up in that segment by content, and the segment is cut exactly there. The clip then has no gap and no repeated footage at the join.
+
+- A short event can be published up to 15 s later than before, because its clip waits for that segment to close. If many short events follow each other, the wait ends early so that the next event is never refused because of it.
+- Stopping the recorder during that wait leaves the clip unpublished, as stopping during the capture does. Its files are kept in the event's `temp` folder.
+- Segments that closed up to 45 s after the trigger stay in the prebuffer until the event's clip is assembled.
+- If the frames are not found, or are found more than once (a completely still, synthetic picture), the clip is assembled without that segment and can skip a few seconds at the join, as in earlier versions. The log then has a line that starts with `Event clip for camera`.
+- An event shorter than the camera's keyframe interval can end before any video arrives. Its clip then holds only the finished prebuffer segments.
 
 ## Limits
 
 - **Declared, not measured.** Segment times come from segment file names and the segmenter's CSV, as elsewhere in event evidence. They are not checked against media timestamps, so `declared_seconds` is what the buffer index claims, not a verified duration of video.
 - After a process start or a segmenter interruption the ring is empty or has a gap, so the status is `none` or `partial` until 30 s of segments exist; the shortfall is reported, not hidden.
 - The window is relative to the event's `start_time`, but segments are selected relative to when the trigger is processed. A trigger whose `start_time` is well in the past or future reports less or no lead-in.
-- The recovery manifest, coverage assessment and concat plan are unchanged.
+- `lead_in` is reported when the trigger is accepted and is not updated afterwards. The recovery manifest and the coverage assessment do list the added segments.
