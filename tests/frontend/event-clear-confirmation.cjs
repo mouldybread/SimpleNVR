@@ -96,7 +96,9 @@ test('confirmation-consumed-before-fetch-and-duplicate-input-calls-refused',asyn
 test('close-reopen-during-request-does-not-rearm',async()=>{
     const h=harness();await h.arm();const request=h.c.clearAllEvents();h.c.closeClearEventsModal();h.c.openClearEventsModal();
     await h.c.clearAllEvents();assert.equal(h.calls.length,1);assert.equal(h.state('clearEventsPending'),true);
-    assert.equal(h.nodes['clear-events-modal'].classList.contains('active'),false);h.reply();await request;h.checkSpent();
+    assert.equal(h.nodes['clear-events-modal'].classList.contains('active'),true,'reopening shows the running clear');
+    assert.match(h.nodes['clear-events-code'].textContent,/^Clearing\./);assert.equal(h.nodes['clear-events-btn'].textContent,'Clearing...');
+    h.reply();await request;h.checkSpent();assert.equal(h.nodes['clear-events-modal'].classList.contains('active'),false);
 });
 test('outside-close-and-stale-focus-do-not-restore-state',async()=>{
     const h=harness();h.c.openClearEventsModal();const focus=[...h.timers.values()].find(t=>t.delay===100).fn;

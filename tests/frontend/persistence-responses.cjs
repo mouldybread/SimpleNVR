@@ -19,8 +19,8 @@ const outcomes = [200, 500, 503, 507, 'network'];
 async function check(action, outcome) {
   const requests = [], successes = [], errors = [], timers = [], refreshes = [];
   let resets = 0, bodyReads = 0, prevented = 0;
-  const main = {innerHTML: 'original-main'};
-  const modal = {innerHTML: 'original-modal'};
+  const main = {innerHTML: 'original-main', querySelectorAll: () => []};
+  const modal = {innerHTML: 'original-modal', querySelectorAll: () => []};
   const form = {reset() { resets++; }};
   const elements = {
     'camera-list': main,

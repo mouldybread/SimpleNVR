@@ -15,6 +15,8 @@ Scenarios, each from something seen by hand in Firefox:
   click      a real mouse click on the zoomed timeline, inside the block being written, lands where it was clicked
   failure    after a failed load, Play starts again from the selected time (not "select a recording time")
   timeline   footage that was listed on the timeline stays listed while files open, close and are published
+  controls   with real clicks: Delete All Recordings shows that it is running (also when reopened) and finishes, and
+             Stop Recording shows that it is stopping and stops the camera while the deletion is still running
 
 Needs: Docker, sudo, an RTSP stream at rtsp://host.docker.internal:8554/cam (the workflow starts mediamtx and ffmpeg),
 and `pip install playwright` with Firefox installed.
@@ -328,6 +330,47 @@ async def scenario_click(ctx):
         judge_run('click', await ctx.data(t0), requested['t'] + settled, t1, max_stall_ms=2500)
 
 
+async def scenario_controls(ctx, hold_s=6):
+    """Runs last: it deletes the recordings and stops the camera. The delete request is held back, as slow storage does."""
+    page = ctx.page
+    text = lambda selector: page.evaluate('s => (document.querySelector(s) || {}).textContent', selector)
+
+    async def wait_toast(part, timeout=30):
+        for _ in range(timeout * 4):
+            if part in (await text('#toast-container') or ''):
+                return True
+            await asyncio.sleep(0.25)
+        return False
+
+    async def hold(route):
+        await asyncio.sleep(hold_s)
+        await route.continue_()
+
+    await page.route('**/api/recordings/delete-all', hold)
+    await page.click('button[title="Cameras"]')
+    row = '#modal-camera-list [data-camera-id="%s"] ' % CAM_ID
+    await page.wait_for_selector(row + '.btn-stop')
+    open_dialog = page.locator('#camera-settings-modal button', has_text='Delete All Recordings')
+    await open_dialog.click()
+    await page.fill('#delete-code-input', await text('#delete-code'))
+    await page.click('#delete-recordings-btn')
+    await page.click('#delete-recordings-btn')
+    status = await text('#delete-code')
+    check('controls: a confirmed deletion says it is running', status.startswith('Deleting.'), status)
+    await page.click('#delete-recordings-modal .close')
+    await open_dialog.click()
+    status = await text('#delete-code')
+    check('controls: reopening the dialog shows the running deletion', await page.is_visible('#delete-recordings-btn') and status.startswith('Deleting.'), status)
+    await page.click('#delete-recordings-modal .close')
+    await page.click(row + '.btn-stop')
+    status = await text(row + '.btn-stop, ' + row + '.btn-start')
+    check('controls: Stop Recording reacts at once', status in ('Stopping...', 'Start Recording'), status)
+    check('controls: the camera stopped', await wait_toast('Recording stopped'), await text('#toast-container'))
+    check('controls: the deletion was still running then', await ctx.page_value('deleteRecordingsPending') is True)
+    check('controls: the deletion finished without failures', await wait_toast(', 0 failure(s)'), await text('#toast-container'))
+    check('controls: the list shows the camera as stopped', await page.is_visible(row + '.btn-start'))
+
+
 def scenario_timeline(timeline):
     lost = A.coverage_lost(timeline)
     check('timeline: listed footage stayed listed (%d snapshots)' % len(timeline), not lost, lost[:3])
@@ -381,6 +424,11 @@ async def run(args):
                 (evidence / 'probe-events.json').write_text(json.dumps(dump['events']))
                 (evidence / 'probe-samples.json').write_text(json.dumps(dump['samples'][::2]))
                 (evidence / 'probe-frames.json').write_text(json.dumps(dump['frames']))
+                try:
+                    await scenario_controls(ctx)
+                except BaseException as error:
+                    check('scenario_controls ran to the end', False, type(error).__name__ + ': ' + str(error)[:400])
+                    traceback.print_exc()
             else:
                 check('the remaining scenarios were skipped because the browser cannot decode H.264', False)
             check('no page error', not errors, errors[:3])

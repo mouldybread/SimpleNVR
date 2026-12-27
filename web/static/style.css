@@ -830,6 +830,14 @@ button:hover { background: var(--accent-hover); }
     color: var(--text);
 }
 
+/* The code box also shows what is happening once the code has been used. */
+.confirm-code.confirm-status {
+    letter-spacing: normal;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: normal;
+}
+
 .confirm-body .confirm-input {
     width: 220px;
     margin: 0;

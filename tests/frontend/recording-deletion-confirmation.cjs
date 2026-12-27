@@ -121,8 +121,20 @@ test('close-and-reopen-while-pending-does-not-start-another-attempt', async () =
     const h=harness(); await h.arm(); const request=h.c.deleteAllRecordings();
     h.c.closeDeleteRecordingsModal(); h.c.openDeleteAllRecordingsModal();
     await h.c.deleteAllRecordings(); assert.equal(h.calls.length,1); assert.equal(h.run('deleteRecordingsPending'),true);
-    assert.equal(h.nodes['delete-recordings-modal'].classList.contains('active'),false);
+    assert.equal(h.nodes['delete-recordings-modal'].classList.contains('active'),true,'reopening shows the running deletion');
+    assert.match(h.nodes['delete-code'].textContent,/^Deleting\./); assert.equal(h.nodes['delete-recordings-btn'].textContent,'Deleting...');
+    assert.equal(h.notices.length,0);
     h.reply(); await request; h.checkSpent();
+    assert.equal(h.nodes['delete-recordings-modal'].classList.contains('active'),false);
+});
+test('running-deletion-never-asks-for-another-attempt', async () => {
+    const h=harness(); await h.arm(); const request=h.c.deleteAllRecordings();
+    assert.match(h.nodes['delete-code'].textContent,/^Deleting\./);
+    assert.equal(h.nodes['delete-code'].classList.contains('confirm-status'),true);
+    h.reply({...complete,success:false,failures:1}); await request;
+    assert.match(h.nodes['delete-code'].textContent,/^Reopen this dialog/);
+    h.c.openDeleteAllRecordingsModal(); assert.match(h.nodes['delete-code'].textContent,/^[0-9]{4}$/);
+    assert.equal(h.nodes['delete-code'].classList.contains('confirm-status'),false);
 });
 test('outside-close-and-stale-focus-cannot-restore-confirmation', async () => {
     const h=harness(); h.c.openDeleteAllRecordingsModal();
