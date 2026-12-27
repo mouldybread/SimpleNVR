@@ -98,6 +98,37 @@ func (s continuousSegment) anchoredAt(arrival, previousEnd time.Time) continuous
 	return s
 }
 
+// continuousOpenTolerance absorbs the whole-second file name and normal jitter in notAfterOpen.
+const continuousOpenTolerance = 2 * time.Second
+
+// notAfterOpen corrects a segment whose row arrived long after its last frame. That happens when the camera goes
+// silent and FFmpeg closes the file only when the connection ends or times out: anchoredAt then places the whole
+// file later by the length of the silence. The media cannot start after its file was opened, so a start later than
+// that moves the segment back to it. The length does not change. A zero opened means unknown and changes nothing.
+func (s continuousSegment) notAfterOpen(opened time.Time) continuousSegment {
+	if opened.IsZero() {
+		return s
+	}
+	if late := s.Start.Sub(opened); late > continuousOpenTolerance {
+		s.Start = s.Start.Add(-late)
+		s.End = s.End.Add(-late)
+	}
+	return s
+}
+
+// firstSegmentOpened is when the first file of a session was opened, from the second in its name. Later files are
+// opened when the previous one closes, so they do not need it. The result is counted back from closed with the
+// monotonic clock, so a clock correction during the file does not move it. It is zero when the name does not lie
+// between the session start and closed, which means the clock was set in between.
+func firstSegmentOpened(sessionStart, closed, name time.Time) time.Time {
+	elapsed := closed.Sub(sessionStart)
+	sinceStart := name.Sub(sessionStart.Round(0).Truncate(time.Second))
+	if sinceStart < 0 || sinceStart > elapsed+time.Second {
+		return time.Time{}
+	}
+	return closed.Add(sinceStart - elapsed)
+}
+
 // readContinuousSegmentList reads FFmpeg's CSV segment list until it ends and calls handle for every usable
 // row. Rows that cannot be used are counted and skipped. A read error on the pipe itself stops the loop and
 // is returned, so a broken pipe can never spin.

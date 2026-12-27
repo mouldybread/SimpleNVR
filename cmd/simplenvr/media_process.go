@@ -12,6 +12,13 @@ import (
 const ffmpegStopGrace=8*time.Second
 const recordingFinalizeGrace=15*time.Second
 
+// rtspIdleTimeout is FFmpeg's RTSP socket timeout in microseconds (30 seconds). A camera that
+// loses power or its network leaves the connection open, and FFmpeg reads from it forever
+// without this. It must stay well above the time a stream server needs to start a source on
+// demand, because it also covers the wait for the first answer. When it expires FFmpeg closes
+// its open file normally, which an interrupt cannot do while a read is blocked.
+const rtspIdleTimeout="30000000"
+
 func interruptibleCommand(ctx context.Context,name string,grace time.Duration,args ...string) *exec.Cmd {
  cmd:=exec.CommandContext(ctx,name,args...)
  cmd.Cancel=func() error {

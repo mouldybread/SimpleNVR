@@ -106,7 +106,7 @@ func (bm *BufferManager) segmentBuffer() {
  for bm.ctx.Err()==nil {
   nonce:=generateID("buffer",time.Now())
   pattern:="buffer_%Y%m%d_%H%M%S_"+nonce+".mp4"
-  cmd:=ffmpegCommand(bm.ctx,"-hide_banner","-loglevel","error","-nostats","-rtsp_transport","tcp","-i",bm.camera.RTSPUrl,"-c","copy","-f","segment","-segment_time","5","-segment_format","mp4","-reset_timestamps","1","-strftime","1","-segment_list","pipe:1","-segment_list_type","csv","-segment_list_size","0",pattern)
+  cmd:=ffmpegCommand(bm.ctx,"-hide_banner","-loglevel","error","-nostats","-rtsp_transport","tcp","-timeout",rtspIdleTimeout,"-i",bm.camera.RTSPUrl,"-c","copy","-f","segment","-segment_time","5","-segment_format","mp4","-reset_timestamps","1","-strftime","1","-segment_list","pipe:1","-segment_list_type","csv","-segment_list_size","0",pattern)
   cmd.Dir=dir;cmd.Env=append(os.Environ(),"TZ=UTC")
   stdout,err:=cmd.StdoutPipe()
   if err!=nil {if !waitRecordingRetry(bm.ctx) {return};continue}

@@ -67,3 +67,39 @@ func TestAnchoredSegmentAfterALongStallStartsAtItsOwnTime(t *testing.T) {
 		t.Fatalf("a 5 s discontinuity must stay visible: %+v", second)
 	}
 }
+
+// A camera that goes silent leaves the file open until the connection ends. The row then arrives long after the last
+// frame, and the file must not be stamped later by the silence.
+func TestSilentCameraDoesNotMoveSegment(t *testing.T) {
+	base := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	segment := continuousSegment{Start: base, End: base.Add(200 * time.Second), Label: "Front_ab12"}
+	got := segment.anchoredAt(base.Add(260*time.Second), base).notAfterOpen(base)
+	if !got.Start.Equal(base) || !got.End.Equal(base.Add(200*time.Second)) {
+		t.Fatalf("silence moved the segment: %+v", got)
+	}
+	// A normally closed file, with or without jitter, keeps what anchoredAt gave it.
+	for _, jitter := range []time.Duration{-900 * time.Millisecond, 0, 900 * time.Millisecond, 1900 * time.Millisecond} {
+		anchored := segment.anchoredAt(base.Add(200*time.Second+jitter), base)
+		if got := anchored.notAfterOpen(base); got != anchored {
+			t.Fatalf("jitter %s changed a normal segment: %+v", jitter, got)
+		}
+	}
+	if anchored := segment.anchoredAt(base.Add(260*time.Second), time.Time{}); anchored.notAfterOpen(time.Time{}) != anchored {
+		t.Fatal("an unknown open time must change nothing")
+	}
+}
+
+func TestFirstSegmentOpened(t *testing.T) {
+	start := time.Date(2026, 11, 10, 12, 0, 0, 400*int(time.Millisecond), time.UTC)
+	name := time.Date(2026, 11, 10, 12, 0, 3, 0, time.UTC)
+	got := firstSegmentOpened(start, start.Add(60*time.Second), name)
+	if off := got.Sub(name).Abs(); off >= time.Second {
+		t.Fatalf("open time %s is not the name second %s", got, name)
+	}
+	// The clock was set between the session start and the file: no usable open time.
+	for _, bad := range []time.Time{name.Add(-time.Hour), name.Add(time.Hour)} {
+		if got := firstSegmentOpened(start, start.Add(60*time.Second), bad); !got.IsZero() {
+			t.Fatalf("name %s accepted as %s", bad, got)
+		}
+	}
+}
