@@ -26,6 +26,8 @@ func (t *eventSelectionTiming) coarseTimelineCoherent() bool {
  if t==nil || len(t.inputs)>maxRecoveryInputs || !t.captureComplete() || !eventCoarseClockOrdered(t.selectedAt,t.pinnedAt) || !eventCoarseClockOrdered(t.pinnedAt,t.runEntered) || !eventCoarseClockOrdered(t.runEntered,t.runReturned) {return false}
  var previous segmentClockObservation
  for i,input:=range t.inputs {
+  latest:=t.selectedAt
+  if i>=len(t.inputs)-t.bridged {latest=t.bridgedAt}
   o:=input.segmentClock
   if !o.observed || o.session=="" || o.sequence==0 || o.priorUncertain || o.clockBackwards || math.IsNaN(o.mediaBegin) || math.IsNaN(o.mediaEnd) || math.IsInf(o.mediaBegin,0) || math.IsInf(o.mediaEnd,0) || o.mediaEnd<=o.mediaBegin {return false}
   prior:=o.previousReceived
@@ -33,7 +35,7 @@ func (t *eventSelectionTiming) coarseTimelineCoherent() bool {
    if !prior.IsZero() {return false}
    prior=o.startReturned
   }
-  if !eventCoarseClockOrdered(o.startReturned,prior) || !eventCoarseClockOrdered(prior,o.received) || !eventCoarseClockOrdered(o.received,t.selectedAt) {return false}
+  if !eventCoarseClockOrdered(o.startReturned,prior) || !eventCoarseClockOrdered(prior,o.received) || !eventCoarseClockOrdered(o.received,latest) {return false}
   if i>0 {
    // CSV boundary equality is declaration coherence, never actual media proof.
    if o.session!=previous.session || !eventCoarseClockSame(o.startReturned,previous.startReturned) || previous.sequence==^uint64(0) || o.sequence!=previous.sequence+1 || !eventCoarseClockSame(o.previousReceived,previous.received) || o.mediaBegin!=previous.mediaEnd {return false}

@@ -1,6 +1,7 @@
 package main
 
 import (
+ "fmt"
  "context"
  "errors"
  "os"
@@ -53,19 +54,20 @@ func TestUnreportedActiveSegmentIsNotPinned(t *testing.T) {
 
 func TestEventAdmissionBoundedAndCancellationRetainsCheckpoints(t *testing.T) {
  bm:=bufferFixture(t)
- for _,id:=range []string{"one","two"} {if err:=bm.TriggerEvent(bufferTestEvent(id));err!=nil {t.Fatal(err)}}
- if err:=bm.TriggerEvent(bufferTestEvent("three"));!errors.Is(err,errEventBusy) {t.Fatalf("expected capacity error: %v",err)}
+ ids:=make([]string,eventWorkers);for i:=range ids {ids[i]=fmt.Sprintf("event-%d",i)}
+ for _,id:=range ids {if err:=bm.TriggerEvent(bufferTestEvent(id));err!=nil {t.Fatal(err)}}
+ if err:=bm.TriggerEvent(bufferTestEvent("one too many"));!errors.Is(err,errEventBusy) {t.Fatalf("expected capacity error: %v",err)}
  bm.cancel()
  bm.runWorkers(nil,func(job *bufferEvent){t.Error("canceled job executed")})
  if len(bm.slots)!=0 || len(bm.eventChan)!=0 {t.Fatal("canceled jobs leaked slots")}
- entries,err:=os.ReadDir(filepath.Join(bm.camera.RecordDir,"temp"));if err!=nil || len(entries)!=2 {t.Fatal("canceled checkpoints lost",err)}
+ entries,err:=os.ReadDir(filepath.Join(bm.camera.RecordDir,"temp"));if err!=nil || len(entries)!=len(ids) {t.Fatal("canceled checkpoints lost",err)}
  seen:=make(map[string]bool)
  for _,entry:=range entries {
   m:=readRecoveryTest(t,filepath.Join(bm.camera.RecordDir,"temp",entry.Name()))
   if m.State!="pinned" || m.PinnedCount!=0 || len(m.Inputs)!=0 || m.Revision!=3 || m.OutputPublished!="" {t.Fatalf("bad retained checkpoint: %+v",m)}
   seen[m.EventID]=true
  }
- if !seen["one"] || !seen["two"] {t.Fatal("retained event identities changed")}
+ for _,id:=range ids {if !seen[id] {t.Fatal("retained event identities changed")}}
  if err:=bm.TriggerEvent(bufferTestEvent("late"));!errors.Is(err,errEventStopped) {t.Fatalf("stopped recorder accepted event: %v",err)}
 }
 
