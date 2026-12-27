@@ -190,8 +190,8 @@ func TestCorrResourceBoundAdapterLoad(t *testing.T) {
    }
    inventory:=job.inventory
    bm.releaseJob(job);assertJobInventoryClosed(t,inventory)
-   if !job.keepStaging || lease.held() || job.inventory!=nil || job.recoveryBorrow!=nil || len(bm.slots)!=0 {t.Fatal("native owner terminal teardown failed")}
-   for _,path:=range []string{capture,final} {if _,err:=os.Stat(path);err!=nil {t.Fatal("native evidence removed",err)}}
+   if lease.held() || job.inventory!=nil || job.recoveryBorrow!=nil || len(bm.slots)!=0 {t.Fatal("native owner terminal teardown failed")}
+   assertEventStagingOutcome(t,job,true,final)
   })
   if !ok {report.FailedProfiles=append(report.FailedProfiles,profile.Name)}
  }

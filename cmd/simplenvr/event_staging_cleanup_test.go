@@ -25,6 +25,7 @@ func TestEventStagingIsDeletedOnlyForACompletePublishedClip(t *testing.T) {
 		normal     = `exec "$REAL" "$@"`
 		withoutPre = `for last do :; done; exec "$REAL" -nostdin -v error -y -i event.mp4 -c copy -f mp4 "$last"`
 		noAudio    = `for last do :; done; exec "$REAL" -nostdin -v error -y -f concat -i concat.txt -an -c copy -f mp4 "$last"`
+		repeated   = `for last do :; done; printf "file '%s/event.mp4'\nfile '%s/event.mp4'\n" "$PWD" "$PWD" > "$TMPDIR/twice.txt"; exec "$REAL" -nostdin -v error -y -f concat -safe 0 -i "$TMPDIR/twice.txt" -c copy -f mp4 "$last"`
 		failing    = `"$REAL" "$@"; exit 1`
 	)
 	for _, tc := range []struct {
@@ -35,6 +36,7 @@ func TestEventStagingIsDeletedOnlyForACompletePublishedClip(t *testing.T) {
 		{name: "complete", assemble: normal, capture: capture, deleted: true},
 		{name: "stopped after publication", assemble: normal, capture: capture, deleted: true, before: func(_ *testing.T, bm *BufferManager, _ *bufferEvent, _ string) { bm.cancel() }},
 		{name: "input left out without an error", assemble: withoutPre, capture: capture},
+		{name: "same number of frames but the wrong ones", assemble: repeated, capture: capture},
 		{name: "sound left out without an error", assemble: noAudio, capture: capture},
 		{name: "assembly failed", assemble: failing, capture: capture},
 		{name: "capture without video", assemble: normal, capture: silent},
@@ -57,6 +59,7 @@ func TestEventStagingIsDeletedOnlyForACompletePublishedClip(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(bin, "ffmpeg"), []byte(shim), 0700); err != nil {
 				t.Fatal(err)
 			}
+			t.Setenv("TMPDIR", bin)
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			data, err := os.ReadFile(pre)
 			if err != nil {
@@ -106,6 +109,26 @@ func TestEventStagingIsDeletedOnlyForACompletePublishedClip(t *testing.T) {
 	}
 }
 
+func TestVideoFramesMayOnlyGrowInKeyframes(t *testing.T) {
+	input := []videoFrame{{900, true}, {40, false}, {55, false}}
+	for _, tc := range []struct {
+		name string
+		clip []videoFrame
+		same bool
+	}{
+		{"equal", []videoFrame{{900, true}, {40, false}, {55, false}}, true},
+		{"parameter sets added", []videoFrame{{930, true}, {40, false}, {55, false}}, true},
+		{"keyframe shrank", []videoFrame{{899, true}, {40, false}, {55, false}}, false},
+		{"order", []videoFrame{{900, true}, {55, false}, {40, false}}, false},
+		{"other frame", []videoFrame{{900, true}, {40, false}, {56, false}}, false},
+		{"keyframe moved", []videoFrame{{900, true}, {40, true}, {55, false}}, false},
+	} {
+		if got := sameVideoFrames(tc.clip, input); got != tc.same {
+			t.Errorf("%s: got %v", tc.name, got)
+		}
+	}
+}
+
 func TestMediaFrameCountsRefuseUnclearFiles(t *testing.T) {
 	stream := func(kind, frames string) string {
 		return fmt.Sprintf(`{"codec_type":%q,"nb_frames":%q}`, kind, frames)
@@ -127,5 +150,17 @@ func TestMediaFrameCountsRefuseUnclearFiles(t *testing.T) {
 		if (err == nil) != tc.ok || tc.ok && got != tc.want {
 			t.Errorf("%v: got %+v, %v", tc.streams, got, err)
 		}
+	}
+}
+
+// assertEventStagingOutcome is for tests that finish a real published event.
+func assertEventStagingOutcome(t *testing.T, job *bufferEvent, deleted bool, final string) {
+	t.Helper()
+	if _, err := os.Stat(final); err != nil {
+		t.Fatal("published clip removed", err)
+	}
+	_, err := os.Lstat(job.dir)
+	if job.keepStaging == deleted || os.IsNotExist(err) != deleted || err != nil && !deleted {
+		t.Fatalf("working files deleted=%v keep=%v (%v), want deleted=%v", os.IsNotExist(err), job.keepStaging, err, deleted)
 	}
 }

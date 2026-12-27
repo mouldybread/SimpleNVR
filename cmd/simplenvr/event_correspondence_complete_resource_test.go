@@ -142,7 +142,8 @@ func TestCorrResourceCompleteValidationCost(t *testing.T) {
     }
    }
    inventory:=job.inventory;bm.releaseJob(job);assertJobInventoryClosed(t,inventory)
-   if !job.keepStaging || lease.held() || job.inventory!=nil || job.recoveryBorrow!=nil || len(bm.slots)!=0 {t.Fatal("complete validation terminal invariant")}
+   if lease.held() || job.inventory!=nil || job.recoveryBorrow!=nil || len(bm.slots)!=0 {t.Fatal("complete validation terminal invariant")}
+   assertEventStagingOutcome(t,job,true,final)
   })
   if !ok {report.FailedProfiles=append(report.FailedProfiles,profile.Name)}
  }

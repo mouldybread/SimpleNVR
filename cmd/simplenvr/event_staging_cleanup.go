@@ -9,17 +9,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // An event's working files are deleted once they hold nothing the published clip
 // lacks. FFmpeg can finish without an error although it skipped a damaged input,
 // so its exit status is not enough: the clip must contain every video frame of
-// every input. In every other case the files stay in temp/.
+// every input, in order. In every other case the files stay in temp/.
 
 var errEventClipIncomplete = errors.New("the clip does not contain everything in the working files")
 
-const eventClipCountBudget = 30 * time.Second
+// Long events are read once more from disk, so this is generous. Running out of it
+// only keeps the files.
+const eventClipCheckBudget = 2 * time.Minute
 
 type mediaFrameCount struct{ video, audio int }
 
@@ -69,7 +72,7 @@ func decodeMediaFrameCount(data []byte) (mediaFrameCount, error) {
 // checkEventClipComplete compares the assembled file with its inputs. It runs
 // before publication, so no other recording waits for it.
 func checkEventClipComplete(parent context.Context, job *bufferEvent, eventFile, clip string) error {
-	ctx, cancel := context.WithTimeout(parent, eventClipCountBudget)
+	ctx, cancel := context.WithTimeout(parent, eventClipCheckBudget)
 	defer cancel()
 	got, err := countMediaFrames(ctx, clip)
 	if err != nil {
@@ -82,8 +85,12 @@ func checkEventClipComplete(parent context.Context, job *bufferEvent, eventFile,
 	if capture.video == 0 {
 		return errEventNoVideo
 	}
-	want := capture.video
-	audio := 0
+	type part struct {
+		file   string
+		frames int
+	}
+	var parts []part
+	want, audio := capture.video, 0
 	for i, file := range job.preFiles {
 		n, err := countMediaFrames(ctx, file)
 		if err != nil {
@@ -92,16 +99,77 @@ func checkEventClipComplete(parent context.Context, job *bufferEvent, eventFile,
 		if job.join != nil && job.join.cut && i == job.join.input {
 			// The rest of this input is in the capture.
 			want += job.join.frames
+			parts = append(parts, part{file, job.join.frames})
 			continue
 		}
 		want += n.video
+		parts = append(parts, part{file, n.video})
 		audio += n.audio
 	}
-	// The join trims sound on both sides, so only whole inputs are counted.
+	// The join can trim sound on both sides, so only inputs used whole are counted.
+	if job.join == nil || !job.join.trim {
+		audio += capture.audio
+	}
 	if got.video != want || got.audio < audio || (capture.audio > 0 && got.audio == 0) {
 		return fmt.Errorf("%w: %d of %d video frames, %d audio packets, at least %d expected", errEventClipIncomplete, got.video, want, got.audio, audio)
 	}
+	// The same number of frames could still be the wrong ones.
+	clipFrames, err := listVideoFrames(ctx, clip)
+	if err != nil {
+		return err
+	}
+	for _, p := range append(parts, part{eventFile, capture.video}) {
+		frames, err := listVideoFrames(ctx, p.file)
+		if err != nil {
+			return fmt.Errorf("%s: %w", filepath.Base(p.file), err)
+		}
+		if len(frames) < p.frames || len(clipFrames) < p.frames || !sameVideoFrames(clipFrames[:p.frames], frames[:p.frames]) {
+			return fmt.Errorf("%w: the video of %s differs", errEventClipIncomplete, filepath.Base(p.file))
+		}
+		clipFrames = clipFrames[p.frames:]
+	}
+	if len(clipFrames) != 0 {
+		return fmt.Errorf("%w: %d extra video frames", errEventClipIncomplete, len(clipFrames))
+	}
 	return nil
+}
+
+type videoFrame struct {
+	size int
+	key  bool
+}
+
+// listVideoFrames returns the stored size of every frame. Compressed sizes vary
+// from frame to frame, so a sequence of them identifies the footage without
+// decoding it.
+func listVideoFrames(ctx context.Context, path string) ([]videoFrame, error) {
+	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=size,flags", "-of", "csv=p=0", path)
+	cmd.WaitDelay = 2 * time.Second
+	data, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var frames []videoFrame
+	for _, line := range strings.Fields(string(data)) {
+		size, flags, ok := strings.Cut(line, ",")
+		n, err := strconv.Atoi(size)
+		if !ok || err != nil || n <= 0 {
+			return nil, errors.New("unusable video frame list")
+		}
+		frames = append(frames, videoFrame{n, strings.HasPrefix(flags, "K")})
+	}
+	return frames, nil
+}
+
+// Joining can add the stream's parameter sets to a keyframe, never remove data.
+func sameVideoFrames(clip, input []videoFrame) bool {
+	for i, want := range input {
+		got := clip[i]
+		if got.key != want.key || got.size < want.size || (!want.key && got.size != want.size) {
+			return false
+		}
+	}
+	return len(clip) == len(input)
 }
 
 // releaseEventStaging deletes the working files of a published event. It runs on
