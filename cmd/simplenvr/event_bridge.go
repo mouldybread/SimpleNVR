@@ -44,6 +44,7 @@ var (
 type eventJoin struct {
 	input    int
 	cut      bool // false: the input is used whole
+	frames   int  // video frames of a cut input that are used
 	outpoint float64
 	duration float64 // where the capture begins; 0 leaves it to FFmpeg
 	trim     bool
@@ -285,7 +286,7 @@ func newEventJoin(input int, media bridgeMedia, packet int, capture bridgeMedia)
 	}
 	if packet > 0 {
 		matched := media.packets[packet]
-		join.cut = true
+		join.cut, join.frames = true, packet
 		join.outpoint = matched.dts - bridgeCutMargin
 		join.duration = matched.pts - media.start - (first.pts - origin)
 	} else if join.trim && first.pts > first.dts {
