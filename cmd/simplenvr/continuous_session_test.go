@@ -134,7 +134,7 @@ exit 8
 		}
 		return ""
 	}
-	for flag, want := range map[string]string{"-rtsp_transport": "tcp", "-i": "rtsp://fixture/stream", "-c": "copy", "-f": "segment", "-segment_time": "600", "-segment_format": "mp4", "-reset_timestamps": "1", "-strftime": "1", "-segment_list": "pipe:1", "-segment_list_type": "csv"} {
+	for flag, want := range map[string]string{"-rtsp_transport": "tcp", "-timeout": rtspIdleTimeout, "-i": "rtsp://fixture/stream", "-c": "copy", "-f": "segment", "-segment_time": "600", "-segment_format": "mp4", "-reset_timestamps": "1", "-strftime": "1", "-segment_list": "pipe:1", "-segment_list_type": "csv"} {
 		if got := after(flag); got != want {
 			t.Errorf("%s = %q, want %q", flag, got, want)
 		}
@@ -142,5 +142,27 @@ exit 8
 	last := args[len(args)-1]
 	if !strings.HasPrefix(last, "%Y%m%d_%H%M%S_Front_") || !strings.HasSuffix(last, ".mp4.tmp") {
 		t.Fatal("unexpected output pattern", last)
+	}
+}
+
+// The first file of a session is short and its row arrives after several seconds without data.
+func TestContinuousSessionStampsSilentCameraAtItsMedia(t *testing.T) {
+	fakeContinuousTools(t, fakeSegmentShell+`printf 'one\n' > "$output"
+sleep 6
+printf '%s,0.000000,1.000000\n' "$output"
+`)
+	cam := &Camera{ID: "silent", Name: "Front", RecordDir: t.TempDir(), RTSPUrl: "rtsp://fixture"}
+	start := time.Now()
+	_ = recordContinuousSession(context.Background(), cam, 600)
+	files, err := filepath.Glob(filepath.Join(cam.RecordDir, "*", "*.mp4"))
+	if err != nil || len(files) != 1 {
+		t.Fatal("want one recording", files, err)
+	}
+	stamp, err := parseStampedName(filepath.Base(files[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if late := stamp.Start.Sub(start); late > 3*time.Second {
+		t.Fatalf("recording stamped %s after its media", late)
 	}
 }

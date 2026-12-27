@@ -39,7 +39,7 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 	// The explicit -map is required. With the segment muxer and an output named *.mp4.tmp, FFmpeg cannot
 	// choose streams from the file name and fails with "Output file does not contain any stream" (exit 234).
 	// Video is mapped, audio only when the camera has it.
-	cmd := ffmpegCommand(sessionCtx, "-hide_banner", "-loglevel", "error", "-nostats", "-rtsp_transport", "tcp",
+	cmd := ffmpegCommand(sessionCtx, "-hide_banner", "-loglevel", "error", "-nostats", "-rtsp_transport", "tcp", "-timeout", rtspIdleTimeout,
 		"-fflags", "+genpts+igndts+ignidx+discardcorrupt", "-i", cam.RTSPUrl,
 		"-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
 		"-f", "segment", "-segment_time", strconv.Itoa(durationSeconds), "-segment_format", "mp4",
@@ -59,6 +59,7 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 	if err != nil {
 		return continuousAttemptOutcome(ctx.Err(), nil, err, nil, "", nil)
 	}
+	sessionStart := time.Now()
 	openRecordings.begin(cam.ID, label, strings.Contains(formatOptions, "hybrid_fragmented"))
 	defer openRecordings.end(cam.ID, label)
 
@@ -92,15 +93,20 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 		})
 
 	segments := 0
-	var previousEnd time.Time
+	var previousClose time.Time
 	skipped, readErr := readContinuousSegmentList(stdout, cam.RecordDir, label, func(segment continuousSegment) {
 		segments++
 		watchdog.Reset(limit)
 		// The muxer closed this file, so the open file is now a different one.
 		openRecordings.rotate(cam.ID, label, filepath.Base(segment.Path))
 		// Stamp from when the muxer closed the file, not from the file name (see continuous_segments.go).
-		segment = segment.anchoredAt(time.Now(), previousEnd)
-		previousEnd = segment.End
+		closed := time.Now()
+		opened := previousClose
+		if opened.IsZero() {
+			opened = firstSegmentOpened(sessionStart, closed, segment.Start)
+		}
+		segment = segment.anchoredAt(closed, previousClose).notAfterOpen(opened)
+		previousClose = closed
 		// A file closed because the session is being interrupted is shorter than requested.
 		segment.Partial = ctx.Err() != nil || stalled.Load()
 		if !publisher.submit(segment) {

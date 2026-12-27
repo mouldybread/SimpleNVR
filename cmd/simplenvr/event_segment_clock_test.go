@@ -105,7 +105,7 @@ func TestSegmentClockMetadataFollowsIndexLifetimeAndDuplicateRefusal(t *testing.
 func TestSegmentClockProductionCSVReadLoop(t *testing.T) {
 	dir:=t.TempDir();bin:=t.TempDir()
 	if err:=os.Mkdir(filepath.Join(dir,"buffer"),0700);err!=nil {t.Fatal(err)}
-	script:="#!/bin/sh\ncase \"$*\" in *framehash*|*copyts*|*use_wallclock*) exit 9;; esac\nfor pattern do :; done\nsuffix=${pattern#buffer_%Y%m%d_%H%M%S_}\nname=buffer_20261114_120000_$suffix\nprintf '%s' '"+strings.Repeat("p",2048)+"' > \"$name\"\nprintf '\"%s\",0.000000,5.000000\\n' \"$name\"\n"
+	script:="#!/bin/sh\ncase \"$*\" in *framehash*|*copyts*|*use_wallclock*) exit 9;; esac\ncase \"$*\" in *\"-timeout "+rtspIdleTimeout+" -i \"*) ;; *) exit 9;; esac\nfor pattern do :; done\nsuffix=${pattern#buffer_%Y%m%d_%H%M%S_}\nname=buffer_20261114_120000_$suffix\nprintf '%s' '"+strings.Repeat("p",2048)+"' > \"$name\"\nprintf '\"%s\",0.000000,5.000000\\n' \"$name\"\n"
 	if err:=os.WriteFile(filepath.Join(bin,"ffmpeg"),[]byte(script),0700);err!=nil {t.Fatal(err)}
 	t.Setenv("PATH",bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ctx,cancel:=context.WithCancel(context.Background())

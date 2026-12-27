@@ -33,6 +33,9 @@ if "-i" in args and args[args.index("-i") + 1] == "rtsp://simplenvr-fixture":
     if args[i + 1] != "tcp":
         raise SystemExit("unexpected fixture transport")
     del args[i:i + 2]
+    if "-timeout" in args:  # an RTSP option; the fixture input is a file
+        i = args.index("-timeout")
+        del args[i:i + 2]
     i = args.index("-i")
     args[i:i + 2] = ["-re", "-stream_loop", "-1", "-i", os.environ["SIMPLENVR_RECORDER_FIXTURE"]]
     tracked = True

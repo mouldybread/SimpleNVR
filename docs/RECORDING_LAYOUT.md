@@ -33,7 +33,8 @@ stays open, so nothing is lost at a boundary between two files.
   up to one keyframe interval longer than that.
 - **Stamping.** A file is named from when FFmpeg closed it, not from the second in the
   temporary file name, so consecutive files of one session overlap by 0 or 1 second
-  and never show a gap.
+  and never show a gap. If the camera went silent before the file closed, the file is
+  placed at the time it was opened instead, so the silence does not move it.
 - **Publication.** A closed file is validated and renamed to its stamped name by a
   worker, so a slow publication never blocks FFmpeg. If the worker's queue is full the
   file stays on disk and startup recovery handles it. A failed publication sets a
@@ -44,6 +45,9 @@ stays open, so nothing is lost at a boundary between two files.
 - **Crash.** A file left open by a crash is found at the next start. If it validates it
   is published as partial. If not, it stays on disk. A killed FFmpeg leaves an mp4
   with no index, so up to one segment of that session cannot be played.
+- **Silent camera.** If the connection stays open but nothing arrives, FFmpeg gives up
+  after a 30 second socket timeout (it can take about twice that to exit), closes its file
+  and the session restarts.
 - **Watchdog.** If no file closes within the segment time plus 60 seconds, FFmpeg is
   interrupted, killed after 8 seconds, and restarted.
 - **Restart.** After a camera drop or any FFmpeg exit the session restarts after a 5
