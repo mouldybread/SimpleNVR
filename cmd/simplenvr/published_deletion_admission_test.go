@@ -62,11 +62,11 @@ func TestManagedPublishedDeletionReportsPartialResultsWithoutRegistryLock(t *tes
  entered,release,finished:=make(chan struct{}),make(chan struct{}),make(chan struct{})
  var once sync.Once;defer once.Do(func(){close(release)})
  w:=httptest.NewRecorder()
- go func(){defer close(finished);serveManagedPublishedDeletion(w,httptest.NewRequest("POST","/api/recordings/delete-all",nil),n,func(_ context.Context,lease *mediaMutationLease,_ string,guard func() error)(publishedDeleteResult,error){
+ go func(){defer close(finished);serveManagedPublishedDeletion(w,httptest.NewRequest("POST","/api/recordings/delete-all",nil),n,onePublishedStep(func(_ context.Context,lease *mediaMutationLease,_ string,guard func() error)(publishedDeleteResult,error){
   if !lease.held() {t.Error("callback has no lease")};if err:=guard();err!=nil {t.Error(err)}
   close(entered);<-release
   return publishedDeleteResult{Count:1,Bytes:1048576,Failures:2},errors.New("injected partial failure")
- })}()
+ }))}()
  awaitShutdownStep(t,entered,"filesystem callback not entered")
  requireRegistryAvailable(t,n)
  if len(recordingMediaOwnership.token)!=1 {t.Fatal("filesystem phase lost ownership")}
@@ -93,7 +93,7 @@ func TestPublishedDeletionProductionEntryUsesLeasedEngine(t *testing.T) {
 func TestManagedPublishedDeletionPreservesEarlierBulkSuccess(t *testing.T) {
  dir:=t.TempDir();putCleanupFixture(t,filepath.Join(dir,"a.mp4"),"bytes")
  n:=&NVR{cameras:map[string]*Camera{"a":{ID:"a",RecordDir:dir},"b":{ID:"b",RecordDir:filepath.Join(t.TempDir(),"missing")}}}
- w:=httptest.NewRecorder();serveManagedPublishedDeletion(w,httptest.NewRequest("POST","/api/recordings/delete-all",nil),n,deleteAllPublishedLeased)
+ w:=httptest.NewRecorder();serveManagedPublishedDeletion(w,httptest.NewRequest("POST","/api/recordings/delete-all",nil),n,deleteAllPublishedSteps)
  var body struct {Success bool `json:"success"`;Deleted int `json:"deleted"`;Failures int `json:"failures"`}
  if err:=json.Unmarshal(w.Body.Bytes(),&body);err!=nil {t.Fatal(err)}
  if body.Success || body.Deleted!=1 || body.Failures!=1 {t.Fatal(body)}
@@ -114,4 +114,62 @@ func TestManagedPublishedDeletionMethodShutdownAndNilOperation(t *testing.T) {
  result,err=deleteRegisteredPublished(context.Background(),n,target,func(context.Context,*mediaMutationLease,string,func() error)(publishedDeleteResult,error){return publishedDeleteResult{},errors.New("injected error without count")})
  if err==nil || result.Failures!=1 {t.Fatal(result,err)}
  if len(recordingMediaOwnership.token)!=0 {t.Fatal("callback error leaked lease")}
+}
+
+func onePublishedStep(operation publishedDeletionOperation) publishedDeletionSteps {
+ return func(string) ([]publishedDeletionOperation,error) {return []publishedDeletionOperation{operation},nil}
+}
+
+// Deleting everything can take minutes. Stop must work and a finished recording must
+// be able to get the lease while it runs.
+func TestDeleteAllLeavesRecordingControlsAndPublicationAvailable(t *testing.T) {
+ n,cam,_:=publishedAdmissionFixture(t)
+ n.cameraOrder=[]string{cam.ID}
+ entered,release,finished:=make(chan struct{}),make(chan struct{}),make(chan struct{})
+ published:=make(chan struct{})
+ var once sync.Once;defer once.Do(func(){close(release)})
+ plan:=func(string) ([]publishedDeletionOperation,error) {return []publishedDeletionOperation{
+  func(context.Context,*mediaMutationLease,string,func() error)(publishedDeleteResult,error){close(entered);<-release;return publishedDeleteResult{Count:1},nil},
+  func(context.Context,*mediaMutationLease,string,func() error)(publishedDeleteResult,error){
+   select {case <-published:default:t.Error("a waiting publisher did not get the lease between two steps")}
+   return publishedDeleteResult{Count:1},nil
+  },
+ },nil}
+ go func(){defer close(finished);serveManagedPublishedDeletion(httptest.NewRecorder(),httptest.NewRequest("POST","/api/recordings/delete-all",nil),n,plan)}()
+ awaitShutdownStep(t,entered,"deletion not started")
+ stopped:=make(chan struct{})
+ go func(){
+  defer close(stopped)
+  if err:=n.transitionRecordingAndSave(cam.ID,"stop","",runRecordingWorker,checkRecordingStorage,func() error {return nil});err!=nil {t.Error(err)}
+ }()
+ awaitShutdownStep(t,stopped,"Stop waited for the deletion")
+ go func(){
+  lease,err:=recordingMediaOwnership.acquire(context.Background());if err!=nil {t.Error(err);return}
+  close(published);lease.release()
+ }()
+ for deadline:=time.Now().Add(5*time.Second);recordingMediaOwnership.waiting.Load()==0; {
+  if time.Now().After(deadline) {t.Fatal("publisher did not queue")}
+  time.Sleep(time.Millisecond)
+ }
+ time.Sleep(20*time.Millisecond)
+ once.Do(func(){close(release)});awaitShutdownStep(t,finished,"deletion did not finish")
+}
+
+func TestDeleteAllStepsCoverEveryDayAndTheCameraDirectory(t *testing.T) {
+ n,cam,_:=publishedAdmissionFixture(t)
+ days:=[]string{"20261224","20261225","20261226"}
+ for _,day:=range days {for _,name:=range []string{"one.mp4","two.mp4"} {putCleanupFixture(t,filepath.Join(cam.RecordDir,day,name),"bytes")}}
+ putCleanupFixture(t,filepath.Join(cam.RecordDir,"20261226","keep.txt"),"other")
+ steps,err:=deleteAllPublishedSteps(cam.RecordDir);if err!=nil || len(steps)!=4 {t.Fatal(len(steps),err)}
+ w:=httptest.NewRecorder();serveManagedPublishedDeletion(w,httptest.NewRequest("POST","/api/recordings/delete-all",nil),n,deleteAllPublishedSteps)
+ var body struct {Success bool `json:"success"`;Deleted int `json:"deleted"`}
+ if err:=json.Unmarshal(w.Body.Bytes(),&body);err!=nil {t.Fatal(err)}
+ if !body.Success || body.Deleted!=7 {t.Fatal(body)}
+ for _,day:=range days[:2] {if _,err:=os.Stat(filepath.Join(cam.RecordDir,day));!os.IsNotExist(err) {t.Fatal("empty day folder kept",day,err)}}
+ if _,err:=os.Stat(filepath.Join(cam.RecordDir,"20261226","keep.txt"));err!=nil {t.Fatal("unrelated file removed",err)}
+}
+
+// One pass over the whole camera, for tests of the engine and its admission.
+func deleteAllPublishedLeased(ctx context.Context,lease *mediaMutationLease,dir string,guard func() error) (publishedDeleteResult,error) {
+ return deletePublishedLeased(ctx,lease,dir,func(string,time.Time) bool{return true},guard)
 }

@@ -25,6 +25,8 @@ type publishedDeletionWork struct {
  // onlyDay, when set, limits a pass to that one stamped day folder: other days and
  // files directly in the camera directory are never candidates.
  onlyDay string
+ // rootOnly limits a pass to files directly in the camera directory.
+ rootOnly bool
  // continueOnEntryError lets a pass keep going after one candidate cannot be
  // validated or unlinked. Directory identity and guard failures still end the pass.
  continueOnEntryError bool

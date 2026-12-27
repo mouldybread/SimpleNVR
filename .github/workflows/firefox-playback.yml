@@ -2,7 +2,7 @@ name: Firefox playback acceptance
 
 # Real Firefox against the real app container and a live synthetic camera (issue 53): seeking into the file that is
 # being written, playback across the swap to a newer snapshot and the rotation to the next file, Play after a failed
-# load, a real click on the zoomed timeline, and the timeline staying whole. See tests/firefox/run.py. Separate from the required checks.
+# load, a real click on the zoomed timeline, the timeline staying whole, and Delete All / Stop Recording by real clicks. See tests/firefox/run.py. Separate from the required checks.
 
 on:
   pull_request:

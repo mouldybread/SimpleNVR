@@ -19,9 +19,14 @@ function resetRecordingDeletionConfirmation() {
     const input = document.getElementById('delete-code-input');
     if (input) { input.value = ''; input.disabled = deleteRecordingsPending; }
     const code = document.getElementById('delete-code');
-    if (code) code.textContent = 'Reopen this dialog to confirm another attempt';
+    if (code) {
+        code.textContent = deleteRecordingsPending
+            ? 'Deleting. This can take a few minutes. You can close this dialog.'
+            : 'Reopen this dialog to confirm another attempt';
+        code.classList.add('confirm-status');
+    }
     const btn = document.getElementById('delete-recordings-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); }
+    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); if (deleteRecordingsPending) btn.textContent = 'Deleting...'; }
 }
 function recordingDeletionCodeValid() {
     const modal = document.getElementById('delete-recordings-modal');
@@ -41,17 +46,15 @@ function updateRecordingDeletionInput() {
     btn.classList.remove('confirm');
 }
 function openDeleteAllRecordingsModal() {
-    if (deleteRecordingsPending) {
-        showWarning('A recording-deletion request is still pending. No additional request was started.');
-        return;
-    }
     resetRecordingDeletionConfirmation();
     const modal = document.getElementById('delete-recordings-modal');
     const input = document.getElementById('delete-code-input');
     const code = document.getElementById('delete-code');
     if (!modal || !input || !code || !document.getElementById('delete-recordings-btn')) return;
+    if (deleteRecordingsPending) { modal.classList.add('active'); modal.style.display = 'block'; return; }
     deleteCode = Math.floor(1000 + Math.random() * 9000).toString();
     code.textContent = deleteCode;
+    code.classList.remove('confirm-status');
     modal.classList.add('active'); modal.style.display = 'block';
     const version = deleteRecordingsVersion;
     setTimeout(() => {
@@ -90,7 +93,6 @@ async function deleteAllRecordings() {
     }
     deleteRecordingsPending = true;
     resetRecordingDeletionConfirmation();
-    btn.textContent = 'Deleting...';
     let responseStatus = null;
     try {
         const response = await fetch('/api/recordings/delete-all', {method:'POST'});

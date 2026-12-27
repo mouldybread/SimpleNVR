@@ -27,7 +27,7 @@ func serveRecordingHandler(w http.ResponseWriter,r *http.Request) {
  http.ServeFile(w,r,fullPath)
 }
 
-func deleteAllRecordingsHandler(w http.ResponseWriter,r *http.Request) {serveManagedPublishedDeletion(w,r,nvr,deleteAllPublishedLeased)}
+func deleteAllRecordingsHandler(w http.ResponseWriter,r *http.Request) {serveManagedPublishedDeletion(w,r,nvr,deleteAllPublishedSteps)}
 
 func handleDownload(w http.ResponseWriter,r *http.Request) {serveDownload(w,r,nvr,exportInputPins)}
 func serveDownload(w http.ResponseWriter,r *http.Request,n *NVR,pool *exportInputPool) {

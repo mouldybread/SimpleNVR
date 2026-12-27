@@ -96,7 +96,7 @@ func deletePublishedLeasedWithWork(ctx context.Context,lease *mediaMutationLease
     if listed.Mode&unix.S_IFMT!=unix.S_IFDIR {continue}
     work.Stats.DayFolders++
     if work.Stats.DayFolders>maxStampedScanDays {return result,errPublishedDeletionRefused}
-    if work.onlyDay!="" && name!=work.onlyDay {work.Stats.DaysSkipped++;continue}
+    if work.rootOnly || (work.onlyDay!="" && name!=work.onlyDay) {work.Stats.DaysSkipped++;continue}
     if work.cutoff!=nil && classifyRetentionDay(name,*work.cutoff)==retentionRetainedDay {work.Stats.DaysSkipped++;continue}
     file,err:=openCameraDeleteDirectory(int(root.Fd()),name);if err!=nil {return result,err}
     work.Stats.DaysOpened++

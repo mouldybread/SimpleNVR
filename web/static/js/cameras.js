@@ -176,66 +176,73 @@ function updateRetention(cameraId) {
     });
 }
 
-// Start recording for a camera
-function startRecording(cameraId) {
-    fetch('/api/record/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: cameraId })
-    })
-    .then(response => {
-        if (!response.ok) throw new Error('Failed to start recording');
-        return response.text();
-    })
-    .then(html => {
-        const cameraList = document.getElementById('camera-list');
-        if (cameraList) {
-            cameraList.innerHTML = html;
-        }
-        const modalList = document.getElementById('modal-camera-list');
-        if (modalList) {
-            modalList.innerHTML = html;
-        }
-        if (typeof updateSectionHeight === 'function') {
-            updateSectionHeight('cameras-content');
-        }
-        showSuccess('Recording enabled; footage capture is not yet verified.');
-    })
-    .catch(error => {
-        console.error('Error starting recording:', error);
-        showError('Failed to start recording: ' + error.message);
+// Start and Stop answer only when the recorder has actually started or stopped, which can take
+// several seconds. The button shows that until then. The map survives a redraw of the list, and
+// camera-list-refresh.js leaves the list alone while it is not empty.
+const recordingControlPending = new Map();
+
+function recordingControlButtons(cameraId) {
+    return ['camera-list', 'modal-camera-list'].flatMap(id => {
+        const list = document.getElementById(id);
+        const box = list && [...list.querySelectorAll('.camera-box')].find(item => item.dataset.cameraId === cameraId);
+        const btn = box && box.querySelector('.btn-start, .btn-stop');
+        return btn ? [btn] : [];
     });
 }
-
-// Stop recording for a camera
-function stopRecording(cameraId) {
-    fetch('/api/record/stop', {
+function showRecordingControlPending() {
+    recordingControlPending.forEach((text, cameraId) => {
+        for (const btn of recordingControlButtons(cameraId)) {
+            if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = text;
+        }
+    });
+}
+function restoreRecordingControl(cameraId) {
+    for (const btn of recordingControlButtons(cameraId)) {
+        if (!btn.dataset.label) continue;
+        btn.disabled = false;
+        btn.textContent = btn.dataset.label;
+        delete btn.dataset.label;
+    }
+}
+function requestRecordingControl(cameraId, action, pendingText, success) {
+    if (recordingControlPending.has(cameraId)) return;
+    recordingControlPending.set(cameraId, pendingText);
+    showRecordingControlPending();
+    fetch('/api/record/' + action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: cameraId })
     })
     .then(response => {
-        if (!response.ok) throw new Error('Failed to stop recording');
+        if (!response.ok) throw new Error('Failed to ' + action + ' recording');
         return response.text();
     })
     .then(html => {
-        const cameraList = document.getElementById('camera-list');
-        if (cameraList) {
-            cameraList.innerHTML = html;
+        recordingControlPending.delete(cameraId);
+        for (const id of ['camera-list', 'modal-camera-list']) {
+            const list = document.getElementById(id);
+            if (list) list.innerHTML = html;
         }
-        const modalList = document.getElementById('modal-camera-list');
-        if (modalList) {
-            modalList.innerHTML = html;
-        }
+        showRecordingControlPending();
         if (typeof updateSectionHeight === 'function') {
             updateSectionHeight('cameras-content');
         }
-        showSuccess('Recording stopped');
+        showSuccess(success);
     })
     .catch(error => {
-        console.error('Error stopping recording:', error);
-        showError('Failed to stop recording: ' + error.message);
+        recordingControlPending.delete(cameraId);
+        restoreRecordingControl(cameraId);
+        console.error('Recording ' + action + ' failed:', error);
+        showError('Failed to ' + action + ' recording: ' + error.message);
     });
+}
+function startRecording(cameraId) {
+    requestRecordingControl(cameraId, 'start', 'Starting...', 'Recording enabled; footage capture is not yet verified.');
+}
+function stopRecording(cameraId) {
+    requestRecordingControl(cameraId, 'stop', 'Stopping...', 'Recording stopped');
 }
 
 function setAllRetention() {
@@ -371,9 +378,14 @@ function resetCameraRemovalConfirmation() {
     const input = document.getElementById('delete-cameras-code-input');
     if (input) { input.value = ''; input.disabled = deleteCamerasPending; }
     const code = document.getElementById('delete-cameras-code');
-    if (code) code.textContent = 'Reopen this dialog to confirm another attempt';
+    if (code) {
+        code.textContent = deleteCamerasPending
+            ? 'Deleting. This can take a few minutes. You can close this dialog.'
+            : 'Reopen this dialog to confirm another attempt';
+        code.classList.add('confirm-status');
+    }
     const btn = document.getElementById('delete-cameras-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); }
+    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); if (deleteCamerasPending) btn.textContent = 'Deleting...'; }
 }
 function cameraRemovalCodeValid() {
     const modal = document.getElementById('delete-cameras-modal');
@@ -393,17 +405,15 @@ function updateCameraRemovalInput() {
     btn.classList.remove('confirm');
 }
 function openDeleteAllCamerasModal() {
-    if (deleteCamerasPending) {
-        showWarning('A camera-removal request is still pending. No additional request was started.');
-        return;
-    }
     resetCameraRemovalConfirmation();
     const modal = document.getElementById('delete-cameras-modal');
     const input = document.getElementById('delete-cameras-code-input');
     const code = document.getElementById('delete-cameras-code');
     if (!modal || !input || !code || !document.getElementById('delete-cameras-btn')) return;
+    if (deleteCamerasPending) { modal.classList.add('active'); modal.style.display = 'block'; return; }
     deleteCamerasCode = Math.floor(1000 + Math.random() * 9000).toString();
     code.textContent = deleteCamerasCode;
+    code.classList.remove('confirm-status');
     modal.classList.add('active'); modal.style.display = 'block';
     const version = deleteCamerasVersion;
     setTimeout(() => {
@@ -436,7 +446,6 @@ async function removeAllCameras() {
     }
     deleteCamerasPending = true;
     resetCameraRemovalConfirmation();
-    btn.textContent = 'Deleting...';
     let responseStatus = null, responseReceived = false;
     try {
         const response = await fetch('/api/cameras/delete-all', {

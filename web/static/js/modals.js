@@ -482,9 +482,14 @@ function resetEventClearConfirmation() {
     const input = document.getElementById('clear-events-code-input');
     if (input) { input.value = ''; input.disabled = clearEventsPending; }
     const code = document.getElementById('clear-events-code');
-    if (code) code.textContent = 'Reopen this dialog to confirm another attempt';
+    if (code) {
+        code.textContent = clearEventsPending
+            ? 'Clearing. This can take a few minutes. You can close this dialog.'
+            : 'Reopen this dialog to confirm another attempt';
+        code.classList.add('confirm-status');
+    }
     const btn = document.getElementById('clear-events-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); }
+    if (btn) { btn.disabled = true; btn.textContent = 'Confirm'; btn.classList.remove('confirm'); if (clearEventsPending) btn.textContent = 'Clearing...'; }
 }
 function eventClearCodeValid() {
     const modal = document.getElementById('clear-events-modal');
@@ -504,17 +509,15 @@ function updateEventClearInput() {
     btn.classList.remove('confirm');
 }
 function openClearEventsModal() {
-    if (clearEventsPending) {
-        showWarning('An event-clear request is still pending. No additional request was started.');
-        return;
-    }
     resetEventClearConfirmation();
     const modal = document.getElementById('clear-events-modal');
     const input = document.getElementById('clear-events-code-input');
     const code = document.getElementById('clear-events-code');
     if (!modal || !input || !code || !document.getElementById('clear-events-btn')) return;
+    if (clearEventsPending) { modal.classList.add('active'); modal.style.display = 'block'; return; }
     clearEventsCode = Math.floor(1000 + Math.random() * 9000).toString();
     code.textContent = clearEventsCode;
+    code.classList.remove('confirm-status');
     modal.classList.add('active'); modal.style.display = 'block';
     const version = clearEventsVersion;
     setTimeout(() => {
@@ -556,7 +559,6 @@ async function clearAllEvents() {
     }
     clearEventsPending = true;
     resetEventClearConfirmation();
-    btn.textContent = 'Clearing...';
     let responseStatus = null, responseReceived = false;
     try {
         const response = await fetch('/api/events/clear-all', {method:'POST',redirect:'error'});

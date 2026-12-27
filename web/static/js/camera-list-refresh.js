@@ -10,10 +10,11 @@ let cameraRefreshStarted = false;
 let cameraRefreshText = null;
 let cameraRefreshApplied = null;
 
-// True while a redraw would disturb the user: hidden tab, typing in the list, an armed Remove
+// True while a redraw would disturb the user: hidden tab, a Start or Stop still running, typing in the list, an armed Remove
 // confirmation, a drag in progress, or selected text inside the list.
 function cameraListBusy(list) {
     if (document.hidden || document.visibilityState === 'hidden') return true;
+    if (typeof recordingControlPending !== 'undefined' && recordingControlPending.size) return true;
     const active = document.activeElement;
     if (active && list.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName || '')) return true;
     if (list.querySelector('.confirm, .dragging, .drag-over')) return true;

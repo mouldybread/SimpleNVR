@@ -165,7 +165,9 @@ test('confirmation-consumed-before-fetch-and-duplicates-refused', async () => {
 test('close-reopen-during-pending-cannot-start-new-attempt', async () => {
     const h=harness();await h.arm();const pending=h.c.removeAllCameras();h.c.closeDeleteAllCamerasModal();h.c.openDeleteAllCamerasModal();
     await h.c.removeAllCameras();assert.equal(h.calls.length,1);assert.equal(h.state('deleteCamerasPending'),true);
-    assert.equal(h.nodes['delete-cameras-modal'].classList.contains('active'),false);h.reply();await pending;h.checkSpent();
+    assert.equal(h.nodes['delete-cameras-modal'].classList.contains('active'),true,'reopening shows the running removal');
+    assert.match(h.nodes['delete-cameras-code'].textContent,/^Deleting\./);assert.equal(h.nodes['delete-cameras-btn'].textContent,'Deleting...');
+    h.reply();await pending;h.checkSpent();assert.equal(h.nodes['delete-cameras-modal'].classList.contains('active'),false);
 });
 test('outside-close-and-stale-focus-do-not-restore-state', async () => {
     const h=harness();h.c.openDeleteAllCamerasModal();const focus=[...h.timers.values()].find(t => t.delay===100).fn;

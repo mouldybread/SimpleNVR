@@ -250,26 +250,11 @@ func (p *filesystemPruner) removePrunedEvents(results []pruneDayResult) {
 // with only other files are skipped without a log. The newest day folder is the floor
 // and is never returned. Directories are opened without following symlinks.
 func oldestPrunableDay(dir string) (string,error) {
- dir=filepath.Clean(dir)
- if !filepath.IsAbs(dir) || dir==string(filepath.Separator) {return "",errPublishedDeletionRefused}
- parent,err:=openCameraDeleteDirectory(unix.AT_FDCWD,filepath.Dir(dir))
- if err!=nil {return "",err}
- defer parent.Close()
- root,err:=openCameraDeleteDirectory(int(parent.Fd()),filepath.Base(dir))
+ root,err:=openCameraDirectoryNoFollow(dir)
  if err!=nil {return "",err}
  defer root.Close()
- names,err:=readDirNamesLimited(root)
+ days,err:=stampedDayNamesIn(root)
  if err!=nil {return "",err}
- var days []string
- for _,name:=range names {
-  if !isStampedDayName(name) {continue}
-  var st unix.Stat_t
-  if err:=unix.Fstatat(int(root.Fd()),name,&st,unix.AT_SYMLINK_NOFOLLOW);err!=nil {return "",err}
-  if st.Mode&unix.S_IFMT!=unix.S_IFDIR {continue}
-  days=append(days,name)
- }
- if len(days)>maxStampedScanDays {return "",errPublishedDeletionRefused}
- sort.Strings(days)
  var firstErr error
  for i:=0;i+1<len(days);i++ {
   has,err:=dayHasPublishedMP4(root,days[i])
@@ -277,6 +262,38 @@ func oldestPrunableDay(dir string) (string,error) {
   if has {return days[i],nil}
  }
  return "",firstErr
+}
+
+func openCameraDirectoryNoFollow(dir string) (*os.File,error) {
+ dir=filepath.Clean(dir)
+ if !filepath.IsAbs(dir) || dir==string(filepath.Separator) {return nil,errPublishedDeletionRefused}
+ parent,err:=openCameraDeleteDirectory(unix.AT_FDCWD,filepath.Dir(dir))
+ if err!=nil {return nil,err}
+ defer parent.Close()
+ return openCameraDeleteDirectory(int(parent.Fd()),filepath.Base(dir))
+}
+
+// stampedDayNames lists a camera's day folders, oldest first.
+func stampedDayNames(dir string) ([]string,error) {
+ root,err:=openCameraDirectoryNoFollow(dir)
+ if err!=nil {return nil,err}
+ defer root.Close()
+ return stampedDayNamesIn(root)
+}
+func stampedDayNamesIn(root *os.File) ([]string,error) {
+ names,err:=readDirNamesLimited(root)
+ if err!=nil {return nil,err}
+ var days []string
+ for _,name:=range names {
+  if !isStampedDayName(name) {continue}
+  var st unix.Stat_t
+  if err:=unix.Fstatat(int(root.Fd()),name,&st,unix.AT_SYMLINK_NOFOLLOW);err!=nil {return nil,err}
+  if st.Mode&unix.S_IFMT!=unix.S_IFDIR {continue}
+  days=append(days,name)
+ }
+ if len(days)>maxStampedScanDays {return nil,errPublishedDeletionRefused}
+ sort.Strings(days)
+ return days,nil
 }
 
 func dayHasPublishedMP4(root *os.File,name string) (bool,error) {
