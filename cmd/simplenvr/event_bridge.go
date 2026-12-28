@@ -20,6 +20,10 @@ import (
 // after the capture and cuts it at the capture's first video frame, which both
 // connections received with identical bytes. If that frame is not found exactly
 // once, nothing is added: a clip may keep the gap, but never repeats footage.
+//
+// A capture gets no video until the camera's next keyframe, so a short event can
+// end without any. The segmenter was connected all the time and has that footage:
+// the clip is then made of its segments alone, up to one that closed after the event.
 
 const (
 	bridgeHoldBefore  = 2 * segmentSize  // a segment can close just before the selection and register after it
@@ -42,13 +46,14 @@ var (
 
 // eventJoin describes where input number `input` ends and the capture begins.
 type eventJoin struct {
-	input    int
-	cut      bool // false: the input is used whole
-	frames   int  // video frames of a cut input that are used
-	outpoint float64
-	duration float64 // where the capture begins; 0 leaves it to FFmpeg
-	trim     bool
-	inpoint  float64
+	noCapture bool // the inputs cover the event and the capture has no video; nothing else is set
+	input     int
+	cut       bool // false: the input is used whole
+	frames    int  // video frames of a cut input that are used
+	outpoint  float64
+	duration  float64 // where the capture begins; 0 leaves it to FFmpeg
+	trim      bool
+	inpoint   float64
 }
 
 const maxEventConcatPlanBytes = maxRecoveryManifestBytes
@@ -56,7 +61,12 @@ const maxEventConcatPlanBytes = maxRecoveryManifestBytes
 // eventConcatPlan is the only place that formats concat.txt.
 func eventConcatPlan(names []string, capture string, join *eventJoin) (string, error) {
 	var list strings.Builder
-	for i, name := range append(append([]string(nil), names...), capture) {
+	if join != nil && join.noCapture {
+		join = nil
+	} else {
+		names = append(append([]string(nil), names...), capture)
+	}
+	for i, name := range names {
 		if strings.ContainsAny(name, "/'\r\n\\") {
 			return list.String(), errStagingInventory
 		}
@@ -64,7 +74,7 @@ func eventConcatPlan(names []string, capture string, join *eventJoin) (string, e
 		if join == nil {
 			continue
 		}
-		if i < len(names) && i == join.input {
+		if i < len(names)-1 && i == join.input {
 			if join.cut {
 				fmt.Fprintf(&list, "outpoint %.6f\n", join.outpoint)
 			}
@@ -72,7 +82,7 @@ func eventConcatPlan(names []string, capture string, join *eventJoin) (string, e
 				fmt.Fprintf(&list, "duration %.6f\n", join.duration)
 			}
 		}
-		if i == len(names) && join.trim {
+		if i == len(names)-1 && join.trim {
 			fmt.Fprintf(&list, "inpoint %.6f\n", join.inpoint)
 		}
 	}
@@ -146,18 +156,46 @@ func (bm *BufferManager) bridgeCandidates(t *eventSelectionTiming) []bridgeSegme
 // can be seconds later. firstFrame is that frame's time on the capture's clock.
 func (bm *BufferManager) waitForBridge(ctx context.Context, t *eventSelectionTiming, firstFrame float64) []bridgeSegment {
 	started := t.runReturned.Add(-time.Duration(t.duration)*time.Second + time.Duration(firstFrame*float64(time.Second)) + bridgeStreamSkew)
-	deadline := time.Now().Add(bridgeWait)
+	// A complete join is not worth refusing the next event for.
+	segments, _ := bm.waitForSegment(ctx, t, started, time.Now().Add(bridgeWait), bm.slotsFull)
+	return segments
+}
+
+// waitForEventSegments does the same for the end of an event whose capture has
+// no video. Its footage is nowhere else, so it gives up its place only to a newer
+// event, whose own prebuffer then has the same footage.
+func (bm *BufferManager) waitForEventSegments(ctx context.Context, t *eventSelectionTiming) ([]bridgeSegment, bool) {
+	ended := t.selectedAt.Add(time.Duration(t.duration)*time.Second + bridgeStreamSkew)
+	return bm.waitForSegment(ctx, t, ended, t.selectedAt.Add(bridgeHoldAfter), func() bool {
+		return bm.slotsFull() && bm.newerBridge(t.selectedAt)
+	})
+}
+
+func (bm *BufferManager) slotsFull() bool { return len(bm.slots) == cap(bm.slots) }
+
+func (bm *BufferManager) newerBridge(selectedAt time.Time) bool {
+	bm.bridgeMutex.Lock()
+	defer bm.bridgeMutex.Unlock()
+	for _, other := range bm.bridgeHolds {
+		if other.After(selectedAt) {
+			return true
+		}
+	}
+	return false
+}
+
+// waitForSegment returns the segments up to the first that closed at `until` or
+// later, and whether there is one.
+func (bm *BufferManager) waitForSegment(ctx context.Context, t *eventSelectionTiming, until, deadline time.Time, yield func() bool) ([]bridgeSegment, bool) {
 	for {
 		candidates := bm.bridgeCandidates(t)
 		for i, c := range candidates {
-			if !c.clock.observation.received.Before(started) {
-				return candidates[:i+1]
+			if !c.clock.observation.received.Before(until) {
+				return candidates[:i+1], true
 			}
 		}
-		// A complete clip is not worth refusing the next event for.
-		full := len(bm.slots) == cap(bm.slots)
-		if full || !bm.segmenting.Load() || !time.Now().Before(deadline) || !waitContext(ctx, bridgeWaitCheck) {
-			return candidates
+		if yield() || !bm.segmenting.Load() || !time.Now().Before(deadline) || !waitContext(ctx, bridgeWaitCheck) {
+			return candidates, false
 		}
 	}
 }
@@ -310,12 +348,15 @@ func (bm *BufferManager) bridgeEventGap(job *bufferEvent, eventFile string) {
 
 func (bm *BufferManager) tryBridgeEventGap(ctx context.Context, job *bufferEvent, eventFile string) error {
 	t := job.timing
+	// Checked first: a capture without any stream has no times to probe either.
+	if frames, err := countMediaFrames(ctx, eventFile); err != nil {
+		return err
+	} else if frames.video == 0 {
+		return bm.useEventSegments(ctx, job)
+	}
 	capture, err := probeBridgeMedia(ctx, eventFile, bridgeMatchFrames)
 	if err != nil {
 		return err
-	}
-	if len(capture.packets) == 0 {
-		return errEventNoVideo
 	}
 	segments := bm.waitForBridge(ctx, t, capture.packets[0].pts)
 	// A server that replays its last frames to new clients can start the capture
@@ -359,6 +400,32 @@ func (bm *BufferManager) tryBridgeEventGap(ctx context.Context, job *bufferEvent
 	}
 	job.join = newEventJoin(base+last, files[last], packet, capture)
 	return nil
+}
+
+// useEventSegments leaves the capture out only when the segments cover the event.
+// Otherwise the clip gets what there is, and the working files are kept.
+func (bm *BufferManager) useEventSegments(ctx context.Context, job *bufferEvent) error {
+	segments, covered := bm.waitForEventSegments(ctx, job.timing)
+	for _, s := range segments {
+		if err := job.pinBridgeSegment(ctx, s); err != nil {
+			return err
+		}
+	}
+	if !covered {
+		return errEventNoVideo
+	}
+	job.join = &eventJoin{noCapture: true}
+	return nil
+}
+
+// clipEnd is the end time in the clip's name. Segments used in place of the
+// capture end at a keyframe, which can be well after the event.
+func (job *bufferEvent) clipEnd() time.Time {
+	end := job.event.StartTime.Add(time.Duration(job.event.Duration) * time.Second)
+	if n := len(job.recovery.Inputs); n > 0 && job.join != nil && job.join.noCapture && job.recovery.Inputs[n-1].End.After(end) {
+		return job.recovery.Inputs[n-1].End
+	}
+	return end
 }
 
 // pinBridgeSegment extends the pinned inputs, the manifest and the selection

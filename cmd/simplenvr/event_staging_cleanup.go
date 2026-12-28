@@ -82,7 +82,8 @@ func checkEventClipComplete(parent context.Context, preFiles []string, join *eve
 	if err != nil {
 		return err
 	}
-	if capture.video == 0 {
+	noCapture := join != nil && join.noCapture
+	if (capture.video == 0) != noCapture {
 		return errEventNoVideo
 	}
 	type part struct {
@@ -107,7 +108,7 @@ func checkEventClipComplete(parent context.Context, preFiles []string, join *eve
 		audio += n.audio
 	}
 	// The join can trim sound on both sides, so only inputs used whole are counted.
-	if join == nil || !join.trim {
+	if join == nil || !join.trim && !noCapture {
 		audio += capture.audio
 	}
 	if got.video != want || got.audio < audio || (capture.audio > 0 && got.audio == 0) {
@@ -118,7 +119,10 @@ func checkEventClipComplete(parent context.Context, preFiles []string, join *eve
 	if err != nil {
 		return err
 	}
-	for _, p := range append(parts, part{eventFile, capture.video}) {
+	if !noCapture {
+		parts = append(parts, part{eventFile, capture.video})
+	}
+	for _, p := range parts {
 		frames, err := listVideoFrames(ctx, p.file)
 		if err != nil {
 			return fmt.Errorf("%s: %w", filepath.Base(p.file), err)

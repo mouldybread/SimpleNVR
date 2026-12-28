@@ -236,7 +236,7 @@ func (bm *BufferManager) concatenateEventRecording(job *bufferEvent,eventFile st
  if err:=job.writeEventConcat(bm.ctx,eventFile);err!=nil {return ""}
  label:=sanitizeFilename(job.event.Label)
  if len(label)>79 {label=label[:79]}
- final,err:=stampedFinalPath(bm.camera.RecordDir,job.preStart,job.event.StartTime.Add(time.Duration(job.event.Duration)*time.Second),label+"_"+sanitizeFilename(job.event.ID),false)
+ final,err:=stampedFinalPath(bm.camera.RecordDir,job.preStart,job.clipEnd(),label+"_"+sanitizeFilename(job.event.ID),false)
  if err!=nil {log.Printf("Event output name unavailable for camera %s; staging retained",bm.camera.ID);return ""}
  temp:=filepath.Join(bm.camera.RecordDir,filepath.Base(final)+".tmp")
  ctx,cancel:=context.WithTimeout(bm.ctx,2*time.Minute);defer cancel()

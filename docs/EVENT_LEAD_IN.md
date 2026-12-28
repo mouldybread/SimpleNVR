@@ -27,7 +27,7 @@ The segment that was still being written at the trigger is added to the clip aft
 - Stopping the recorder during that wait leaves the clip unpublished, as stopping during the capture does. Its files are kept in the event's `temp` folder.
 - Segments that closed up to 45 s after the trigger stay in the prebuffer until the event's clip is assembled.
 - If the frames are not found, or are found more than once (a completely still, synthetic picture), the clip is assembled without that segment and can skip a few seconds at the join, as in earlier versions. The log then has a line that starts with `Event clip for camera`.
-- An event shorter than the camera's keyframe interval can end before any video arrives. Its clip then holds only the finished prebuffer segments.
+- An event shorter than the camera's keyframe interval can end before its capture gets any video. Its clip is then made only of prebuffer segments, up to the first one that closes after the event, so the footage of the event is in it. The clip runs on to that keyframe and is published after it, at most 45 s after the trigger. If no such segment arrives (the camera disconnected, the recorder stopped, or a newer event needs the place and has the same footage in its own prebuffer), the clip holds the segments there are and the working files are kept.
 
 ## Limits
 
