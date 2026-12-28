@@ -122,8 +122,9 @@ func TestCorrResourceNativeTrackIsolation(t *testing.T) {
     if afterOutput!=outputHash || afterCapture!=captureHash {t.Fatal("native track media changed")}
    }
    inventory:=job.inventory;bm.releaseJob(job);assertJobInventoryClosed(t,inventory)
-   if !job.keepStaging || lease.held() || job.inventory!=nil || job.recoveryBorrow!=nil || len(bm.slots)!=0 {t.Fatal("native track terminal invariant")}
-   for _,path:=range []string{capture,final} {if _,err:=os.Stat(path);err!=nil {t.Fatal("native track evidence lost",err)}}
+   if lease.held() || job.inventory!=nil || job.recoveryBorrow!=nil || len(bm.slots)!=0 {t.Fatal("native track terminal invariant")}
+   // The cleanup compares video frame by frame, but sound only by its amount.
+   assertEventStagingOutcome(t,job,name=="normal" || name=="audio-changed",final)
   })
   if !ok {report.FailedCases=append(report.FailedCases,name)}
  }

@@ -46,7 +46,7 @@ func readOwnedStagingReleaseCheckpoint(ctx context.Context,lease *mediaMutationL
  return entry.file,data,nil
 }
 
-// Opt-in complete engine; NO production caller. Caller must supply independent
+// Production caller: releaseEventStaging. Caller must supply independent
 // positive eligibility/registry checks, serialize inventory use and own the lease.
 // A successful input-only result is NOT authorization to call this function.
 func releaseOwnedStagingLeased(ctx context.Context,lease *mediaMutationLease,inventory *ownedStagingInventory,guard func()error) (ownedStagingReleaseResult,error) {

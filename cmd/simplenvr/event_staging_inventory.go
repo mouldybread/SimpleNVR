@@ -32,6 +32,12 @@ func stagingInventoryDirectory(fd int,name string) (*os.File,error) {
 func stagingInventoryIdentity(a,b unix.Stat_t) bool {
  return a.Dev==b.Dev && a.Ino==b.Ino && a.Mode==b.Mode && a.Uid==b.Uid && a.Gid==b.Gid && a.Size==b.Size && a.Mtim==b.Mtim && a.Ctim==b.Ctim
 }
+// A prebuffer input shares its file with the ring and with other events. Removing
+// one of those names changes only the inode's ctime, not the footage.
+func stagingInventoryEntryUnchanged(name string,recorded,current unix.Stat_t) bool {
+ if strings.HasPrefix(name,"pre_") {recorded.Ctim=current.Ctim}
+ return stagingInventoryIdentity(recorded,current)
+}
 func (inventory *ownedStagingInventory) check(ctx context.Context,lease *mediaMutationLease) error {
  defer runtime.KeepAlive(inventory)
  if err:=ctx.Err();err!=nil {return err}
@@ -108,7 +114,7 @@ func (inventory *ownedStagingInventory) Preflight(ctx context.Context,lease *med
    var held,named unix.Stat_t
    if err:=unix.Fstat(int(entry.file.Fd()),&held);err!=nil {return err}
    if err:=unix.Fstatat(int(inventory.root.Fd()),name,&named,unix.AT_SYMLINK_NOFOLLOW);err!=nil {return err}
-   if !stagingInventoryIdentity(entry.identity,held) || !stagingInventoryIdentity(entry.identity,named) {return errStagingInventory}
+   if !stagingInventoryEntryUnchanged(name,entry.identity,held) || !stagingInventoryEntryUnchanged(name,entry.identity,named) {return errStagingInventory}
   }
   if readErr==io.EOF {break};if readErr!=nil {return readErr}
  }

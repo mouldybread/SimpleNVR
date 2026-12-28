@@ -32,9 +32,8 @@ func (bm *BufferManager) publishEventRecording(ctx,captureCtx context.Context,jo
  })
 }
 
-// This joins publication, checkpoint and terminal retention, NOT cleanup authority.
-// Terminal release still retains every job. Registry/complete-capture eligibility
-// and checkpoint-last/input/root release remain separate integration work.
+// This joins publication, checkpoint and terminal release. Working files are
+// deleted there only when checkEventClipComplete accepted the assembled clip.
 func (bm *BufferManager) publishEventRecordingWith(ctx,captureCtx context.Context,job *bufferEvent,temporary,final string,incomplete bool,publish func(context.Context,*mediaMutationLease,string,string)error) (resultErr error) {
  if job==nil || publish==nil || job.recoveryBorrow!=nil {return errPublicationOwnership}
  job.keepStaging=true

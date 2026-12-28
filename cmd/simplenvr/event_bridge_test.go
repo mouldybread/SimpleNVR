@@ -144,7 +144,14 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 				t.Fatal(err)
 			}
 			job := <-bm.eventChan
-			defer bm.releaseJob(job)
+			released := false
+			release := func() {
+				if !released {
+					released = true
+					bm.releaseJob(job)
+				}
+			}
+			defer release()
 			if tc.none {
 				register(0, time.Now())
 			}
@@ -210,6 +217,16 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 			bm.bufferMutex.RUnlock()
 			if held {
 				t.Error("segments stay held after assembly")
+			}
+			// The clip has everything, so the working files go. The ring dropping its
+			// own names for the same footage must not prevent that.
+			bm.pruneBefore(now.Add(time.Hour))
+			release()
+			if _, err := os.Lstat(job.dir); !os.IsNotExist(err) {
+				t.Errorf("working files remain after a complete clip: %v", err)
+			}
+			if after := bridgePictures(t, ffmpeg, clip); len(after) != len(got) {
+				t.Errorf("clip changed from %d to %d frames", len(got), len(after))
 			}
 		})
 	}

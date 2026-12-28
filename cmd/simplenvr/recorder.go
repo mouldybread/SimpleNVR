@@ -25,7 +25,7 @@ const (bufferDuration=30*time.Second; segmentSize=5*time.Second; eventWorkers=4;
 var (errEventStopped=errors.New("event recorder stopping or unavailable");errEventBusy=errors.New("event recorder at capacity");errEventInvalid=errors.New("invalid event capture request"))
 
 type BufferSegment struct {StartTime time.Time; EndTime time.Time; FilePath string}
-type bufferEvent struct {event Event;preFiles []string;preStart time.Time;dir string;keepStaging bool;recovery *eventRecoveryManifest;recoveryFailed bool;recoveryWriter func(string,[]byte) error;inventory *ownedStagingInventory;recoveryBorrow *eventRecoveryBorrow;execution *eventExecutionProvenance;openHeld bool;join *eventJoin}
+type bufferEvent struct {event Event;preFiles []string;preStart time.Time;dir string;keepStaging bool;recovery *eventRecoveryManifest;recoveryFailed bool;recoveryWriter func(string,[]byte) error;inventory *ownedStagingInventory;recoveryBorrow *eventRecoveryBorrow;execution *eventExecutionProvenance;openHeld bool;join *eventJoin;clipComplete bool}
 type BufferManager struct {
  camera *Camera
  buffer []BufferSegment
@@ -261,7 +261,12 @@ func (bm *BufferManager) concatenateEventRecording(job *bufferEvent,eventFile st
  runErr:=cmd.Run()
  incomplete:=runErr!=nil || ctx.Err()!=nil
  execution.joinAssembly(bm,job,ctx,runErr)
- if incomplete {final=partialRecordingName(final)}
+ if incomplete {final=partialRecordingName(final)} else if job.inventory!=nil {
+  // The assembled file is renamed, not rewritten, when it is published.
+  err:=checkEventClipComplete(bm.ctx,job,eventFile,temp)
+  job.clipComplete=err==nil
+  if err!=nil {log.Printf("Working files are kept for camera %s event %s: %v",bm.camera.ID,job.event.ID,err)}
+ }
  job.recovery.OutputTemporary=filepath.Base(temp)
  job.recovery.OutputPublished=filepath.Base(final)
  job.recovery.Partial=incomplete

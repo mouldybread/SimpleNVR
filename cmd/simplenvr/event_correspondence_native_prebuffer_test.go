@@ -134,8 +134,9 @@ func TestCorrResourceNativePrebufferQualification(t *testing.T) {
     if load!=nil {load.stop()}
    }
    inventory:=job.inventory;bm.releaseJob(job);assertJobInventoryClosed(t,inventory)
-   if !job.keepStaging || lease.held() || job.inventory!=nil || job.recoveryBorrow!=nil || len(bm.slots)!=0 {t.Fatal("native terminal invariant")}
-   for _,path:=range append(append([]string(nil),job.preFiles...),capture,final) {if _,err:=os.Stat(path);err!=nil {t.Fatal("native evidence removed",err)}}
+   if lease.held() || job.inventory!=nil || job.recoveryBorrow!=nil || len(bm.slots)!=0 {t.Fatal("native terminal invariant")}
+   // Every changed clip keeps its working files.
+   assertEventStagingOutcome(t,job,tc.mutation=="",final)
   })
   if !ok {report.FailedCases=append(report.FailedCases,tc.name)}
  }

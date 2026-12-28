@@ -33,7 +33,7 @@ func ownedStagingInputName(name string) bool {
  return err==nil && index<maxRecoveryInputs
 }
 
-// Opt-in primitive only; NO production caller yet. Caller supplies independent
+// Used through releaseOwnedStagingLeased. Caller supplies independent
 // positive eligibility/registry checks in guard and serializes the inventory.
 // Borrow ownership throughout; guard must neither reacquire it nor wait for a
 // recording worker. Inventory membership/preflight alone is NOT authorization.
@@ -78,7 +78,7 @@ func releaseOwnedStagingInputsWithOps(ctx context.Context,lease *mediaMutationLe
   var held,named unix.Stat_t
   if err:=unix.Fstat(int(entry.file.Fd()),&held);err!=nil {return result,err}
   if err:=unix.Fstatat(int(inventory.root.Fd()),name,&named,unix.AT_SYMLINK_NOFOLLOW);err!=nil {return result,err}
-  if !stagingInventoryIdentity(entry.identity,held) || !stagingInventoryIdentity(entry.identity,named) {return result,errStagingInventory}
+  if !stagingInventoryEntryUnchanged(name,entry.identity,held) || !stagingInventoryEntryUnchanged(name,entry.identity,named) {return result,errStagingInventory}
   if err:=check();err!=nil {return result,err}
   // Trusted directory ownership is still required: stat + unlink is not an
   // atomic compare-and-unlink against hostile external mutation.

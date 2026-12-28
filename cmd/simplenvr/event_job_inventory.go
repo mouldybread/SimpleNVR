@@ -133,9 +133,11 @@ func (bm *BufferManager) releaseOwnedJob(job *bufferEvent) {
   borrowed.ctx=ctx
  }
  if borrowed!=nil && borrowed.revalidation!=nil {borrowed.revalidationErr=borrowed.revalidation.check(borrowed.ctx,borrowed.lease)}
- // Retention is still unconditional, never inferred from a legacy false flag.
+ // Only a published clip that was compared with its inputs releases them.
+ finished:=job.clipComplete && !job.keepStaging
  job.keepStaging=true
  _=job.recoveryCheckpoint("retained","")
  if borrowed!=nil && borrowed.revalidation!=nil {borrowed.revalidationErr=borrowed.revalidation.check(borrowed.ctx,borrowed.lease)}
+ if finished && bm.releaseEventStaging(borrowed,job) {job.keepStaging=false;return}
  log.Printf("Retained event staging for camera %s event %s; inspection/recovery required",bm.camera.ID,job.event.ID)
 }
