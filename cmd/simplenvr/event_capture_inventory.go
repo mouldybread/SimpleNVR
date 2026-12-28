@@ -34,11 +34,7 @@ func (job *bufferEvent) withOwnedStagingCreator(ctx context.Context,name string,
  finalLease,err:=recordingMediaOwnership.acquire(finalizeCtx)
  if err!=nil {return errors.Join(result,err)}
  defer finalLease.release()
- rememberErr:=inventory.Remember(finalizeCtx,finalLease,name,file)
- if name=="concat.txt" {
-  if result==nil && rememberErr==nil {job.execution.observeConcatRegistered(finalizeCtx,finalLease,job,inventory)} else {job.execution.invalidate()}
- }
- return errors.Join(result,rememberErr)
+ return errors.Join(result,inventory.Remember(finalizeCtx,finalLease,name,file))
 }
 
 // A borrowed-lease helper: exclusive, owner-only, descriptor-relative creation
@@ -76,9 +72,9 @@ func (bm *BufferManager) captureEventFile(ctx context.Context,job *bufferEvent,p
   cmd:=ffmpegCommand(ctx,append(args,"/proc/self/fd/3")...)
   cmd.ExtraFiles=[]*os.File{file}
   // Host Run-call bookends, NOT first/last-frame wall-clock timestamps.
-  job.execution.observeCaptureRunStarted(bm,job,time.Now())
+  job.timing.startRun(time.Now())
   runErr:=cmd.Run() // existing interrupt/grace/kill/join behavior is unchanged
-  job.execution.observeCaptureRunReturned(bm,job,time.Now(),runErr,ctx.Err())
+  job.timing.finishRun(time.Now(),runErr,ctx.Err())
   return runErr
  })
 }
@@ -99,9 +95,7 @@ func (job *bufferEvent) writeEventConcat(ctx context.Context,eventFile string) (
   return errors.Join(err,writeErr)
  }
  if job.inventory!=nil {
-  err:=job.withOwnedStagingCreator(ctx,"concat.txt",write)
-  job.execution.finishConcatWrite(job,err)
-  return err
+  return job.withOwnedStagingCreator(ctx,"concat.txt",write)
  }
  list,err:=os.Create(filepath.Join(job.dir,"concat.txt"));if err!=nil {return err}
  defer func(){result=errors.Join(result,list.Close())}()

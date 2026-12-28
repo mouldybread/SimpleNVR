@@ -7,7 +7,7 @@ A first job, `Detect docs-only changes`, lists the files in the pull request and
 | Files changed | Skipped |
 | --- | --- |
 | Only `docs/`, `*.md` or `LICENSE` | Every heavy job (docs-only) |
-| Only the above plus `web/` and `tests/frontend/` | `safety / Core` and `safety / Ordered content` (web-only) |
+| Only the above plus `web/` and `tests/frontend/` | `safety / Core` (web-only) |
 | Anything else, including `.github/` | Nothing |
 
 On pull requests the `safety / Chrome acceptance` jobs are also skipped. `prepared_browser` runs the same `tests/acceptance/runtime-browser-acceptance.sh` twice, so the safety copies add no new coverage there. Manual runs and the release workflow run them.

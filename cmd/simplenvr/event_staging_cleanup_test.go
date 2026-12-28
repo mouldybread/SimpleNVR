@@ -45,6 +45,9 @@ func TestEventStagingIsDeletedOnlyForACompletePublishedClip(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{name: "event record not saved", assemble: normal, capture: capture, before: func(_ *testing.T, _ *BufferManager, job *bufferEvent, _ string) {
+			job.recoveryWriter = func(string, []byte) error { return os.ErrPermission }
+		}},
 		{name: "unknown file in the folder", assemble: normal, capture: capture, before: func(t *testing.T, _ *BufferManager, job *bufferEvent, _ string) {
 			if err := os.WriteFile(filepath.Join(job.dir, "note.txt"), []byte("not ours"), 0600); err != nil {
 				t.Fatal(err)
@@ -150,17 +153,5 @@ func TestMediaFrameCountsRefuseUnclearFiles(t *testing.T) {
 		if (err == nil) != tc.ok || tc.ok && got != tc.want {
 			t.Errorf("%v: got %+v, %v", tc.streams, got, err)
 		}
-	}
-}
-
-// assertEventStagingOutcome is for tests that finish a real published event.
-func assertEventStagingOutcome(t *testing.T, job *bufferEvent, deleted bool, final string) {
-	t.Helper()
-	if _, err := os.Stat(final); err != nil {
-		t.Fatal("published clip removed", err)
-	}
-	_, err := os.Lstat(job.dir)
-	if job.keepStaging == deleted || os.IsNotExist(err) != deleted || err != nil && !deleted {
-		t.Fatalf("working files deleted=%v keep=%v (%v), want deleted=%v", os.IsNotExist(err), job.keepStaging, err, deleted)
 	}
 }
