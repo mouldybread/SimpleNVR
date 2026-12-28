@@ -168,18 +168,16 @@ func (bm *BufferManager) discardUnclosed(pattern string) {
  closed:=make(map[string]bool)
  for _,seg:=range bm.buffer {closed[seg.FilePath]=true}
  files,err:=filepath.Glob(pattern)
- if err!=nil {log.Printf("Unable to enumerate unclosed prebuffer for camera %s; staging retained",bm.camera.ID);return}
+ if err!=nil {log.Printf("Unable to list unfinished prebuffer segments for camera %s",bm.camera.ID);return}
  for _,file:=range files {
   if closed[file] {continue}
   info,err:=os.Lstat(file)
   if os.IsNotExist(err) {continue}
-  if err!=nil || !info.Mode().IsRegular() || info.Size()!=0 {
-   log.Printf("Preserved unclosed prebuffer for camera %s; inspection/recovery required",bm.camera.ID)
-   continue
-  }
-  // The segmenter has joined. Only its nonce-scoped empty regular outputs
-  // are disposable; missing completion metadata does not condemn real bytes.
-  if err:=os.Remove(file);err!=nil && !os.IsNotExist(err) {log.Printf("Unable to remove empty prebuffer output for camera %s",bm.camera.ID)}
+  if err==nil && !info.Mode().IsRegular() {continue}
+  // The segmenter has joined. The segment it was still writing is not in the
+  // index, so no event can use it and nothing else would ever delete it.
+  if err==nil {err=os.Remove(file)}
+  if err!=nil && !os.IsNotExist(err) {log.Printf("Unable to delete an unfinished prebuffer segment for camera %s: %v",bm.camera.ID,err)}
  }
 }
 
@@ -201,9 +199,7 @@ func (bm *BufferManager) cleanupBuffer() {
  bm.bufferMutex.Lock();defer bm.bufferMutex.Unlock()
  bm.buffer=nil
  bm.segmentClocks=nil
- // Stop releases the in-memory index, not capture evidence. A new manager
- // must not adopt or prune files left by this or an earlier process.
- logPreservedEventStorage(bm.camera)
+ clearPrebuffer(bm.camera)
 }
 
 func (bm *BufferManager) handleEvent(job *bufferEvent) {
