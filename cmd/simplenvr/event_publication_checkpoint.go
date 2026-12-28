@@ -10,7 +10,7 @@ import (
 // Acquisition ownership may transfer to terminal release, never to a child or
 // goroutine. Checkpoint writers only borrow. The job owner must call releaseJob
 // after finalization returns, including on a published-checkpoint failure.
-type eventRecoveryBorrow struct {ctx context.Context;lease *mediaMutationLease;terminal bool;output *eventPublishedOutput;revalidation *eventReleaseRevalidation;revalidationErr error;duration *eventDurationEvidence;durationErr error}
+type eventRecoveryBorrow struct {ctx context.Context;lease *mediaMutationLease;terminal bool;output *eventPublishedOutput}
 
 func (bm *BufferManager) publishEventRecording(ctx,captureCtx context.Context,job *bufferEvent,temporary,final string,incomplete bool) error {
  return bm.publishEventRecordingWith(ctx,captureCtx,job,temporary,final,incomplete,func(ctx context.Context,lease *mediaMutationLease,from,to string)error{
@@ -18,17 +18,13 @@ func (bm *BufferManager) publishEventRecording(ctx,captureCtx context.Context,jo
   if stamp,err:=parseStampedName(filepath.Base(to));err==nil {
    if err:=ensureStampedDayDirLeased(ctx,lease,bm.camera.RecordDir,stampedDayName(stamp.Start));err!=nil {return err}
   }
-  err:=publishRecordingObservedLeased(ctx,lease,from,to,func(file,directory *os.File)error{
+  return publishRecordingObservedLeased(ctx,lease,from,to,func(file,directory *os.File)error{
    borrowed:=job.recoveryBorrow
    if borrowed==nil || borrowed.lease!=lease || borrowed.output!=nil {return errPublicationOwnership}
    output,err:=retainEventPublishedOutput(ctx,lease,to,file,directory);if err!=nil {return err}
    borrowed.output=output
    return nil
   })
-  // Only the actual durable publisher returning success can supply this witness;
-  // the generic injected publication callback cannot substitute for it.
-  if err==nil {job.execution.published(bm,job,ctx)}
-  return err
  })
 }
 
@@ -57,21 +53,9 @@ func (bm *BufferManager) publishEventRecordingWith(ctx,captureCtx context.Contex
  // existing successful-publication return even if its checkpoint fails.
  checkpointErr:=job.recoveryCheckpoint("published","")
  job.keepStaging=incomplete || captureCtx.Err()!=nil || bm.ctx.Err()!=nil || checkpointErr!=nil || job.recoveryFailed
- // Necessary live/evidence checks only: complete-capture authorization is
- // still absent, so a successful revalidation never enables deletion.
- borrowed:=job.recoveryBorrow
- job.execution.finishAssembly(bm,job,ctx,captureCtx,incomplete,checkpointErr)
- // Transfer the SAME acquisition lease before combined duration/presentation inspection.
- // Even a failed published checkpoint still hands ownership to terminal release.
- borrowed.terminal=true
+ // Transfer the SAME acquisition lease to terminal release, also after a failed
+ // published checkpoint.
+ job.recoveryBorrow.terminal=true
  transferred=true
- borrowed.durationErr=errEventDurationEvidence
- if job.execution.qualifies(bm,job) {
-  // The collector's existing aggregate budget is rooted in the live manager,
-  // NOT the publication/terminal metadata budget. No checkpoint is written here.
-  borrowed.duration,borrowed.durationErr=inspectEventDurationPresentationEvidence(bm.ctx,lease,bm,job)
- }
- borrowed.revalidation=newEventReleaseRevalidation(nvr,bm,job,incomplete || captureCtx.Err()!=nil || checkpointErr!=nil || job.recoveryFailed)
- borrowed.revalidationErr=borrowed.revalidation.check(ctx,lease)
  return nil
 }

@@ -21,7 +21,7 @@ func TestCoverageRetentionPreservesProcessingEvidence(t *testing.T) {
   var want eventRecoveryManifest
   if err:=json.Unmarshal(before,&want);err!=nil {t.Fatal(err)}
   bm.cancel()
-  if job.execution.bound(bm,job) {t.Fatal("canceled manager still qualifies live binding")}
+  if job.timing.bound(bm,job) {t.Fatal("canceled manager still qualifies live binding")}
   if err:=job.recoveryCheckpoint("retained","");err!=nil {t.Fatal(err)}
   if job.recovery.Coverage!=original {t.Fatal("retention recomputed processing assessment")}
   want.Revision++

@@ -75,3 +75,13 @@ func (job *bufferEvent) closePublishedOutput() error {
  output:=job.recoveryBorrow.output;job.recoveryBorrow.output=nil
  return output.Close()
 }
+
+// Pure location check only; the publisher still verifies the files it holds. Unstamped direct children retain the old
+// publication contract while producers are transitioned; no recursive adoption.
+func eventPublishedPathInCamera(cameraDir,path string) bool {
+ if !filepath.IsAbs(cameraDir) || filepath.Clean(cameraDir)!=cameraDir || !filepath.IsAbs(path) || filepath.Clean(path)!=path {return false}
+ name:=filepath.Base(path)
+ stamp,err:=parseStampedName(name)
+ if err!=nil {return filepath.Dir(path)==cameraDir}
+ return path==filepath.Join(cameraDir,stampedDayName(stamp.Start),name)
+}

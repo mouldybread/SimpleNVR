@@ -102,8 +102,8 @@ func (t *eventSelectionTiming) segmentClockSummary() segmentClockSummary {
 }
 
 // Called by the event worker outside media ownership, never while pinning.
-func logEventSegmentClock(p *eventExecutionProvenance) {
-	if p==nil || p.selection==nil { return }
-	s:=p.selection.segmentClockSummary()
-	log.Printf("Prebuffer segment notifications: inputs=%d observed=%d missing=%d prior_uncertain=%d clock_backwards=%d session_changes=%d sequence_breaks=%d declared_gaps=%d declared_overlaps=%d; input-arrival coverage unknown; staging retained", s.inputs,s.observed,s.missing,s.uncertain,s.backwards,s.sessionChanges,s.sequenceBreaks,s.declaredGaps,s.declaredOverlaps)
+func logEventSegmentClock(t *eventSelectionTiming) {
+	if t==nil { return }
+	s:=t.segmentClockSummary()
+	log.Printf("Prebuffer segment notifications: inputs=%d observed=%d missing=%d prior_uncertain=%d clock_backwards=%d session_changes=%d sequence_breaks=%d declared_gaps=%d declared_overlaps=%d; input-arrival coverage unknown", s.inputs,s.observed,s.missing,s.uncertain,s.backwards,s.sessionChanges,s.sequenceBreaks,s.declaredGaps,s.declaredOverlaps)
 }

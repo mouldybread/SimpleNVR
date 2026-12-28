@@ -64,8 +64,7 @@ func (bm *BufferManager) pinOwnedBufferWithOpen(event Event,open func(context.Co
  // After setup, each serialized checkpoint gets a fresh bounded lease. Neither
  // this job nor its descriptors retain setup ownership across capture/FFmpeg.
  job.recoveryWriter=job.writeOwnedJobRecovery
- job.execution=newEventExecutionProvenance(bm,job)
- job.execution.selection=newEventSelectionTiming(bm,job,selected,selectedAt,time.Now())
+ job.timing=newEventSelectionTiming(bm,job,selected,selectedAt,time.Now())
  bm.holdBridge(job,selectedAt)
  return job,nil
 }
@@ -89,24 +88,18 @@ func (job *bufferEvent) writeOwnedJobRecovery(path string,data []byte) error {
  ctx,cancel:=context.WithTimeout(context.Background(),recordingFinalizeGrace);defer cancel()
  return job.writeOwnedJobRecoveryContext(ctx,path,data)
 }
-func (job *bufferEvent) writeOwnedJobRecoveryContext(ctx context.Context,path string,data []byte) (result error) {
- defer func(){if result!=nil {job.execution.invalidate()}}()
+func (job *bufferEvent) writeOwnedJobRecoveryContext(ctx context.Context,path string,data []byte) error {
  if job.inventory==nil || path!=job.dir || job.inventory.path!=job.dir {return errStagingInventory}
  if borrowed:=job.recoveryBorrow;borrowed!=nil {
   if err:=borrowed.ctx.Err();err!=nil {return err}
-  err:=writeOwnedEventRecovery(ctx,borrowed.lease,job.inventory,data)
-  job.execution.ownedCheckpoint(data,err)
-  return err
+  return writeOwnedEventRecovery(ctx,borrowed.lease,job.inventory,data)
  }
  lease,err:=recordingMediaOwnership.acquire(ctx);if err!=nil {return err}
  defer lease.release()
- err=writeOwnedEventRecovery(ctx,lease,job.inventory,data)
- job.execution.ownedCheckpoint(data,err)
- return err
+ return writeOwnedEventRecovery(ctx,lease,job.inventory,data)
 }
 func (job *bufferEvent) closeOwnedInventory() error {
  if job.inventory==nil {return nil}
- job.execution.invalidate()
  inventory:=job.inventory;job.inventory=nil
  return inventory.Close()
 }
@@ -132,12 +125,10 @@ func (bm *BufferManager) releaseOwnedJob(job *bufferEvent) {
   ctx,cancel:=context.WithTimeout(context.Background(),recordingFinalizeGrace);defer cancel()
   borrowed.ctx=ctx
  }
- if borrowed!=nil && borrowed.revalidation!=nil {borrowed.revalidationErr=borrowed.revalidation.check(borrowed.ctx,borrowed.lease)}
  // Only a published clip that was compared with its inputs releases them.
  finished:=job.clipComplete && !job.keepStaging
  job.keepStaging=true
  _=job.recoveryCheckpoint("retained","")
- if borrowed!=nil && borrowed.revalidation!=nil {borrowed.revalidationErr=borrowed.revalidation.check(borrowed.ctx,borrowed.lease)}
  if finished && bm.releaseEventStaging(borrowed,job) {job.keepStaging=false;return}
  log.Printf("Retained event staging for camera %s event %s; inspection/recovery required",bm.camera.ID,job.event.ID)
 }

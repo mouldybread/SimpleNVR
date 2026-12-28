@@ -73,11 +73,11 @@ func TestSegmentClockProductionSelectionCopiesAndRetains(t *testing.T) {
 		if err:=bm.TriggerEvent(bufferTestEvent("segment-clock"));err!=nil {t.Fatal(err)}
 		job:=<-bm.eventChan
 		t.Cleanup(func(){if len(bm.slots)!=0 {bm.releaseJob(job)}})
-		selection:=job.execution.selection
+		selection:=job.timing
 		if selection==nil || len(selection.inputs)!=1 {t.Fatal("production input not selected")}
 		if selection.inputs[0].segmentClock.observed==replace {t.Fatal("origin association wrong")}
 		bm.bufferMutex.Lock();bm.segmentClocks=nil;bm.buffer=nil;bm.bufferMutex.Unlock()
-		if !selection.bound(job.execution,bm,job) {t.Fatal("timing changed existing binding")}
+		if !selection.bound(bm,job) {t.Fatal("timing changed existing binding")}
 		s:=selection.segmentClockSummary()
 		if !replace && (s.observed!=1 || s.missing!=0) {t.Fatal("frozen observation lost",s)}
 		if replace && s.missing!=1 {t.Fatal("foreign source certified",s)}

@@ -25,7 +25,7 @@ const (bufferDuration=30*time.Second; segmentSize=5*time.Second; eventWorkers=4;
 var (errEventStopped=errors.New("event recorder stopping or unavailable");errEventBusy=errors.New("event recorder at capacity");errEventInvalid=errors.New("invalid event capture request"))
 
 type BufferSegment struct {StartTime time.Time; EndTime time.Time; FilePath string}
-type bufferEvent struct {event Event;preFiles []string;preStart time.Time;dir string;keepStaging bool;recovery *eventRecoveryManifest;recoveryFailed bool;recoveryWriter func(string,[]byte) error;inventory *ownedStagingInventory;recoveryBorrow *eventRecoveryBorrow;execution *eventExecutionProvenance;openHeld bool;join *eventJoin;clipComplete bool}
+type bufferEvent struct {event Event;preFiles []string;preStart time.Time;dir string;keepStaging bool;recovery *eventRecoveryManifest;recoveryFailed bool;recoveryWriter func(string,[]byte) error;inventory *ownedStagingInventory;recoveryBorrow *eventRecoveryBorrow;timing *eventSelectionTiming;openHeld bool;join *eventJoin;clipComplete bool}
 type BufferManager struct {
  camera *Camera
  buffer []BufferSegment
@@ -217,14 +217,10 @@ func (bm *BufferManager) handleEvent(job *bufferEvent) {
 }
 
 func (bm *BufferManager) recordEventDuration(job *bufferEvent) string {
- execution:=job.execution
- execution.beginCapture(bm,job)
- logEventSegmentClock(execution)
- defer execution.endCaptureAttempt()
+ logEventSegmentClock(job.timing)
  file:=filepath.Join(job.dir,"event.mp4")
  job.keepStaging=true
  if err:=job.recoveryCheckpoint("capturing","");err!=nil {return ""}
- execution.requireCheckpoint(job,"capturing")
  ctx,cancel:=context.WithTimeout(bm.ctx,time.Duration(job.event.Duration)*time.Second+15*time.Second);defer cancel()
  err:=bm.captureEventFile(ctx,job,file)
  if err!=nil || ctx.Err()!=nil {
@@ -235,20 +231,12 @@ func (bm *BufferManager) recordEventDuration(job *bufferEvent) string {
   return ""
  }
  if err:=job.recoveryCheckpoint("captured","");err!=nil {return ""}
- // captureEventFile has joined and closed/registered its creator. Observe the
- // outcome before normal deferred cancellation of this function-local context.
- execution.finishCapture(bm,job,ctx)
  return file
 }
 
 func (bm *BufferManager) concatenateEventRecording(job *bufferEvent,eventFile string) string {
- execution:=job.execution
- execution.beginAssembly(bm,job,eventFile)
- defer execution.endAssemblyAttempt()
  job.keepStaging=true
  if err:=job.recoveryCheckpoint("assembling","");err!=nil {return ""}
- execution.requireCheckpoint(job,"assembling")
- job.keepStaging=true
  if err:=job.writeEventConcat(bm.ctx,eventFile);err!=nil {return ""}
  label:=sanitizeFilename(job.event.Label)
  if len(label)>79 {label=label[:79]}
@@ -260,7 +248,6 @@ func (bm *BufferManager) concatenateEventRecording(job *bufferEvent,eventFile st
  cmd.Dir=job.dir
  runErr:=cmd.Run()
  incomplete:=runErr!=nil || ctx.Err()!=nil
- execution.joinAssembly(bm,job,ctx,runErr)
  if incomplete {final=partialRecordingName(final)} else if job.inventory!=nil {
   // The assembled file is renamed, not rewritten, when it is published.
   err:=checkEventClipComplete(bm.ctx,job.preFiles,job.join,eventFile,temp)
@@ -271,7 +258,6 @@ func (bm *BufferManager) concatenateEventRecording(job *bufferEvent,eventFile st
  job.recovery.OutputPublished=filepath.Base(final)
  job.recovery.Partial=incomplete
  if err:=job.recoveryCheckpoint("publishing","");err!=nil {return ""}
- execution.requireCheckpoint(job,"publishing")
  finalizeCtx,finalizeCancel:=context.WithTimeout(context.WithoutCancel(bm.ctx),recordingFinalizeGrace);defer finalizeCancel()
  if err:=bm.publishEventRecording(finalizeCtx,ctx,job,temp,final,incomplete);err!=nil {_=job.recoveryCheckpoint("publication_failed","validation_or_publication_failed");removeEmptyRecording(temp);log.Printf("Event assembly for camera %s event %s retained for inspection",bm.camera.ID,job.event.ID);return ""}
  return final
