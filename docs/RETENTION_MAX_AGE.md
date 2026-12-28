@@ -5,7 +5,8 @@
 - **1 to 365:** recordings older than that many days are removed by the periodic
   retention cleanup, as before.
 - **0:** no age limit. Age cleanup never deletes this camera's recordings, and events
-  for the camera's name are not expired by age.
+  for the camera's name are not expired by age. They go with the footage instead (see
+  [Events](#events)).
 
 The previous meaning of 0 ("use the seven-day default") is gone. There is no
 migration: every install is new, and new cameras are registered with 7. A
@@ -25,8 +26,20 @@ Values below 0 or above 365 are refused as before.
 
 Event records carry a camera name, not an ID. Events for a name are not expired by
 age if any camera with that name has no age limit. An invalid policy on any camera
-with that name still preserves the name's events (fail closed). Events whose camera no
-longer exists are still removed as orphans.
+with that name still preserves the name's events (fail closed).
+
+Without an age limit, the disk limit still removes the oldest days. Events for such a
+name are removed once they are older than the oldest day folder of all cameras with that
+name. If those cameras have no day folder at all, the newest 10,000 events are kept. If
+a camera folder cannot be read, all events are kept.
+
+Events whose camera no longer exists are still removed as orphans.
+
+## Unfinished recordings
+
+A recording that could not be published or recovered stays in the camera folder as an
+`.mp4.tmp` file, for example after a power loss. Age cleanup deletes such a file once it
+was last written longer ago than the camera's retention. With retention 0 it is kept.
 
 ## With the filesystem ceiling
 

@@ -72,7 +72,7 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 - Files with invalid names are left out and counted.
 - A correctly named file that is empty, not a regular file or missing makes an export or download fail. The timeline leaves it out and shows a gap, with a warning.
 - If a folder cannot be read fully within its limits, the request fails with 503 or 504 instead of returning less.
-- Recordings left directly in a camera folder (not in a day folder) are not shown or exported. The one exception is the open `.mp4.tmp` file of a continuous recording, which sits there until it is published.
+- Recordings left directly in a camera folder (not in a day folder) are not shown or exported. The one exception is the open `.mp4.tmp` file of a continuous recording, which sits there until it is published. A leftover `.mp4.tmp` file that recovery cannot publish expires with the camera's retention (`recording_temp_expiry.go`); see [retention](RETENTION_MAX_AGE.md#unfinished-recordings).
 
 ## Continuous recording
 

@@ -55,7 +55,7 @@ func cleanupRetentionSnapshot(ctx context.Context,n *NVR,target retentionCleanup
 }
 
 func expireCameraFootageLeased(ctx context.Context,lease *mediaMutationLease,dir string,retention time.Duration,guard func() error) error {
- return errors.Join(cleanupExpiredPublishedLeased(ctx,lease,dir,retention,guard),expireEventStagingLeased(ctx,lease,dir,retention,guard))
+ return errors.Join(cleanupExpiredPublishedLeased(ctx,lease,dir,retention,guard),expireEventStagingLeased(ctx,lease,dir,retention,guard),expireRecordingTempsLeased(ctx,lease,dir,retention,guard))
 }
 
 // The injected function lets tests hold the deletion phase without timing
@@ -109,7 +109,6 @@ func runRetentionDeletionLeased(ctx context.Context,n *NVR,target retentionClean
  }
  if err:=guard();err!=nil {return false}
  if err:=remove(ctx,lease,target.dir,target.duration,guard);err!=nil {log.Printf("Retention deletion incomplete for camera %s; inspect media",target.id)}
- if ctx.Err()==nil {cleanupTempFiles(target.dir)}
  // true still means invoked, not complete filesystem success.
  return true
 }
