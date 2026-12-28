@@ -14,6 +14,8 @@ Scenarios, each from something seen by hand in Firefox:
              a long stall, an error message, or the picture ending
   click      a real mouse click on the zoomed timeline, inside the block being written, lands where it was clicked
   failure    after a failed load, Play starts again from the selected time (not "select a recording time")
+  multi      two cameras whose files end at different moments play on from file to file, together, in finished
+             recordings and across the rotation of the files being written
   timeline   footage that was listed on the timeline stays listed while files open, close and are published
   controls   with real clicks: Delete All Recordings shows that it is running (also when reopened) and finishes, and
              Stop Recording shows that it is stopping and stops the camera while the deletion is still running
@@ -38,6 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analysis as A  # noqa: E402
 
 CAM_ID = 'id_firefox'
+SECOND_ID = 'id_second'
 USER = 'ci-firefox'
 SEGMENT_SECONDS = 60
 FRESH_MIN_MS, FRESH_MAX_MS = 38000, 46000
@@ -88,10 +91,13 @@ def pick_camera_url(image):
 def make_state(work, image, camera_url, password):
     state = work / 'state'
     state.mkdir()
-    (state / CAM_ID).mkdir()
-    cameras = {CAM_ID: {'id': CAM_ID, 'name': 'Firefox camera', 'rtsp_url': camera_url, 'record_dir': '/recordings/' + CAM_ID,
-                        'is_recording': True, 'retention_days': 7, 'recording_mode': 'continuous'}}
-    (state / 'cameras.json').write_text(json.dumps({'cameras': cameras, 'camera_order': [CAM_ID], 'events': []}))
+    cameras = {}
+    # The second camera is started later (start_second_camera), so that its files end at other moments.
+    for ident, name, recording in ((CAM_ID, 'Firefox camera', True), (SECOND_ID, 'Second camera', False)):
+        (state / ident).mkdir()
+        cameras[ident] = {'id': ident, 'name': name, 'rtsp_url': camera_url, 'record_dir': '/recordings/' + ident,
+                          'is_recording': recording, 'retention_days': 7, 'recording_mode': 'continuous'}
+    (state / 'cameras.json').write_text(json.dumps({'cameras': cameras, 'camera_order': list(cameras), 'events': []}))
     sh('docker', 'run', '--rm', '-i', '--mount', 'type=bind,src=%s,dst=/recordings' % state, image, 'auth', 'set-password', USER,
        input=password + '\n', text=True)
     sh('sudo', 'chown', '-R', '0:0', str(state))
@@ -330,6 +336,53 @@ async def scenario_click(ctx):
         judge_run('click', await ctx.data(t0), requested['t'] + settled, t1, max_stall_ms=2500)
 
 
+async def start_second_camera(page):
+    await page.click('button[title="Cameras"]')
+    await page.click('#modal-camera-list [data-camera-id="%s"] .btn-start' % SECOND_ID)
+    await page.wait_for_selector('#modal-camera-list [data-camera-id="%s"] .btn-stop' % SECOND_ID)
+    await page.reload(wait_until='load')
+
+
+async def scenario_multi(ctx):
+    page = ctx.page
+    await page.evaluate('id => toggleCamera(id)', SECOND_ID)
+    await page.wait_for_function('videoPlayers.length === 2 && !isUpdatingGrid && loadDataTimeoutId === null && timelineAbort === null')
+    listed = "id => timelineSegments.filter(s => s.camera_id === id && !s.in_progress).map(s => Date.parse(s.end_time)).sort()"
+
+    async def watch(label, target, seconds, open_file):
+        t0 = await ctx.seek(target)
+        await asyncio.sleep(5)  # both cameras have started, and an open file has reached its position
+        samples = []
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            samples.append(await page.evaluate('__probe.cells()'))
+            await asyncio.sleep(0.25)
+        result = A.judge_cells(samples, FPS)
+        measurements['multi_' + label] = result
+        check('multi %s: two cameras were compared (%d times)' % (label, result['compared']), result['compared'] >= seconds)
+        for index, cell in enumerate(result['cells']):
+            name = 'multi %s: camera %d ' % (label, index + 1)
+            check(name + 'went on to its next file (%d files)' % len(cell['files']), len(cell['files']) >= 2, cell['files'])
+            check(name + 'advanced with the clock (%.2f)' % cell['ratio'], cell['ratio'] >= 0.9)
+            check(name + 'repeated no more than 1 s (%.1f s)' % cell['back_s'], cell['back_s'] <= 1)
+            limit = 12000 if open_file else 3000
+            check(name + 'was not away for more than %d ms (%d ms)' % (limit, cell['longest_gap_ms']), cell['longest_gap_ms'] <= limit)
+            check(name + 'was still playing at the end', cell['last_t'] is not None and samples[-1]['t'] - cell['last_t'] < 3000)
+        check('multi %s: the cameras stayed within 3 s of each other (%.1f s)' % (label, result['apart_s']), result['apart_s'] <= 3)
+        check('multi %s: the page is still playing' % label, samples[-1]['playing'] is True)
+        texts = [m.get('text') for m in A.messages((await ctx.data(t0))['events'])]
+        check('multi %s: no error message shown' % label, not texts, texts[:3])
+
+    ends = [await page.evaluate(listed, ident) for ident in (CAM_ID, SECOND_ID)]
+    if check('multi: both cameras have finished recordings (%s)' % [len(e) for e in ends], all(len(e) >= 3 for e in ends)):
+        # Both cameras cross the end of a file in one minute, at different moments.
+        await watch('finished', max(ends[0][-3], ends[1][-3]) - 10000, 70, False)
+    state = await ctx.wait_fresh_file()
+    await watch('being written', started_ms(state) + max(0, state['duration_ms'] - 20000), 75, True)
+    await page.evaluate('id => toggleCamera(id)', SECOND_ID)
+    await page.wait_for_function('videoPlayers.length === 1 && !isUpdatingGrid && loadDataTimeoutId === null && timelineAbort === null')
+
+
 async def scenario_controls(ctx, hold_s=6):
     """Runs last: it deletes the recordings and stops the camera. The delete request is held back, as slow storage does."""
     page = ctx.page
@@ -399,6 +452,8 @@ async def run(args):
             context = await browser.new_context(ignore_https_errors=True, timezone_id='UTC', viewport={'width': 1280, 'height': 900})
             context.set_default_timeout(30000)
             await context.add_init_script(path=str(PROBE))
+            # The other scenarios watch one camera; scenario_multi adds the second.
+            await context.add_init_script("if (!localStorage.getItem('selectedCameras')) localStorage.setItem('selectedCameras', '[\"%s\"]')" % CAM_ID)
             page = await context.new_page()
             page.on('pageerror', lambda e: errors.append(str(e)[:500]) if len(errors) < 30 else None)
             await page.goto(origin + '/auth/login')
@@ -407,6 +462,10 @@ async def run(args):
             await page.locator('[name="password"]').press('Enter')
             await page.wait_for_url(origin + '/', wait_until='load')
             await page.wait_for_function('typeof allCameras !== "undefined" && allCameras.some(c => c.id === "%s")' % CAM_ID)
+            await page.wait_for_function('typeof videoPlayers !== "undefined" && videoPlayers.length === 1 && !isUpdatingGrid')
+            await page.wait_for_function('timelineSegments.some(s => s.in_progress)', timeout=150000)
+            await asyncio.sleep(20)
+            await start_second_camera(page)
             await page.wait_for_function('typeof videoPlayers !== "undefined" && videoPlayers.length === 1 && !isUpdatingGrid')
             await page.wait_for_function('timelineSegments.some(s => s.in_progress)', timeout=150000)
             await page.evaluate('__probe.install()')
@@ -424,11 +483,13 @@ async def run(args):
                 (evidence / 'probe-events.json').write_text(json.dumps(dump['events']))
                 (evidence / 'probe-samples.json').write_text(json.dumps(dump['samples'][::2]))
                 (evidence / 'probe-frames.json').write_text(json.dumps(dump['frames']))
-                try:
-                    await scenario_controls(ctx)
-                except BaseException as error:
-                    check('scenario_controls ran to the end', False, type(error).__name__ + ': ' + str(error)[:400])
-                    traceback.print_exc()
+                # These change which cameras and recordings are listed, so the timeline is judged before them.
+                for scenario in (scenario_multi, scenario_controls):
+                    try:
+                        await scenario(ctx)
+                    except BaseException as error:
+                        check(scenario.__name__ + ' ran to the end', False, type(error).__name__ + ': ' + str(error)[:400])
+                        traceback.print_exc()
             else:
                 check('the remaining scenarios were skipped because the browser cannot decode H.264', False)
             check('no page error', not errors, errors[:3])

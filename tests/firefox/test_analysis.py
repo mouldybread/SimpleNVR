@@ -119,5 +119,25 @@ class Coverage(unittest.TestCase):
         self.assertEqual(A.coverage_lost(timeline), [])
 
 
+class Cells(unittest.TestCase):
+    @staticmethod
+    def sample(t, *cells):
+        return {'t': t, 'playing': True, 'cells': [None if c is None else {'src': c[0], 'abs': 0, 'n': c[1]} for c in cells]}
+
+    def test_files_progress_and_distance(self):
+        samples = [self.sample(i * 500, ('/a%d.mp4' % (i // 10), i * 5), ('/b.mp4?frags=%d' % i, i * 5 + 10)) for i in range(20)]
+        result = A.judge_cells(samples, 10)
+        self.assertEqual([len(c['files']) for c in result['cells']], [2, 1])
+        self.assertEqual([c['ratio'] for c in result['cells']], [1.0, 1.0])
+        self.assertEqual((result['apart_s'], result['compared']), (1.0, 20))
+
+    def test_a_cell_that_goes_back_or_away(self):
+        samples = [self.sample(0, ('/a', 0), ('/b', 0)), self.sample(500, ('/a', 30), None), self.sample(3000, ('/a', 10), ('/b', 30))]
+        a, b = A.judge_cells(samples, 10)['cells']
+        self.assertEqual((a['back_s'], a['longest_gap_ms']), (2.0, 2500))
+        self.assertEqual((b['back_s'], b['longest_gap_ms']), (0.0, 3000))
+        self.assertEqual(A.judge_cells([], 10), {'cells': [], 'apart_s': 0, 'compared': 0})
+
+
 if __name__ == '__main__':
     unittest.main()

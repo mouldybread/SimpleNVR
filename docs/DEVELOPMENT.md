@@ -93,6 +93,12 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 - The disk ceiling check runs 5 minutes after startup and every 5 minutes after that. It stops a pass when less than 1 MiB is freed. Events for a pruned day are removed with it. If usage cannot be measured, nothing is pruned and the failure is logged. Only `.mp4` files in day folders are removed. See [filesystem usage](FILESYSTEM_USAGE.md) and [filesystem pruning](FILESYSTEM_PRUNING.md).
 - Removing a camera is refused if its folder holds anything other than published recordings or empty staging folders.
 
+## Playback
+
+- At the end of a file playback goes on with the next one (`playback-seek-session.js`). With one camera that is the only later file that starts within 5 seconds of the end.
+- With several cameras each one moves on alone (`continuePlaybackCells`). They share one clock, the position of the camera that is furthest on, and a camera takes that position when it loads its next file. A camera without a recording there shows the message and joins again at its next recording. Playback stops when no camera has a recording within 5 seconds.
+- Tests: `tests/frontend/multi-camera-continuation.cjs`, and the `multi` scenario of `tests/firefox/run.py` with two cameras in a real browser.
+
 ## Exports
 
 For Copy exports the server widens the range by up to the Copy extension limit (30 seconds by default) at each end to reach a safe cut. If it cannot, create returns 422. See [export rendering](EXPORT_RENDERING.md) and [large exports](LARGE_MEDIA_EXPORTS.md).
