@@ -18,6 +18,34 @@ def _running(sample):
     return bool(v) and not v['paused'] and not v['ended'] and v.get('abs') is not None
 
 
+def judge_cells(samples, fps):
+    """Playback of several cameras that all show the same source: how far each cell got, which files it played and how
+    far apart the cells were. A sample is {"t", "playing", "cells": [None or {"src", "abs", "n"}]}."""
+    count = max((len(s['cells']) for s in samples), default=0)
+    cells = []
+    for index in range(count):
+        seen = [(s['t'], s['cells'][index]) for s in samples if index < len(s['cells']) and s['cells'][index]]
+        numbers = [(t, c['n']) for t, c in seen if c['n'] is not None]
+        ratio = 0
+        if len(numbers) > 1 and numbers[-1][0] > numbers[0][0]:
+            ratio = (numbers[-1][1] - numbers[0][1]) / fps * 1000 / (numbers[-1][0] - numbers[0][0])
+        files = []
+        for _, c in seen:
+            name = c['src'].split('?')[0].split('#')[0]
+            if name not in files:
+                files.append(name)
+        back = [b[1] - a[1] for a, b in zip(numbers, numbers[1:]) if b[1] < a[1]]
+        gaps = [round(b[0] - a[0]) for a, b in zip(numbers, numbers[1:]) if b[0] - a[0] > 1500]
+        cells.append({'files': files, 'ratio': round(ratio, 3), 'read': len(numbers), 'last_t': numbers[-1][0] if numbers else None,
+                      'back_s': round(-min(back, default=0) / fps, 2), 'longest_gap_ms': max(gaps, default=0)})
+    apart = []
+    for s in samples:
+        numbers = [c['n'] for c in s['cells'] if c and c['n'] is not None]
+        if len(numbers) == count and count > 1:
+            apart.append((max(numbers) - min(numbers)) / fps)
+    return {'cells': cells, 'apart_s': round(max(apart, default=0), 2), 'compared': len(apart)}
+
+
 def detect_jumps(samples, events, threshold_ms=700, window_ms=1500, max_gap_ms=1000):
     """Compares each pair of neighbouring samples in which the picture was running. The picture should move on by as
     much as the clock did; a difference beyond threshold_ms is a jump. A jump is "explained" when a seek, a source

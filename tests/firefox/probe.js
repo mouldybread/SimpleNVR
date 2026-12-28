@@ -62,6 +62,11 @@
     P.samples.push({ t: now(), playing: typeof isPlaying !== 'undefined' ? isPlaying : null, video: v ? snapshotOf(v) : null });
     if (P.samples.length > 60000) P.samples.shift();
   }, 100);
+  // One entry per grid cell, for playback of several cameras: what is shown, and the number of the frame.
+  P.cells = () => ({ t: now(), playing: isPlaying, cells: [...document.querySelectorAll('#video-grid .video-cell')].map(cell => {
+    const v = [...cell.querySelectorAll('video')].find(x => x.style.display !== 'none' && (x.currentSrc || x.getAttribute('src')));
+    return v ? { src: v.currentSrc || v.getAttribute('src'), abs: absOf(v), n: v.paused || v.seeking ? null : frameNumber(v) } : null;
+  }) });
   P.frames = [];
   setInterval(() => {
     const v = [...document.querySelectorAll('video')].find(x => x.style.display !== 'none' && (x.currentSrc || x.getAttribute('src')));

@@ -8,9 +8,12 @@ function togglePlayPause() {
     setPlaybackButton();playbackError('Select a recording time before starting playback');return;
   }
   isPlaying=true;setPlaybackButton();
+  if (getOrderedSelectedCameras().length>1) {
+    sessions.filter(session=>!session.video.ended).forEach(playSession);continuePlaybackCells();return;
+  }
   const ended=sessions.filter(session=>session.video.ended);
   if (ended.length) {
-    if (sessions.length===1 && getOrderedSelectedCameras().length===1 && ended[0].resumeEnded) ended[0].resumeEnded();
+    if (sessions.length===1 && ended[0].resumeEnded) ended[0].resumeEnded();
     else stopMediaPlayback('Ended playback cannot advance safely; select another time');
     return;
   }

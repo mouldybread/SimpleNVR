@@ -90,7 +90,7 @@ async function main() {
     const h = harness(segments);
     const video = new Video();
     h.context.__video = video; h.context.__segment = segments[0];
-    h.run('videoPlayers=[__video]; var session=attachPlaybackSession(__video,0,seekGeneration); attachSingleCameraContinuation(__video,0,__segment,seekGeneration);');
+    h.run('videoPlayers=[__video]; var session=attachPlaybackSession(__video,0,seekGeneration); attachPlaybackContinuation(__video,0,__segment,seekGeneration);');
     const calls = [];
     h.context.performSeek = (time, generation, preferred) => calls.push([time.getTime(), generation, preferred]);
     video.ended = true; video.emit('ended');
@@ -110,7 +110,7 @@ async function main() {
     const h = harness(segments);
     const video = new Video();
     h.context.__video = video; h.context.__segment = first;
-    h.run('videoPlayers=[__video]; attachPlaybackSession(__video,0,seekGeneration); attachSingleCameraContinuation(__video,0,__segment,seekGeneration);');
+    h.run('videoPlayers=[__video]; attachPlaybackSession(__video,0,seekGeneration); attachPlaybackContinuation(__video,0,__segment,seekGeneration);');
     const calls = [];
     h.context.performSeek = () => calls.push(1);
     video.ended = true; video.emit('ended');

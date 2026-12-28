@@ -12,7 +12,7 @@
 //     (Firefox reads it from the start) keeps the old element and plays it to its end;
 //   - when the muxer closes the file (the entry's open id changes, or the session ends), a viewer who was playing it
 //     is moved on to the published recording at the same moment, as soon as the timeline lists that recording.
-//     From there the existing single-camera continuation runs into the next open entry;
+//     From there the normal continuation runs into the next open entry;
 //   - keeps the block of a file that has just been closed on the timeline until the published recording is listed,
 //     so it does not vanish for the seconds the publication and the next timeline refresh take;
 //   - starts a seek into the open block already 10 s behind the end of the snapshot, so playback does not begin at
@@ -129,8 +129,10 @@ function openRecApply(results) {
 }
 // The muxer closed the file this entry stands for (or the session ended). A viewer who was playing it, even
 // one whose playback has just stopped because the old snapshot can no longer be read, is moved on to the same
-// moment in the published recording as soon as the timeline lists it.
+// moment in the published recording as soon as the timeline lists it. With several cameras each one plays its snapshot to
+// the end and then moves on by itself (continuePlaybackCells), so the others are not interrupted.
 function openRecRotated(entry) {
+  if (getOrderedSelectedCameras().length > 1) return;
   const start = Date.parse(entry.start_time);
   if (!Number.isFinite(start)) return;
   for (const video of videoPlayers) {
@@ -398,7 +400,7 @@ async function openRecSwap(from, index, source) {
     from.style.display = 'none';
     videoPlayers[index] = to;
     openRecAdopted.set(to, attachPlaybackSession(to, index, generation));
-    attachSingleCameraContinuation(to, index, entry, generation);
+    attachPlaybackContinuation(to, index, entry, generation);
     openRecDiscard(from);
     to = null;
   } catch (error) {
@@ -442,7 +444,7 @@ function openRecReleaseAfterSeek(video, session) {
 }
 // Where the last seek wanted to start in the file of this session's snapshot, in seconds, or null.
 function openRecWantedOffset(session, source) {
-  const want = openRecWant;
+  const want = Number.isFinite(session.joinedAt) ? { ms: session.joinedAt, generation: session.generation } : openRecWant;
   if (!want || want.generation !== session.generation) return null;
   const entry = timelineSegments.find(item => item.open_id === source.id);
   const offset = (want.ms - (entry ? Date.parse(entry.start_time) : NaN)) / 1000;
@@ -455,7 +457,8 @@ function openRecWantedOffset(session, source) {
 // waited for in the same way, and never sought: the position is only set once the duration covers it. When the
 // position has to be moved, the video is shown only once the seek has finished (openRecReleaseAfterSeek). With several
 // cameras the position is also kept OPEN_REC_LAG_S behind the end of the snapshot as the state reports it, not behind
-// the part the browser has read so far, so the cameras do not land at different times. Without a known seek, a
+// the part the browser has read so far, so the cameras do not land at different times. A camera that joined the others
+// later stays at their position. Without a known seek, a
 // session that began closer than OPEN_REC_LAG_S to the end of its snapshot is moved back to OPEN_REC_LAG_S before it.
 function openRecWatch(video, index) {
   const source = openRecSourceOf(video);
@@ -477,7 +480,7 @@ function openRecWatch(video, index) {
         openRecAdopted.set(video, session);
         const entry = timelineSegments.find(item => item.open_id === source.id);
         const end = Math.max(duration, entry && entry.open_duration_ms > 0 ? entry.open_duration_ms / 1000 : 0);
-        const target = getOrderedSelectedCameras().length === 1 ? wanted : Math.min(wanted, Math.max(0, end - OPEN_REC_LAG_S));
+        const target = getOrderedSelectedCameras().length === 1 || Number.isFinite(session.joinedAt) ? wanted : Math.min(wanted, Math.max(0, end - OPEN_REC_LAG_S));
         if (Math.abs(video.currentTime - target) > 1) {
           video.currentTime = target;
           openRecReleaseAfterSeek(video, session);
@@ -514,6 +517,8 @@ function openRecTick() {
   videoPlayers.forEach((video, index) => { if (video) { openRecTrack(video); openRecWatch(video, index); } });
   openRecResumeStep();
   openRecClosingStep();
+  // A camera can be waiting for a file that is still growing or not listed yet, with no other one playing.
+  if (typeof continuePlaybackCells === 'function') continuePlaybackCells();
 }
 function startOpenRecording() {
   if (openRecTimer !== null) return;

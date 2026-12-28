@@ -51,7 +51,7 @@ async function settle(){await new Promise(resolve=>setImmediate(resolve));}
   const h=harness(extra);h.seek();h.c.togglePlayPause();h.end();h.c.togglePlayPause();h.load();assert.equal(h.run('isPlaying'),false);assert.equal(h.video.assignments.length,1);assert.equal(h.errors.length,1);
  }
  {const h=harness();h.seek();h.end();h.c.togglePlayPause();h.load();assert.equal(h.run('isPlaying'),false);assert.equal(h.video.plays,1);}
- {const h=harness();h.seek();h.c.togglePlayPause();h.video.ended=true;h.run(`allCameras.push({id:'b',name:'B'});selectedCameras.push('b');`);h.c.togglePlayPause();assert.equal(h.run('isPlaying'),false);assert.equal(h.video.assignments.length,1);assert.equal(h.errors.length,1);}
+ {const h=harness();h.seek();h.c.togglePlayPause();h.video.ended=true;h.run(`allCameras.push({id:'b',name:'B'});selectedCameras.push('b');`);h.c.togglePlayPause();h.load();assert.equal(h.run('isPlaying'),true);assert.deepEqual(h.video.assignments,['/first.mp4','/second.mp4']);assert.equal(h.errors.length,0);}
  {const h=harness();h.c.seekToTime(new Date(h.start+5000));h.flush(100);h.flush(0);h.c.togglePlayPause();h.c.togglePlayPause();assert.equal(h.video.plays,0);h.flush(10);h.video.emit('loadedmetadata');assert.equal(h.video.plays,1);}
  {const h=harness();h.seek();h.video.emit('error');const plays=h.video.plays;h.c.togglePlayPause();assert.equal(h.video.plays,plays);assert.equal(h.run('isPlaying'),false);}
  console.log('Playback failure regressions passed');

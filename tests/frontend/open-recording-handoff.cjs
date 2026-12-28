@@ -155,7 +155,7 @@ async function main() {
     h.run('videoPlayers = [__video]; isPlaying = true; currentTimePosition = ' + (base + 26000));
     const generation = h.run('seekGeneration'), segment = h.run('timelineSegments[0]');
     const session = h.context.attachPlaybackSession(video, 0, generation);
-    h.context.attachSingleCameraContinuation(video, 0, segment, generation);
+    h.context.attachPlaybackContinuation(video, 0, segment, generation);
     h.context.openRecDefer(video, session);
     listeners.timeupdate.forEach(fn => fn());
     assert.equal(h.run('currentTimePosition'), base + 26000, 'the playhead stays at the click');
