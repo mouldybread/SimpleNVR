@@ -92,7 +92,7 @@ func recoverBeforeStartup(ctx context.Context,n *NVR) {
  n.mu.RLock();cameras:=make([]*Camera,0,len(n.cameras));for _,cam:=range n.cameras {cameras=append(cameras,cam)};n.mu.RUnlock()
  for _,cam:=range cameras {
   if ctx.Err()!=nil {return}
-  logPreservedEventStorage(cam)
+  clearPrebuffer(cam)
   if err:=recoverStampedCameraTemps(ctx,cam.RecordDir,validateRecording);err!=nil {log.Printf("Partial recordings for camera %s retained for inspection: %v",cam.ID,err)}
  }
 }

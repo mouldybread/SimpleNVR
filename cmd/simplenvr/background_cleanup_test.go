@@ -47,12 +47,13 @@ func TestCanceledCleanupTickDoesNotMutateEventsOrRemoveMedia(t *testing.T) {
  if _,err:=os.Stat(file);err!=nil {t.Fatalf("canceled cleanup removed media: %v",err)}
 }
 
-func TestManagedCleanupTickPreservesStagingAndRetainsPublishedPolicy(t *testing.T) {
+func TestManagedCleanupTickExpiresPublishedAndKeepsRecentStaging(t *testing.T) {
  dir:=t.TempDir()
  expired:=filepath.Join(dir,"20000101_000000_expired.mp4")
  staging:=filepath.Join(dir,"old.mp4.tmp")
  nested:=filepath.Join(dir,"temp","event-1","pre_000.mp4")
  putCleanupFixture(t,expired,"published");putCleanupFixture(t,staging,"retained");putCleanupFixture(t,nested,"pinned")
+ now:=time.Now();if err:=os.Chtimes(nested,now,now);err!=nil {t.Fatal(err)}
  n:=&NVR{cameras:map[string]*Camera{"a":{ID:"a",Name:"A",RecordDir:dir,RetentionDays:1}}}
  ticks:=make(chan time.Time,1);ticks<-time.Now();close(ticks)
  runCleanupTicks(context.Background(),n,ticks)

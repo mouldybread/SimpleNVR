@@ -24,17 +24,19 @@ func runProductionRetentionTick(dir string) {
  runCleanupTicks(context.Background(),n,ticks)
 }
 
-func TestPeriodicCleanupPreservesAllStaging(t *testing.T) {
+func TestPeriodicCleanupPreservesRecordingTempsAndRecentEventFiles(t *testing.T) {
  dir:=t.TempDir()
  fixtures:=map[string]string{
   "old.mp4.tmp":"recoverable media", "active.mp4.tmp":"", "newer.mp4.tmp":"other media",
-  "temp/event-old/pre_000.mp4":"pinned prebuffer", "temp/event-old/event.mp4":"failed capture",
-  "temp/event-old/concat.txt":"file 'pre_000.mp4'\n", "buffer/buffer.mp4":"active prebuffer",
+  "temp/event-recent/pre_000.mp4":"pinned prebuffer", "temp/event-recent/event.mp4":"failed capture",
+  "temp/event-recent/concat.txt":"file 'pre_000.mp4'\n", "buffer/buffer.mp4":"active prebuffer",
  }
  for name,data:=range fixtures {putCleanupFixture(t,filepath.Join(dir,name),data)}
  expired:=filepath.Join(dir,"20000101_000000_expired.mp4")
  partial:=filepath.Join(dir,"20000101_000000_expired_partial.mp4")
  putCleanupFixture(t,expired,"published");putCleanupFixture(t,partial,"published partial")
+ now:=time.Now()
+ for _,name:=range []string{"pre_000.mp4","event.mp4","concat.txt"} {if err:=os.Chtimes(filepath.Join(dir,"temp/event-recent",name),now,now);err!=nil {t.Fatal(err)}}
  cleanupTempFiles(dir);runProductionRetentionTick(dir)
  for name,data:=range fixtures {
   raw,err:=os.ReadFile(filepath.Join(dir,name))

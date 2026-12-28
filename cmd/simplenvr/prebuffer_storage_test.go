@@ -15,35 +15,40 @@ func requirePreservedBytes(t *testing.T,path,want string) {
  if err!=nil || string(got)!=want {t.Fatalf("evidence changed at %s: %q %v",path,got,err)}
 }
 
-func TestStartupRecoveryPreservesPrebufferAndEventEvidence(t *testing.T) {
+func TestStartupDeletesOldPrebufferAndNothingElse(t *testing.T) {
  for _,legacy:=range []bool{false,true} {
   name:="context-aware";if legacy {name="legacy"}
   t.Run(name,func(t *testing.T){
    cam:=&Camera{ID:"preserved",RecordDir:t.TempDir()}
    fixtures:=map[string]string{
-    "buffer/closed.mp4":"closed prior-process bytes",
-    "buffer/unreported.mp4":"incomplete capture bytes",
+    "buffer/other.mp4":"not a segment name",
     "buffer/nested/unknown":"unexpected evidence",
     "temp/event-old/recovery.json":"checkpoint evidence",
     "temp/event-old/pre_000.mp4":"pinned evidence",
    }
    for name,data:=range fixtures {putCleanupFixture(t,filepath.Join(cam.RecordDir,name),data)}
+   old:=filepath.Join(cam.RecordDir,"buffer","buffer_20261110_100000_id_ab.mp4");putCleanupFixture(t,old,"prior process")
+   shared:=filepath.Join(cam.RecordDir,"temp","event-old","pre_001.mp4");if err:=os.Link(old,shared);err!=nil {t.Fatal(err)}
+   link:=filepath.Join(cam.RecordDir,"buffer","buffer_link.mp4");if err:=os.Symlink(shared,link);err!=nil {t.Fatal(err)}
    n:=&NVR{cameras:map[string]*Camera{cam.ID:cam}}
    if legacy {
     old:=nvr;nvr=n;defer func(){nvr=old}()
     recoverPartialRecordings()
    } else {recoverBeforeStartup(context.Background(),n)}
    for name,data:=range fixtures {requirePreservedBytes(t,filepath.Join(cam.RecordDir,name),data)}
+   if _,err:=os.Lstat(old);!os.IsNotExist(err) {t.Fatal("old prebuffer segment kept",err)}
+   requirePreservedBytes(t,shared,"prior process")
+   if _,err:=os.Lstat(link);err!=nil {t.Fatal("link changed",err)}
   })
  }
 }
 
-func TestStartupRecoveryLeavesStableBufferSymlinkUntouched(t *testing.T) {
+func TestStartupDoesNotFollowABufferSymlink(t *testing.T) {
  for _,legacy:=range []bool{false,true} {
   name:="context-aware";if legacy {name="legacy"}
   t.Run(name,func(t *testing.T){
    cam:=&Camera{ID:"linked",RecordDir:t.TempDir()}
-   outside:=t.TempDir();target:=filepath.Join(outside,"evidence.mp4")
+   outside:=t.TempDir();target:=filepath.Join(outside,"buffer_evidence.mp4")
    putCleanupFixture(t,target,"outside evidence")
    link:=filepath.Join(cam.RecordDir,"buffer")
    if err:=os.Symlink(outside,link);err!=nil {t.Fatal(err)}
@@ -55,35 +60,31 @@ func TestStartupRecoveryLeavesStableBufferSymlinkUntouched(t *testing.T) {
  }
 }
 
-func TestStoppedBufferPreservesCurrentAndUnownedFiles(t *testing.T) {
+// The refusal to remove a camera with files in buffer/ made every camera that had
+// once been event-based impossible to remove.
+func TestStoppedRecorderLeavesAnEmptyPrebuffer(t *testing.T) {
  bm:=bufferFixture(t)
- closed:=filepath.Join(bm.camera.RecordDir,"buffer","closed.mp4")
+ closed:=filepath.Join(bm.camera.RecordDir,"buffer","buffer_20261110_100000_id_ab.mp4")
  content:=strings.Repeat("p",2048)
  putCleanupFixture(t,closed,content)
- unknown:=filepath.Join(bm.camera.RecordDir,"buffer","old-process.mp4")
- putCleanupFixture(t,unknown,"unowned evidence")
  pinned:=filepath.Join(bm.camera.RecordDir,"temp","event-old","pre_000.mp4")
  if err:=os.MkdirAll(filepath.Dir(pinned),0700);err!=nil {t.Fatal(err)}
  if err:=os.Link(closed,pinned);err!=nil {t.Fatal(err)}
  now:=time.Now().UTC();bm.registerCompleted(closed,now.Add(-time.Second),now)
  bm.cleanupBuffer()
  if len(bm.buffer)!=0 {t.Fatal("stopped manager retained its active index")}
- requirePreservedBytes(t,closed,content)
- requirePreservedBytes(t,unknown,"unowned evidence")
+ if left,err:=os.ReadDir(filepath.Dir(closed));err!=nil || len(left)!=0 {t.Fatal("prebuffer files remain",left,err)}
  requirePreservedBytes(t,pinned,content)
- fresh:=newBufferManager(context.Background(),bm.camera);defer fresh.cancel()
- fresh.pruneBefore(now.Add(time.Hour))
- if len(fresh.buffer)!=0 {t.Fatal("new manager adopted prior-process files")}
- requirePreservedBytes(t,closed,content)
- requirePreservedBytes(t,unknown,"unowned evidence")
+ if err:=os.RemoveAll(filepath.Dir(pinned));err!=nil {t.Fatal(err)}
+ if err:=removeCameraDirectory(context.Background(),bm.camera.RecordDir,deletionGuard);err!=nil {t.Fatal("camera cannot be removed after a stop",err)}
 }
 
-func TestUnclosedBufferCleanupPreservesNonemptyAndUnexpectedEntries(t *testing.T) {
+func TestUnfinishedSegmentsOfAnEndedSegmenterAreDeleted(t *testing.T) {
  bm:=bufferFixture(t)
  dir:=filepath.Join(bm.camera.RecordDir,"buffer")
  content:=strings.Repeat("c",2048)
  closed:=filepath.Join(dir,"closed_nonce.mp4");putCleanupFixture(t,closed,content)
- partial:=filepath.Join(dir,"partial_nonce.mp4");putCleanupFixture(t,partial,"unreported capture")
+ partial:=filepath.Join(dir,"partial_nonce.mp4");putCleanupFixture(t,partial,"unfinished segment")
  empty:=filepath.Join(dir,"empty_nonce.mp4");putCleanupFixture(t,empty,"")
  other:=filepath.Join(dir,"empty_other.mp4");putCleanupFixture(t,other,"")
  nested:=filepath.Join(dir,"directory_nonce.mp4","evidence");putCleanupFixture(t,nested,"nested evidence")
@@ -92,14 +93,13 @@ func TestUnclosedBufferCleanupPreservesNonemptyAndUnexpectedEntries(t *testing.T
  now:=time.Now().UTC();bm.registerCompleted(closed,now.Add(-time.Second),now)
  bm.discardUnclosed(filepath.Join(dir,"*_nonce.mp4"))
  requirePreservedBytes(t,closed,content)
- requirePreservedBytes(t,partial,"unreported capture")
  requirePreservedBytes(t,other,"")
  requirePreservedBytes(t,nested,"nested evidence")
  requirePreservedBytes(t,target,"outside evidence")
  if info,err:=os.Lstat(link);err!=nil || info.Mode()&os.ModeSymlink==0 {t.Fatal("stable link removed",err)}
- if _,err:=os.Lstat(empty);!os.IsNotExist(err) {t.Fatal("empty nonce-scoped output retained",err)}
+ for _,path:=range []string{partial,empty} {if _,err:=os.Lstat(path);!os.IsNotExist(err) {t.Fatal("unfinished segment kept",path,err)}}
  bm.discardUnclosed("[")
- requirePreservedBytes(t,partial,"unreported capture")
+ requirePreservedBytes(t,closed,content)
 }
 
 func TestEventStorageInitializationRejectsStableRedirects(t *testing.T) {

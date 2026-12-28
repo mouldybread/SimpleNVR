@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ "errors"
  "log"
  "sync"
  "time"
@@ -50,7 +51,11 @@ func snapshotRetentionCleanup(n *NVR) []retentionCleanupSnapshot {
 }
 
 func cleanupRetentionSnapshot(ctx context.Context,n *NVR,target retentionCleanupSnapshot) bool {
- return admitRetentionDeletion(ctx,n,target,recordingMediaOwnership,cleanupExpiredPublishedLeased)
+ return admitRetentionDeletion(ctx,n,target,recordingMediaOwnership,expireCameraFootageLeased)
+}
+
+func expireCameraFootageLeased(ctx context.Context,lease *mediaMutationLease,dir string,retention time.Duration,guard func() error) error {
+ return errors.Join(cleanupExpiredPublishedLeased(ctx,lease,dir,retention,guard),expireEventStagingLeased(ctx,lease,dir,retention,guard))
 }
 
 // The injected function lets tests hold the deletion phase without timing
