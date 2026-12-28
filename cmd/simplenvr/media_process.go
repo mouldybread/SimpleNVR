@@ -12,6 +12,21 @@ import (
 const ffmpegStopGrace=8*time.Second
 const recordingFinalizeGrace=15*time.Second
 
+// recordingPublicationPatience is how long a finished file may wait for the media
+// lease while its recorder runs. Many cameras can finish a file at the same moment.
+const recordingPublicationPatience=10*time.Minute
+
+// publicationContext outlives the recorder that finished a file: it lasts for the
+// patience above, and for at most recordingFinalizeGrace once ctx is cancelled.
+func publicationContext(ctx context.Context) (context.Context,context.CancelFunc) {
+ out,cancel:=context.WithTimeout(context.WithoutCancel(ctx),recordingPublicationPatience)
+ stop:=context.AfterFunc(ctx,func(){
+  timer:=time.NewTimer(recordingFinalizeGrace);defer timer.Stop()
+  select {case <-timer.C:cancel();case <-out.Done():}
+ })
+ return out,func(){stop();cancel()}
+}
+
 // rtspIdleTimeout is FFmpeg's RTSP socket timeout in microseconds (30 seconds). A camera that
 // loses power or its network leaves the connection open, and FFmpeg reads from it forever
 // without this. It must stay well above the time a stream server needs to start a source on
@@ -40,8 +55,9 @@ func partialRecordingName(path string) string {
 
 // This confirms a video stream and at least one readable video packet, not
 // completeness, duration accuracy, or the decodability of every frame.
-func validateRecording(ctx context.Context,path string) error {
- if err:=probeRecording(ctx,path);err!=nil {return err}
+func validateRecording(parent context.Context,path string) error {
+ if err:=probeRecording(parent,path);err!=nil {return err}
+ ctx,cancel:=context.WithTimeout(parent,10*time.Second);defer cancel()
  cmd:=exec.CommandContext(ctx,"ffprobe","-v","error","-read_intervals","%+#1","-select_streams","v:0","-show_entries","packet=size","-of","csv=p=0",path)
  cmd.WaitDelay=2*time.Second
  output,err:=cmd.Output()

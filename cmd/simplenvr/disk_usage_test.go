@@ -92,13 +92,13 @@ func TestDiskUsageRacyAndOpenDaysAreNotCached(t *testing.T) {
 func TestDiskUsageBoundsAreIncompleteNotSmaller(t *testing.T) {
  t.Run("day-folders",func(t *testing.T) {
   dir:=t.TempDir();start:=scanTime("20240101","000000")
-  for i:=0;i<maxStampedScanDays;i++ {
+  for i:=0;i<maxCameraDayFolders;i++ {
    if err:=os.Mkdir(filepath.Join(dir,stampedDayName(start.AddDate(0,0,i))),0700);err!=nil {t.Fatal(err)}
   }
   total,err:=computeDiskUsage(context.Background(),nil,dir,nil)
-  if err!=nil || total!=0 {t.Fatal("400 day folders refused",total,err)}
-  if err:=os.Mkdir(filepath.Join(dir,stampedDayName(start.AddDate(0,0,maxStampedScanDays))),0700);err!=nil {t.Fatal(err)}
-  if _,err:=computeDiskUsage(context.Background(),nil,dir,nil);!errors.Is(err,errDiskUsageIncomplete) {t.Fatal("401 day folders accepted",err)}
+  if err!=nil || total!=0 {t.Fatal("4000 day folders refused",total,err)}
+  if err:=os.Mkdir(filepath.Join(dir,stampedDayName(start.AddDate(0,0,maxCameraDayFolders))),0700);err!=nil {t.Fatal(err)}
+  if _,err:=computeDiskUsage(context.Background(),nil,dir,nil);!errors.Is(err,errDiskUsageIncomplete) {t.Fatal("4001 day folders accepted",err)}
  })
  t.Run("day-entries",func(t *testing.T) {
   dir:=t.TempDir();day:=filepath.Join(dir,"20261110")

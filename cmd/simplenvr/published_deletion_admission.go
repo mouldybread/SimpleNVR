@@ -19,8 +19,8 @@ type publishedDeletionSteps func(dir string) ([]publishedDeletionOperation,error
 
 // deleteAllPublishedSteps is one step per day folder, oldest first, then the files
 // directly in the camera directory. Deleting thousands of files can take minutes on
-// slow storage. A recorder waits at most recordingFinalizeGrace for the lease to
-// publish a finished file, so the lease must become free between days.
+// slow storage. A recorder needs the lease to publish a finished file, so the lease
+// must become free between days.
 func deleteAllPublishedSteps(dir string) ([]publishedDeletionOperation,error) {
  days,err:=stampedDayNames(dir)
  if err!=nil {return nil,err}

@@ -76,8 +76,10 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 	worker := continuousHealthWorkerFor(cam)
 	var mu sync.Mutex
 	var lastPublishErr error
+	publishCtx, sessionOver := context.WithCancel(ctx)
+	defer sessionOver()
 	publisher := newContinuousSegmentPublisher(continuousPublishQueue,
-		func(segment continuousSegment) error { return publishContinuousSegment(ctx, cam.RecordDir, segment) },
+		func(segment continuousSegment) error { return publishContinuousSegment(publishCtx, cam.RecordDir, segment) },
 		func(segment continuousSegment, err error) {
 			mu.Lock()
 			lastPublishErr = err
@@ -110,7 +112,7 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 		// A file closed because the session is being interrupted is shorter than requested.
 		segment.Partial = ctx.Err() != nil || stalled.Load()
 		if !publisher.submit(segment) {
-			log.Printf("Recording publication is behind for camera %s; segment retained for recovery", cam.ID)
+			log.Printf("Recording publication is behind for camera %s; segment will be published later", cam.ID)
 		}
 	})
 	if readErr != nil {
@@ -125,6 +127,8 @@ func recordContinuousSession(ctx context.Context, cam *Camera, durationSeconds i
 	if stalled.Load() && ctx.Err() == nil {
 		captureErr = context.DeadlineExceeded
 	}
+	// From here the camera is not being recorded, so files no longer wait long for the media lease.
+	sessionOver()
 	publisher.close()
 
 	// An FFmpeg that died with a file open leaves a temporary file of this session. Publish what is valid as

@@ -248,7 +248,7 @@ range. It does not broaden deletion eligibility. Direct-root fallback, generic
 selector behavior and delete-all selection are unchanged.
 
 Root day-name enumeration remains necessary. Retention counts all real day
-folders, including skipped ones, toward 400; root and opened folders retain the
+folders, including skipped ones, toward 4,000; root and opened folders retain the
 8,192-entry processing bound. Skipped contents are not inspected for that bound.
 Inspected old/boundary folders still use individual-file selection, full candidate
 preflight and immediate identity revalidation, never deletion based only on the

@@ -254,7 +254,7 @@ func (bm *BufferManager) concatenateEventRecording(job *bufferEvent,eventFile st
  job.recovery.OutputPublished=filepath.Base(final)
  job.recovery.Partial=incomplete
  if err:=job.recoveryCheckpoint("publishing","");err!=nil {return ""}
- finalizeCtx,finalizeCancel:=context.WithTimeout(context.WithoutCancel(bm.ctx),recordingFinalizeGrace);defer finalizeCancel()
+ finalizeCtx,finalizeCancel:=publicationContext(bm.ctx);defer finalizeCancel()
  if err:=bm.publishEventRecording(finalizeCtx,ctx,job,temp,final,incomplete);err!=nil {_=job.recoveryCheckpoint("publication_failed","validation_or_publication_failed");removeEmptyRecording(temp);log.Printf("Event assembly for camera %s event %s retained for inspection",bm.camera.ID,job.event.ID);return ""}
  return final
 }

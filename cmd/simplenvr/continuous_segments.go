@@ -165,7 +165,9 @@ func readContinuousSegmentList(r io.Reader, cameraDir, label string, handle func
 
 // continuousSegmentPublisher publishes closed segments one at a time, in order, on its own goroutine, so the
 // reader of FFmpeg's segment list never waits for validation or the disk. When the queue is full submit
-// returns false and the caller leaves the file where it is; recovery adopts it.
+// returns false. A file that was refused or could not be published is tried again after the next file that is
+// published, so it does not stay invisible for as long as the session lasts. What is still left when the session
+// ends is adopted by recovery.
 type continuousSegmentPublisher struct {
 	mu      sync.Mutex
 	closed  bool
@@ -173,6 +175,49 @@ type continuousSegmentPublisher struct {
 	done    chan struct{}
 	publish func(continuousSegment) error
 	report  func(continuousSegment, error)
+	kept    []keptSegment // guarded by mu
+}
+
+// continuousPublishAttempts bounds the retries, so a damaged file is not checked for as long as the camera runs.
+const continuousPublishAttempts = 6
+
+// continuousKeptSegments bounds the list. Recovery adopts anything beyond it.
+const continuousKeptSegments = 256
+
+type keptSegment struct {
+	segment  continuousSegment
+	attempts int
+}
+
+func (p *continuousSegmentPublisher) keepLocked(k keptSegment) {
+	if k.attempts < continuousPublishAttempts && len(p.kept) < continuousKeptSegments {
+		p.kept = append(p.kept, k)
+	}
+}
+
+// retryKept tries every kept file once. It stops early when the session is over or a new file is waiting.
+func (p *continuousSegmentPublisher) retryKept() {
+	p.mu.Lock()
+	kept := p.kept
+	p.kept = nil
+	p.mu.Unlock()
+	for _, k := range kept {
+		p.mu.Lock()
+		wait := p.closed || len(p.jobs) > 0
+		if wait {
+			p.keepLocked(k)
+		}
+		p.mu.Unlock()
+		if wait {
+			continue
+		}
+		if p.publish(k.segment) != nil {
+			k.attempts++
+			p.mu.Lock()
+			p.keepLocked(k)
+			p.mu.Unlock()
+		}
+	}
 }
 
 func newContinuousSegmentPublisher(depth int, publish func(continuousSegment) error, report func(continuousSegment, error)) *continuousSegmentPublisher {
@@ -187,6 +232,13 @@ func newContinuousSegmentPublisher(depth int, publish func(continuousSegment) er
 			if p.report != nil {
 				p.report(segment, err)
 			}
+			if err == nil {
+				p.retryKept()
+				continue
+			}
+			p.mu.Lock()
+			p.keepLocked(keptSegment{segment, 1})
+			p.mu.Unlock()
 		}
 	}()
 	return p
@@ -204,6 +256,7 @@ func (p *continuousSegmentPublisher) submit(segment continuousSegment) bool {
 		return true
 	default:
 		resStatQueueRefused()
+		p.keepLocked(keptSegment{segment, 0})
 		return false
 	}
 }
@@ -219,11 +272,11 @@ func (p *continuousSegmentPublisher) close() {
 	<-p.done
 }
 
-// publishContinuousSegment validates a closed segment and publishes it under its stamped name, with the same
-// lease and finalize deadline that the old per-chunk recorder used. It keeps working after ctx is cancelled so
-// that the file open at shutdown is still published. A failed segment is left for recovery unless it is empty.
+// publishContinuousSegment validates a closed segment and publishes it under its stamped name, under the media
+// lease. It keeps working after ctx is cancelled so that the file open at shutdown is still published. A failed
+// segment is left for a later attempt or for recovery unless it is empty.
 func publishContinuousSegment(ctx context.Context, cameraDir string, segment continuousSegment) error {
-	finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordingFinalizeGrace)
+	finalizeCtx, cancel := publicationContext(ctx)
 	defer cancel()
 	err := func() error {
 		lease, err := recordingMediaOwnership.acquire(finalizeCtx)

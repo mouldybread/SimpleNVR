@@ -251,7 +251,7 @@ func (w *diskUsageWork) sumStaging(ctx context.Context,parent int,name string,de
 // served from the cache when their identity and timestamps are unchanged), and
 // buffer/ and temp/ staging. Anything it cannot inspect completely is an error,
 // never a smaller number. A missing camera directory has no recordings yet.
-// Bounds: 8,192 entries per directory and 400 day folders.
+// Bounds: 8,192 entries per directory and 4,000 day folders.
 func computeDiskUsage(ctx context.Context,cache *diskUsageCache,dir string,work *diskUsageWork) (int64,error) {
  if work==nil {work=newDiskUsageWork()}
  if cache==nil {cache=newDiskUsageCache()}
@@ -291,7 +291,7 @@ func computeDiskUsage(ctx context.Context,cache *diskUsageCache,dir string,work 
     // Symlinks and non-directories named like a day are never followed.
     if stat.Mode&unix.S_IFMT!=unix.S_IFDIR {continue}
     work.Stats.DaysListed++
-    if len(days)>=maxStampedScanDays {return 0,errDiskUsageIncomplete}
+    if len(days)>=maxCameraDayFolders {return 0,errDiskUsageIncomplete}
     days=append(days,dayListing{name:name,stat:stat})
    case isStaging:
     if stat.Mode&unix.S_IFMT==unix.S_IFDIR {staging=append(staging,name)}

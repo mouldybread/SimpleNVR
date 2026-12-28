@@ -56,6 +56,7 @@ type esphomeCameraSnapshot struct {
 	id, name  string
 	recording bool
 	mode      RecordingMode
+	refused   bool
 }
 
 // snapshot copies what is needed under n.mu and releases it before anything else
@@ -69,7 +70,7 @@ func (b *esphomeBackend) snapshot() []esphomeCameraSnapshot {
 		if cam == nil {
 			continue
 		}
-		out = append(out, esphomeCameraSnapshot{cam: cam, id: cam.ID, name: cam.Name, recording: cam.IsRecording, mode: cam.RecordingMode})
+		out = append(out, esphomeCameraSnapshot{cam: cam, id: cam.ID, name: cam.Name, recording: cam.IsRecording, mode: cam.RecordingMode, refused: cam.startRefused != nil})
 	}
 	return out
 }
@@ -100,10 +101,10 @@ func (b *esphomeBackend) States() map[string]esphome.State {
 	snaps := b.snapshot()
 	out := make(map[string]esphome.State, len(snaps)*3+1)
 	for _, s := range snaps {
-		// As in the camera list, health is only meaningful for a continuous recording
-		// that is running.
-		problem := false
-		if s.recording && s.mode == ModeContinuous {
+		// As in the camera list, a continuous recording that is running has health,
+		// and any camera can still be waiting for storage after a restart.
+		problem := s.recording && s.refused
+		if !problem && s.recording && s.mode == ModeContinuous {
 			problem = b.health(s.cam).Code != ""
 		}
 		out[esphomeObjectID(s.id, "recording")] = esphome.State{Known: true, On: s.recording}

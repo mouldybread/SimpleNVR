@@ -5,8 +5,10 @@ import (
  "encoding/json"
  "errors"
  "io"
+ "log"
  "net/http"
  "sync"
+ "time"
 )
 
 // Never acquire recordingControlMu while holding NVR.mu.
@@ -46,10 +48,10 @@ func startCameraWorkerWithAdmission(n *NVR,cam *Camera,worker recordingWorker,ch
  if n.shuttingDown.Load() {return errRecorderShuttingDown}
  if n.cameras[id]!=cam {return errCameraMissing}
  if cam.ID!=id || cam.RecordDir!=dir || cam.RecordingMode!=mode {return errRecordingStateChanged}
- if admissionErr!=nil {return admissionErr}
+ if admissionErr!=nil {if cam.IsRecording {cam.startRefused=admissionErr};return admissionErr}
  if cam.IsRecording && cam.recordCancel!=nil {return nil}
  ctx,cancel:=context.WithCancel(context.Background())
- cam.recordCancel=cancel;cam.recordWG.Add(1);cam.IsRecording=true
+ cam.recordCancel=cancel;cam.recordWG.Add(1);cam.IsRecording=true;cam.startRefused=nil
  go worker(ctx,cam,mode)
  return nil
 }
@@ -71,12 +73,41 @@ func (n *NVR) resumeRecordingsWithAdmission(worker recordingWorker,check func(st
  return result
 }
 
+// A camera that was recording before the restart must not stay stopped because its
+// storage was full or missing at that moment. resumeRecordings starts only cameras
+// that are still meant to record and have no recorder, so a retry is harmless.
+func retryRefusedRecordings(ctx context.Context,resume func() error,wait func(context.Context) bool) {
+ for wait(ctx) {
+  err:=resume()
+  if err==nil {log.Println("Recording restart: all cameras that were waiting for storage are recording");return}
+  if errors.Is(err,errRecorderShuttingDown) {return}
+ }
+}
+
+func waitRefusedRecording(ctx context.Context) bool {
+ timer:=time.NewTimer(30*time.Second);defer timer.Stop()
+ select {case <-ctx.Done():return false;case <-timer.C:return true}
+}
+
+// Caller holds NVR.mu. The notice is built from constants only.
+func recordingNoticeLocked(cam *Camera) continuousRecordingNotice {
+ if !cam.IsRecording {return continuousRecordingNotice{}}
+ if cam.startRefused!=nil {
+  notice:=continuousRecordingNotice{Code:"recording_start_refused",Message:"Not recording: the recording storage could not be checked.",Retrying:true}
+  if errors.Is(cam.startRefused,errStorageReserve) {notice.Message="Not recording: free space is below SIMPLENVR_MIN_FREE_BYTES."}
+  if errors.Is(cam.startRefused,errStoragePolicy) {notice.Message="Not recording: SIMPLENVR_MIN_FREE_BYTES is not valid.";notice.Retrying=false}
+  return notice
+ }
+ if cam.RecordingMode==ModeContinuous {return snapshotContinuousHealth(cam)}
+ return continuousRecordingNotice{}
+}
+
 // API stops intentionally clear restart intent. Process shutdown does not use this.
 func stopManagedCamera(n *NVR,cam *Camera) {
  n.mu.RLock();cancel:=cam.recordCancel;n.mu.RUnlock()
  if cancel!=nil {cancel()}
  cam.recordWG.Wait()
- n.mu.Lock();cam.IsRecording=false;cam.recordCancel=nil;cam.bufferManager=nil;n.mu.Unlock()
+ n.mu.Lock();cam.IsRecording=false;cam.recordCancel=nil;cam.bufferManager=nil;cam.startRefused=nil;n.mu.Unlock()
 }
 
 func (n *NVR) transitionRecording(id,action string,mode RecordingMode,worker recordingWorker) error {return n.transitionRecordingWithAdmission(id,action,mode,worker,checkRecordingStorage)}

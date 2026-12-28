@@ -112,8 +112,7 @@ func camerasHandler(w http.ResponseWriter,r *http.Request) {
   if cam==nil {continue}
   days:=cam.RetentionDays
   mode:="Continuous";if cam.RecordingMode==ModeEventBased {mode="Event Based"} else if cam.RecordingMode==ModeNoRecording {mode="No Recording"}
-  health:=continuousRecordingNotice{}
-  if cam.IsRecording && cam.RecordingMode==ModeContinuous {health=snapshotContinuousHealth(cam)}
+  health:=recordingNoticeLocked(cam)
   cameras=append(cameras,CameraView{ID:cam.ID,Name:cam.Name,RTSPUrl:cam.RTSPUrl,RecordDir:cam.RecordDir,IsRecording:cam.IsRecording,RecordingMode:cam.RecordingMode,RetentionDisplay:days,ModeDisplay:mode,RecordingHealth:health})
  }
  nvr.mu.RUnlock()

@@ -55,6 +55,7 @@ type filesystemPruner struct {
  mu sync.Mutex
  guardActive bool
  guardBaseline uint64
+ guardDeleted uint64
  notMet bool
  notMetCeiling int
 }
@@ -132,7 +133,8 @@ func (p *filesystemPruner) enterNotMet(used float64,ceiling int) {
 
 // guardBlocks reports whether an earlier no-effect pass still pauses pruning. The
 // pause ends once available bytes are at least 1 MiB above the reading taken after
-// that pass.
+// that pass, or once as much space has been used again as that pass deleted. Without
+// the second rule a disk that keeps filling would never be pruned again.
 func (p *filesystemPruner) guardBlocks(usage filesystemUsage) bool {
  p.mu.Lock();defer p.mu.Unlock()
  if !p.guardActive {return false}
@@ -141,11 +143,16 @@ func (p *filesystemPruner) guardBlocks(usage filesystemUsage) bool {
   log.Println("Filesystem pruning resumed: available space rose by at least 1 MiB")
   return false
  }
+ if usage.AvailableBytes<p.guardBaseline && p.guardBaseline-usage.AvailableBytes>=p.guardDeleted {
+  p.guardActive=false
+  log.Println("Filesystem pruning resumed: as much space was used as the last pass deleted")
+  return false
+ }
  return true
 }
 
-func (p *filesystemPruner) setGuard(baseline uint64) {
- p.mu.Lock();already:=p.guardActive;p.guardActive=true;p.guardBaseline=baseline;p.mu.Unlock()
+func (p *filesystemPruner) setGuard(baseline,deleted uint64) {
+ p.mu.Lock();already:=p.guardActive;p.guardActive=true;p.guardBaseline=baseline;p.guardDeleted=deleted;p.mu.Unlock()
  if !already {log.Println("Filesystem pruning paused: deleting did not raise available space by at least 1 MiB")}
 }
 
@@ -161,12 +168,13 @@ func (p *filesystemPruner) runPass(ctx context.Context) {
  if usage.UsedPercent<trigger {p.setNotMet(false);return}
  if p.guardBlocks(usage) {return}
 
- results,before,inspectFailed,ok:=p.pruneUnderLease(ctx,trigger)
+ results,before,inspectFailed,ok:=p.pruneCameras(ctx,trigger)
  if !ok {return}
  p.removePrunedEvents(results)
 
  deleted:=0
- for _,r:=range results {deleted+=r.result.Count;resStatPruned(r.result.Count,int64(r.result.Bytes))}
+ var deletedBytes uint64
+ for _,r:=range results {deleted+=r.result.Count;deletedBytes+=uint64(r.result.Bytes);resStatPruned(r.result.Count,int64(r.result.Bytes))}
  if len(results)==0 {
   if !inspectFailed && before.UsedPercent>=float64(ceiling) {p.enterNotMet(before.UsedPercent,ceiling)}
   return
@@ -176,44 +184,51 @@ func (p *filesystemPruner) runPass(ctx context.Context) {
  after,err:=p.read(p.root)
  if err!=nil {
   log.Println("Filesystem pruning could not measure usage after deleting")
-  p.setGuard(before.AvailableBytes)
+  p.setGuard(before.AvailableBytes,deletedBytes)
   return
  }
  if after.AvailableBytes>before.AvailableBytes && after.AvailableBytes-before.AvailableBytes>=pruneMinGainBytes {return}
- p.setGuard(after.AvailableBytes)
+ p.setGuard(after.AvailableBytes,deletedBytes)
 }
 
-// pruneUnderLease acquires the media lease, then the policy read lock, then measures
-// again so the before-reading belongs to the same moment as the deletion.
-func (p *filesystemPruner) pruneUnderLease(ctx context.Context,trigger float64) (results []pruneDayResult,before filesystemUsage,inspectFailed bool,ok bool) {
- targets:=p.snapshot()
- lease,err:=recordingMediaOwnership.acquire(ctx)
- if err!=nil {return}
- defer lease.release()
- retentionPolicyMu.RLock()
- defer retentionPolicyMu.RUnlock()
- before,err=p.read(p.root)
- if err!=nil {log.Println("Filesystem pruning skipped: recording filesystem usage is unknown");return}
- if before.UsedPercent<trigger || ctx.Err()!=nil || p.n.shuttingDown.Load() {return}
- ok=true
- for _,t:=range targets {
-  if ctx.Err()!=nil || p.n.shuttingDown.Load() {break}
-  day,err:=oldestPrunableDay(t.dir)
-  if err!=nil {inspectFailed=true;log.Printf("Filesystem pruning could not inspect camera %s; inspect media",t.id);continue}
-  if day=="" {continue}
-  work:=newPublishedDeletionWork()
-  work.onlyDay=day
-  work.continueOnEntryError=true
-  res,err:=deletePublishedLeasedWithWork(ctx,lease,t.dir,func(string,time.Time) bool {return true},p.guardFor(ctx,t),p.unlink,work)
-  results=append(results,pruneDayResult{cameraID:t.id,cameraName:t.name,day:day,result:res,err:err})
-  switch {
-  case err!=nil:
-   log.Printf("Filesystem pruning ended early for camera %s day %s after removing %d recording(s); inspect media",t.id,day,res.Count)
-  case res.Failures>0:
-   log.Printf("Filesystem pruning incomplete for camera %s day %s: removed %d recording(s), %d could not be removed; inspect media",t.id,day,res.Count,res.Failures)
-  default:
-   log.Printf("Filesystem pruning removed %d recording(s), %d bytes, from camera %s day %s",res.Count,res.Bytes,t.id,day)
-  }
+// pruneCameras removes one day per camera. Every camera takes the media lease on its
+// own, because recorders publish their finished files under the same lease. The
+// before-reading is taken under the first lease, so it belongs to the same moment as
+// the deletion.
+func (p *filesystemPruner) pruneCameras(ctx context.Context,trigger float64) (results []pruneDayResult,before filesystemUsage,inspectFailed bool,ok bool) {
+ for i,t:=range p.snapshot() {
+  proceed:=func() bool {
+   lease,err:=recordingMediaOwnership.acquire(ctx)
+   if err!=nil {return false}
+   defer lease.release()
+   retentionPolicyMu.RLock()
+   defer retentionPolicyMu.RUnlock()
+   if i==0 {
+    before,err=p.read(p.root)
+    if err!=nil {log.Println("Filesystem pruning skipped: recording filesystem usage is unknown");return false}
+    if before.UsedPercent<trigger {return false}
+   }
+   if ctx.Err()!=nil || p.n.shuttingDown.Load() {return false}
+   ok=true
+   day,err:=oldestPrunableDay(t.dir)
+   if err!=nil {inspectFailed=true;log.Printf("Filesystem pruning could not inspect camera %s; inspect media",t.id);return true}
+   if day=="" {return true}
+   work:=newPublishedDeletionWork()
+   work.onlyDay=day
+   work.continueOnEntryError=true
+   res,err:=deletePublishedLeasedWithWork(ctx,lease,t.dir,func(string,time.Time) bool {return true},p.guardFor(ctx,t),p.unlink,work)
+   results=append(results,pruneDayResult{cameraID:t.id,cameraName:t.name,day:day,result:res,err:err})
+   switch {
+   case err!=nil:
+    log.Printf("Filesystem pruning ended early for camera %s day %s after removing %d recording(s); inspect media",t.id,day,res.Count)
+   case res.Failures>0:
+    log.Printf("Filesystem pruning incomplete for camera %s day %s: removed %d recording(s), %d could not be removed; inspect media",t.id,day,res.Count,res.Failures)
+   default:
+    log.Printf("Filesystem pruning removed %d recording(s), %d bytes, from camera %s day %s",res.Count,res.Bytes,t.id,day)
+   }
+   return true
+  }()
+  if !proceed {break}
  }
  return
 }
@@ -291,7 +306,7 @@ func stampedDayNamesIn(root *os.File) ([]string,error) {
   if st.Mode&unix.S_IFMT!=unix.S_IFDIR {continue}
   days=append(days,name)
  }
- if len(days)>maxStampedScanDays {return nil,errPublishedDeletionRefused}
+ if len(days)>maxCameraDayFolders {return nil,errPublishedDeletionRefused}
  sort.Strings(days)
  return days,nil
 }
