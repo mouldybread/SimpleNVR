@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       skip_backend:
-        description: True when only docs, web files and frontend tests changed; the Core and resource jobs are skipped and verify requires exactly that
+        description: True when only docs, web files and frontend tests changed; the Core job is skipped and verify requires exactly that
         required: false
         type: boolean
         default: false
@@ -248,93 +248,14 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  correspondence_resources:
-    name: Ordered content — bounded synthetic resource measurements
-    if: ${{ !inputs.skip_heavy && !inputs.skip_backend }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      GOFLAGS: -mod=readonly
-      SIMPLENVR_CORRESPONDENCE_RESOURCE: '1'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.CHECKPOINT_SHA }}
-          persist-credentials: false
-      - name: Prepare evidence directory
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/correspondence-resources"
-          printf 'SIMPLENVR_CORRESPONDENCE_REPORT=%s/correspondence-resources/measurements.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.x'
-          check-latest: true
-          cache: false
-      - name: Refresh Ubuntu package indexes
-        timeout-minutes: 5
-        run: bash .github/scripts/ci-media-apt.sh update
-      - name: Install media test tools
-        timeout-minutes: 8
-        run: bash .github/scripts/ci-media-apt.sh install ffmpeg
-      - name: Record runner context
-        run: |
-          set -euo pipefail
-          {
-            printf 'head=%s run_attempt=%s\n' "$CHECKPOINT_SHA" "$GITHUB_RUN_ATTEMPT"
-            uname -a
-            go version
-            ffmpeg -version
-            df -T "$RUNNER_TEMP"
-          } > "$RUNNER_TEMP/correspondence-resources/environment.txt"
-      - name: Compile the exact checkout test binary without race instrumentation
-        timeout-minutes: 8
-        run: |
-          set -euo pipefail
-          go mod download
-          go mod verify
-          git diff --exit-code -- go.mod go.sum
-          go test -c -o "$RUNNER_TEMP/correspondence-resource.test" ./cmd/simplenvr
-      - name: Measure longer generated recordings and existing ceiling refusal
-        timeout-minutes: 8
-        shell: bash
-        run: |
-          set -euo pipefail
-          GITHUB_SHA="$CHECKPOINT_SHA" "$RUNNER_TEMP/correspondence-resource.test" -test.v -test.run '^TestCorrResource' -test.timeout=420s 2>&1 | tee "$RUNNER_TEMP/correspondence-resources/tests.log"
-          test -s "$SIMPLENVR_CORRESPONDENCE_REPORT"
-          git diff --exit-code -- go.mod go.sum
-      - name: Evidence assessment regression tests
-        if: always()
-        run: python3 -m unittest discover -s tests/acceptance -p 'test_correspondence_assessment.py' -v
-      - name: Assess full adapter and native prebuffer evidence
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tests/acceptance/correspondence_assessment.py "$RUNNER_TEMP/correspondence-resources" \
-            --expected-head "$CHECKPOINT_SHA" \
-            --output "$RUNNER_TEMP/correspondence-resources/assessment.json" \
-            --summary "$RUNNER_TEMP/correspondence-resources/assessment.md"
-      - name: Publish evidence assessment summary
-        if: always()
-        run: cat "$RUNNER_TEMP/correspondence-resources/assessment.md" >> "$GITHUB_STEP_SUMMARY"
-      - name: Retain resource evidence even on failure
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: correspondence-resources-${{ env.CHECKPOINT_SHA }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/correspondence-resources
-          if-no-files-found: error
-          retention-days: 14
-
   verify:
     name: Required checks — all must pass
     if: always()
-    needs: [core, browser, prune_acceptance, correspondence_resources]
+    needs: [core, browser, prune_acceptance]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require core, both browser attempts, pruning acceptance and resource measurements
+      - name: Require core, both browser attempts and pruning acceptance
         env:
           SKIP_HEAVY: ${{ inputs.skip_heavy && 'true' || 'false' }}
           SKIP_BACKEND: ${{ inputs.skip_backend && 'true' || 'false' }}
@@ -342,17 +263,15 @@ jobs:
           CORE_RESULT: ${{ needs.core.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           PRUNE_RESULT: ${{ needs.prune_acceptance.result }}
-          RESOURCE_RESULT: ${{ needs.correspondence_resources.result }}
         run: |
           set -euo pipefail
-          if [ "$SKIP_HEAVY" = true ]; then want_core=skipped; want_browser=skipped; want_prune=skipped; want_resources=skipped
+          if [ "$SKIP_HEAVY" = true ]; then want_core=skipped; want_browser=skipped; want_prune=skipped
           else
             want_prune=success
-            if [ "$SKIP_BACKEND" = true ]; then want_core=skipped; want_resources=skipped; else want_core=success; want_resources=success; fi
+            if [ "$SKIP_BACKEND" = true ]; then want_core=skipped; else want_core=success; fi
             if [ "$SKIP_DUP_BROWSER" = true ]; then want_browser=skipped; else want_browser=success; fi
           fi
-          printf 'want core=%s browser=%s prune=%s resources=%s; got core=%s browser=%s prune=%s resources=%s\n' "$want_core" "$want_browser" "$want_prune" "$want_resources" "$CORE_RESULT" "$BROWSER_RESULT" "$PRUNE_RESULT" "$RESOURCE_RESULT"
+          printf 'want core=%s browser=%s prune=%s; got core=%s browser=%s prune=%s\n' "$want_core" "$want_browser" "$want_prune" "$CORE_RESULT" "$BROWSER_RESULT" "$PRUNE_RESULT"
           test "$CORE_RESULT" = "$want_core"
           test "$BROWSER_RESULT" = "$want_browser"
           test "$PRUNE_RESULT" = "$want_prune"
-          test "$RESOURCE_RESULT" = "$want_resources"

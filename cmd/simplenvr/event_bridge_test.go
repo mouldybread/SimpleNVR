@@ -168,8 +168,8 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 			if len(job.preFiles) != tc.inputs || len(job.recovery.Inputs) != tc.inputs || job.recovery.PinnedCount != tc.inputs || job.recovery.State != "published" {
 				t.Fatalf("inputs=%d manifest=%d pinned=%d state=%s, want %d published", len(job.preFiles), len(job.recovery.Inputs), job.recovery.PinnedCount, job.recovery.State, tc.inputs)
 			}
-			if !job.execution.selection.coarseTimelineCoherent() {
-				t.Error("evidence no longer describes one unbroken segment sequence")
+			if s := job.timing.segmentClockSummary(); s.inputs != tc.inputs || s.observed != tc.inputs || s.sequenceBreaks+s.sessionChanges+s.declaredGaps+s.declaredOverlaps != 0 {
+				t.Errorf("the selection no longer describes one unbroken segment sequence: %+v", s)
 			}
 			if data, err := json.Marshal(job.recovery); err != nil {
 				t.Fatal(err)
@@ -281,7 +281,7 @@ func TestBridgeMatchIsExactAndUnique(t *testing.T) {
 
 func TestBridgeSegmentsSurvivePruningOnlyWhileNeeded(t *testing.T) {
 	bm, job := selectionTimingJob(t)
-	selected := job.execution.selection.selectedAt
+	selected := job.timing.selectedAt
 	clock := segmentClockSession{id: "hold", startReturned: selected.Add(-time.Minute)}
 	add := func(name string, received time.Time) string {
 		path := filepath.Join(bm.camera.RecordDir, name)
@@ -311,7 +311,7 @@ func TestBridgeSegmentsSurvivePruningOnlyWhileNeeded(t *testing.T) {
 // segment arrives, and does not start when no segmenter could deliver it.
 func TestBridgeWaitsForTheOpenSegmentOnly(t *testing.T) {
 	bm, job := selectionTimingJob(t)
-	s := job.execution.selection
+	s := job.timing
 	s.runReturned = time.Now()
 	s.duration = 1
 	begin := time.Now()

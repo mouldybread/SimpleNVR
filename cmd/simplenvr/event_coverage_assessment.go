@@ -78,12 +78,12 @@ func declaredPrebufferGaps(start, end time.Time, inputs []eventRecoveryInput) ([
 // Legacy/no-selection jobs retain their old JSON shape. Refused bindings lose
 // diagnostic credit rather than modifying publication or inventing coverage.
 func snapshotEventCoverage(job *bufferEvent) *eventCoverageAssessment {
-	if job==nil || job.recovery==nil || job.execution==nil || job.execution.selection==nil {return nil}
-	m,p:=job.recovery,job.execution;t:=p.selection
+	if job==nil || job.recovery==nil || job.timing==nil {return nil}
+	m,t:=job.recovery,job.timing
 	a:=&eventCoverageAssessment{Version:1,Status:"unknown",ObservationPoint:"completed_segment_notification_receipt",
 		RequestedStart:m.RequestedStart,RequestedEnd:m.RequestedEnd,DeclaredPrebufferGaps:make([]eventCoverageGap,0),
 		Segments:eventCoverageSegments{Inputs:len(m.Inputs),Missing:len(m.Inputs)},CaptureRunState:"unavailable",Unknowns:eventCoverageUnknowns()}
-	if !p.bound(p.bm,job) || !t.requestedStart.Equal(m.RequestedStart) || !m.RequestedEnd.Equal(m.RequestedStart.Add(time.Duration(t.duration)*time.Second)) || len(m.Inputs)!=len(t.inputs) {return a}
+	if !t.bound(t.bm,job) || !t.requestedStart.Equal(m.RequestedStart) || !m.RequestedEnd.Equal(m.RequestedStart.Add(time.Duration(t.duration)*time.Second)) || len(m.Inputs)!=len(t.inputs) {return a}
 	for i,input:=range t.inputs {
 		if m.Inputs[i].Name!=fmt.Sprintf("pre_%03d.mp4",i) || !m.Inputs[i].Start.Equal(input.declaredStart) || !m.Inputs[i].End.Equal(input.declaredEnd) {return a}
 	}

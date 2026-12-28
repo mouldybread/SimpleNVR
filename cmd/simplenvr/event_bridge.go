@@ -51,8 +51,9 @@ type eventJoin struct {
 	inpoint  float64
 }
 
-// eventConcatPlan is the only place that formats concat.txt. The recorded plan
-// evidence compares the written file with the same function.
+const maxEventConcatPlanBytes = maxRecoveryManifestBytes
+
+// eventConcatPlan is the only place that formats concat.txt.
 func eventConcatPlan(names []string, capture string, join *eventJoin) (string, error) {
 	var list strings.Builder
 	for i, name := range append(append([]string(nil), names...), capture) {
@@ -299,7 +300,7 @@ func newEventJoin(input int, media bridgeMedia, packet int, capture bridgeMedia)
 // failure leaves the clip as it would be without a bridge.
 func (bm *BufferManager) bridgeEventGap(job *bufferEvent, eventFile string) {
 	defer bm.releaseBridge(job)
-	if job.inventory == nil || job.execution == nil || !job.execution.bound(bm, job) || !job.execution.selection.captureComplete() {
+	if job.inventory == nil || !job.timing.bound(bm, job) || !job.timing.captureComplete() {
 		return
 	}
 	if err := bm.tryBridgeEventGap(bm.ctx, job, eventFile); err != nil && bm.ctx.Err() == nil {
@@ -308,7 +309,7 @@ func (bm *BufferManager) bridgeEventGap(job *bufferEvent, eventFile string) {
 }
 
 func (bm *BufferManager) tryBridgeEventGap(ctx context.Context, job *bufferEvent, eventFile string) error {
-	t := job.execution.selection
+	t := job.timing
 	capture, err := probeBridgeMedia(ctx, eventFile, bridgeMatchFrames)
 	if err != nil {
 		return err
@@ -364,7 +365,7 @@ func (bm *BufferManager) tryBridgeEventGap(ctx context.Context, job *bufferEvent
 // together, so later checks see one consistent list. The next checkpoint
 // ("assembling") persists it.
 func (job *bufferEvent) pinBridgeSegment(parent context.Context, s bridgeSegment) error {
-	t := job.execution.selection
+	t := job.timing
 	if len(job.preFiles) >= maxRecoveryInputs {
 		return errEventBridge
 	}
@@ -387,7 +388,5 @@ func (job *bufferEvent) pinBridgeSegment(parent context.Context, s bridgeSegment
 	job.preFiles = append(job.preFiles, staged)
 	job.recovery.Inputs = append(job.recovery.Inputs, eventRecoveryInput{Name: name, Start: s.segment.StartTime.UTC(), End: s.segment.EndTime.UTC()})
 	t.inputs = append(t.inputs, eventSelectedInputTiming{source: s.segment.FilePath, staged: staged, declaredStart: s.segment.StartTime, declaredEnd: s.segment.EndTime, file: entry.file, identity: entry.identity, segmentClock: s.clock.freeze(s.segment, entry.identity)})
-	t.bridged++
-	t.bridgedAt = time.Now()
 	return nil
 }

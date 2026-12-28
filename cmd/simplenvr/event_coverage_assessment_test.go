@@ -26,13 +26,12 @@ func TestCoverageDeclaredUnionClipsAndMergesWithoutReordering(t *testing.T) {
 }
 
 func TestCoverageSnapshotUsesFrozenProductionSelectionAndNotRunDuration(t *testing.T) {
-	bm,job:=selectionTimingJob(t);p:=job.execution;s:=p.selection
+	bm,job:=selectionTimingJob(t);s:=job.timing
 	a:=snapshotEventCoverage(job)
 	if a==nil || !a.SelectionBound || !a.DeclaredPrebufferAssessed || a.Complete || a.Status!="unknown" || a.Segments.Missing!=len(job.preFiles) {t.Fatal(a)}
 	before,_:=json.Marshal(a.DeclaredPrebufferGaps)
-	p.beginCapture(bm,job)
-	p.observeCaptureRunStarted(bm,job,s.pinnedAt.Add(time.Second))
-	p.observeCaptureRunReturned(bm,job,s.pinnedAt.Add(2*time.Hour),nil,nil)
+	s.startRun(s.pinnedAt.Add(time.Second))
+	s.finishRun(s.pinnedAt.Add(2*time.Hour),nil,nil)
 	a=snapshotEventCoverage(job)
 	after,_:=json.Marshal(a.DeclaredPrebufferGaps)
 	if a.CaptureRunState!="succeeded" || a.CaptureRunEntered==nil || a.CaptureRunReturned==nil || !bytes.Equal(before,after) || a.Complete {t.Fatal("Run lifetime was treated as media coverage",a)}
