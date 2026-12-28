@@ -207,6 +207,7 @@ func TestConcatPlanReadsBackExactly(t *testing.T) {
 		{input: 1, cut: true, outpoint: 3.9995, duration: 4, trim: true, inpoint: 0.733},
 		{input: 0, duration: 3.867, trim: true, inpoint: 0.6},
 		{input: -1, trim: true, inpoint: 0.6},
+		{noCapture: true},
 	} {
 		plan, err := eventConcatPlan(names, "event.mp4", join)
 		if err != nil {
