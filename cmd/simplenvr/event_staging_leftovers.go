@@ -328,6 +328,9 @@ func parseEventConcatPlan(plan string, names []string, capture string) (*eventJo
 	}
 	if join.input < 0 && !join.trim {
 		join = nil
+		if file == len(names)-1 {
+			join = &eventJoin{noCapture: true}
+		}
 	}
 	if again, err := eventConcatPlan(names, capture, join); err != nil || again != plan {
 		return nil, errLeftoverUnclear

@@ -77,6 +77,7 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 		bframes          int
 		audio, audioLead bool
 		none             bool // no segment had closed at the trigger
+		noVideo          bool // the event ends before a keyframe; the segments cover it and 6 s more
 		inputs           int
 	}{
 		{name: "middle of the open segment", start: 8, inputs: 2},
@@ -89,6 +90,9 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 		{name: "two segments later", start: 12, inputs: 3},
 		{name: "replayed frames from a closed segment", start: 4, inputs: 1},
 		{name: "no closed segment at the trigger", start: 4, none: true, inputs: 1},
+		{name: "empty capture", start: 12, noVideo: true, inputs: 3},
+		{name: "capture with sound only", start: 12, noVideo: true, audio: true, inputs: 3},
+		{name: "empty capture, B-frames, no closed segment", start: 12, noVideo: true, none: true, bframes: 2, inputs: 3},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,7 +108,11 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 			// A tiny offset past the keyframe avoids seeking to the one before it.
 			at := strconv.FormatFloat(float64(tc.start)+0.001, 'f', 3, 64)
 			length := strconv.Itoa(seconds)
-			if tc.audioLead {
+			if tc.noVideo && tc.audio {
+				bridgeFFmpeg(t, ffmpeg, "-ss", at, "-i", source, "-vn", "-c", "copy", "-t", length, capture)
+			} else if tc.noVideo {
+				bridgeFFmpeg(t, ffmpeg, "-i", source, "-ss", "100", "-c", "copy", capture)
+			} else if tc.audioLead {
 				lead := strconv.FormatFloat(float64(tc.start)-0.7, 'f', 3, 64)
 				bridgeFFmpeg(t, ffmpeg, "-itsoffset", "0.7", "-ss", at, "-i", source, "-ss", lead, "-i", source, "-map", "0:v", "-map", "1:a", "-c", "copy", "-t", length+".7", capture)
 			} else {
@@ -162,7 +170,11 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 				closed = now.Add(-5 * time.Second)
 			}
 			register(1, closed)
-			register(2, time.Now())
+			ended := time.Now()
+			if tc.noVideo {
+				ended = now.Add((seconds + 2) * time.Second)
+			}
+			register(2, ended)
 			bm.handleEvent(job)
 
 			if len(job.preFiles) != tc.inputs || len(job.recovery.Inputs) != tc.inputs || job.recovery.PinnedCount != tc.inputs || job.recovery.State != "published" {
@@ -184,6 +196,13 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 				t.Fatalf("published clips %v: %v", clips, err)
 			}
 			clip := clips[0]
+			end := now.Add(seconds * time.Second)
+			if tc.noVideo {
+				end = now.Add(10 * time.Second)
+			}
+			if stamp, err := parseStampedName(filepath.Base(clip)); err != nil || stamp.End.Before(end) || stamp.End.Sub(end) > time.Second {
+				t.Errorf("clip %s should end at %v: %v", clip, end, err)
+			}
 			want, got := bridgePictures(t, ffmpeg, source), bridgePictures(t, ffmpeg, clip)
 			frames := (tc.start + seconds) * fps
 			if len(got) < frames-3 || len(got) > frames+3 {
@@ -350,5 +369,43 @@ func TestBridgeWaitsForTheOpenSegmentOnly(t *testing.T) {
 	time.AfterFunc(300*time.Millisecond, func() { add("open.mp4", 600*time.Millisecond) })
 	if got := bm.waitForBridge(context.Background(), s, 0.5); len(got) != 2 || filepath.Base(got[1].segment.FilePath) != "open.mp4" {
 		t.Fatalf("got %d segments", len(got))
+	}
+}
+
+// Without a segment that closed after the event, a clip must not count as
+// complete. The footage is in no other clip unless a newer event is waiting too.
+func TestEventWithoutVideoWaitsForItsOwnFootage(t *testing.T) {
+	bm, job := selectionTimingJob(t)
+	s := job.timing
+	s.duration = 1
+	add := func(name string, closed time.Time) {
+		path := filepath.Join(bm.camera.RecordDir, name)
+		if err := os.WriteFile(path, []byte(strings.Repeat("p", 2048)), 0600); err != nil {
+			t.Error(err)
+		}
+		clock := segmentClockSession{id: name, startReturned: closed.Add(-time.Minute)}
+		bm.registerCompletedObserved(path, closed.Add(-time.Second), closed, clock.notice(closed))
+	}
+	add("during.mp4", s.selectedAt.Add(500*time.Millisecond))
+	if got, covered := bm.waitForEventSegments(context.Background(), s); covered || len(got) != 1 {
+		t.Fatalf("a segment from the middle of the event covers it: %d %v", len(got), covered)
+	}
+	bm.segmenting.Store(true)
+	for len(bm.slots) < cap(bm.slots) {
+		bm.slots <- struct{}{}
+	}
+	newer := &bufferEvent{}
+	bm.holdBridge(newer, s.selectedAt.Add(time.Second))
+	begin := time.Now()
+	if _, covered := bm.waitForEventSegments(context.Background(), s); covered || time.Since(begin) > time.Second {
+		t.Fatal("kept the last place although a newer event has the footage")
+	}
+	bm.releaseBridge(newer)
+	time.AfterFunc(300*time.Millisecond, func() { add("after.mp4", s.selectedAt.Add(3*time.Second)) })
+	if got, covered := bm.waitForEventSegments(context.Background(), s); !covered || len(got) != 2 {
+		t.Fatalf("gave up its only footage: %d %v", len(got), covered)
+	}
+	for len(bm.slots) > 1 {
+		<-bm.slots
 	}
 }
