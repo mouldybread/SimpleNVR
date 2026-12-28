@@ -17,7 +17,8 @@ import (
 // Earlier versions kept every event's working files, and a stop between
 // publication and cleanup still leaves a set behind. This pass runs once after
 // each start and gives those sets the check a new event gets: a set is deleted
-// only if its published clip still exists and contains all of its footage.
+// if its published clip contains all of its footage. If the clip is gone, it was
+// removed by age, by the disk limit or by the user, and the set follows it.
 
 const (
 	eventLeftoverDelay = 30 * time.Second // let the recorders start first
@@ -26,7 +27,6 @@ const (
 
 var (
 	errLeftoverUnpublished = errors.New("no complete clip was published")
-	errLeftoverClipGone    = errors.New("the published clip no longer exists")
 	errLeftoverUnclear     = errors.New("the folder could not be verified")
 )
 
@@ -71,10 +71,10 @@ func cleanEventLeftovers(ctx context.Context, n *NVR, cameras []eventLeftovers, 
 		return
 	}
 	for _, c := range cameras {
-		var deleted, unpublished, clipGone, incomplete, unclear int
+		var deleted, clipGone, unpublished, incomplete, unclear int
 		var freed int64
 		for _, set := range c.sets {
-			size, err := cleanEventLeftover(ctx, n, c, set)
+			size, gone, err := cleanEventLeftover(ctx, n, c, set)
 			if ctx.Err() != nil {
 				return
 			}
@@ -82,10 +82,11 @@ func cleanEventLeftovers(ctx context.Context, n *NVR, cameras []eventLeftovers, 
 			case err == nil:
 				deleted++
 				freed += size
+				if gone {
+					clipGone++
+				}
 			case errors.Is(err, errLeftoverUnpublished):
 				unpublished++
-			case errors.Is(err, errLeftoverClipGone):
-				clipGone++
 			case errors.Is(err, errEventClipIncomplete), errors.Is(err, errEventNoVideo):
 				incomplete++
 			default:
@@ -96,38 +97,33 @@ func cleanEventLeftovers(ctx context.Context, n *NVR, cameras []eventLeftovers, 
 				return
 			}
 		}
-		log.Printf("Old event working files for camera %s: deleted %d (%.1f MB freed); kept %d without a complete clip, %d whose clip no longer exists, %d whose clip lacks footage, %d that could not be verified",
-			c.id, deleted, float64(freed)/1e6, unpublished, clipGone, incomplete, unclear)
+		log.Printf("Old event working files for camera %s: deleted %d (%.1f MB freed), %d of them because their clip was already deleted; kept %d without a complete clip, %d whose clip lacks footage, %d that could not be verified",
+			c.id, deleted, float64(freed)/1e6, clipGone, unpublished, incomplete, unclear)
 	}
 }
 
-// cleanEventLeftover returns the bytes that no other name still refers to. No
-// lease is held during the comparison; the pinned files and the clip are checked
-// again before every deletion.
-func cleanEventLeftover(ctx context.Context, n *NVR, c eventLeftovers, set string) (freed int64, result error) {
+// cleanEventLeftover returns the bytes that no other name still refers to, and
+// whether the clip was already gone. No lease is held during the comparison; the
+// pinned files and the clip are checked again before every deletion.
+func cleanEventLeftover(ctx context.Context, n *NVR, c eventLeftovers, set string) (freed int64, gone bool, result error) {
 	dir := filepath.Join(c.dir, "temp", set)
 	inventory, output, m, err := pinEventLeftover(ctx, c, dir)
 	defer func() {
 		result = errors.Join(result, inventory.Close(), output.Close())
 	}()
 	if err != nil {
-		return 0, err
+		return 0, gone, err
 	}
-	files := make([]string, len(m.Inputs))
-	for i, input := range m.Inputs {
-		files[i] = filepath.Join(dir, input.Name)
-	}
-	join, err := readLeftoverJoin(ctx, inventory, files)
-	if err != nil {
-		return 0, err
-	}
-	if err := checkEventClipComplete(ctx, files, join, filepath.Join(dir, m.CaptureName), output.path); err != nil {
-		return 0, err
+	gone = output == nil
+	if !gone {
+		if err := compareLeftover(ctx, inventory, m, dir, output.path); err != nil {
+			return 0, false, err
+		}
 	}
 	for _, entry := range inventory.entries {
 		var stat unix.Stat_t
 		if err := unix.Fstat(int(entry.file.Fd()), &stat); err != nil {
-			return 0, err
+			return 0, gone, err
 		}
 		if stat.Nlink == 1 {
 			freed += stat.Size
@@ -138,7 +134,7 @@ func cleanEventLeftover(ctx context.Context, n *NVR, c eventLeftovers, set strin
 	defer cancel()
 	lease, err := recordingMediaOwnership.acquire(ctx)
 	if err != nil {
-		return 0, err
+		return 0, gone, err
 	}
 	defer lease.release()
 	guard := func() error {
@@ -148,16 +144,51 @@ func cleanEventLeftover(ctx context.Context, n *NVR, c eventLeftovers, set strin
 		if !current {
 			return errLeftoverUnclear
 		}
+		if gone {
+			return leftoverClipAbsent(c, m)
+		}
 		return output.check(releaseCtx, lease)
 	}
 	released, err := releaseOwnedStagingLeased(releaseCtx, lease, inventory, guard)
 	if err == nil && !released.Complete {
 		err = errLeftoverUnclear
 	}
-	return freed, err
+	return freed, gone, err
+}
+
+func compareLeftover(ctx context.Context, inventory *ownedStagingInventory, m *eventRecoveryManifest, dir, clip string) error {
+	files := make([]string, len(m.Inputs))
+	for i, input := range m.Inputs {
+		files[i] = filepath.Join(dir, input.Name)
+	}
+	join, err := readLeftoverJoin(ctx, inventory, files)
+	if err != nil {
+		return err
+	}
+	return checkEventClipComplete(ctx, files, join, filepath.Join(dir, m.CaptureName), clip)
+}
+
+// leftoverClipPaths lists every place where a published clip can be.
+func leftoverClipPaths(c eventLeftovers, m *eventRecoveryManifest) []string {
+	paths := []string{filepath.Join(c.dir, m.OutputPublished)}
+	if stamp, err := parseStampedName(m.OutputPublished); err == nil {
+		paths = append(paths, filepath.Join(c.dir, stampedDayName(stamp.Start), m.OutputPublished))
+	}
+	return paths
+}
+
+// leftoverClipAbsent accepts only a definite "does not exist" for every place.
+func leftoverClipAbsent(c eventLeftovers, m *eventRecoveryManifest) error {
+	for _, path := range leftoverClipPaths(c, m) {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(errLeftoverUnclear, err)
+		}
+	}
+	return nil
 }
 
 // pinEventLeftover opens exactly the files that the manifest names, and the clip.
+// A nil output without an error means that the clip is gone.
 // The deletion engine refuses a folder with anything else in it.
 func pinEventLeftover(parent context.Context, c eventLeftovers, dir string) (inventory *ownedStagingInventory, output *eventPublishedOutput, m *eventRecoveryManifest, err error) {
 	ctx, cancel := context.WithTimeout(parent, recordingFinalizeGrace)
@@ -183,12 +214,15 @@ func pinEventLeftover(parent context.Context, c eventLeftovers, dir string) (inv
 	if m.State != "published" || m.Partial {
 		return inventory, nil, m, errLeftoverUnpublished
 	}
-	clip := filepath.Join(c.dir, m.OutputPublished)
-	if stamp, err := parseStampedName(m.OutputPublished); err == nil {
-		clip = filepath.Join(c.dir, stampedDayName(stamp.Start), m.OutputPublished)
-	}
-	if output, err = pinLeftoverClip(ctx, lease, clip); err != nil {
-		return inventory, nil, m, err
+	if leftoverClipAbsent(c, m) != nil {
+		for _, clip := range leftoverClipPaths(c, m) {
+			if output, err = pinLeftoverClip(ctx, lease, clip); !errors.Is(err, os.ErrNotExist) {
+				break
+			}
+		}
+		if err != nil {
+			return inventory, nil, m, err
+		}
 	}
 	names := []string{ownedCheckpointName, m.CaptureName, "concat.txt"}
 	for _, input := range m.Inputs {
@@ -221,17 +255,11 @@ func rememberLeftover(ctx context.Context, lease *mediaMutationLease, inventory 
 
 func pinLeftoverClip(ctx context.Context, lease *mediaMutationLease, path string) (output *eventPublishedOutput, result error) {
 	directory, err := os.OpenFile(filepath.Dir(path), os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errLeftoverClipGone
-	}
 	if err != nil {
 		return nil, err
 	}
 	defer directory.Close()
 	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errLeftoverClipGone
-	}
 	if err != nil {
 		return nil, err
 	}
