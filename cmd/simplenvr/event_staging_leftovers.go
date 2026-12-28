@@ -18,7 +18,8 @@ import (
 // publication and cleanup still leaves a set behind. This pass runs once after
 // each start and gives those sets the check a new event gets: a set is deleted
 // if its published clip contains all of its footage. If the clip is gone, it was
-// removed by age, by the disk limit or by the user, and the set follows it.
+// removed by age, by the disk limit or by the user, and the set follows it. A set
+// whose event never got a clip is published as a partial clip.
 
 const (
 	eventLeftoverDelay = 30 * time.Second // let the recorders start first
@@ -27,6 +28,7 @@ const (
 
 var (
 	errLeftoverUnpublished = errors.New("no complete clip was published")
+	errLeftoverPublished   = errors.New("the interrupted event is now published as a partial clip")
 	errLeftoverUnclear     = errors.New("the folder could not be verified")
 )
 
@@ -71,10 +73,17 @@ func cleanEventLeftovers(ctx context.Context, n *NVR, cameras []eventLeftovers, 
 		return
 	}
 	for _, c := range cameras {
-		var deleted, clipGone, unpublished, incomplete, unclear int
+		var deleted, clipGone, published, unpublished, incomplete, unclear int
 		var freed int64
 		for _, set := range c.sets {
 			size, gone, err := cleanEventLeftover(ctx, n, c, set)
+			if errors.Is(err, errLeftoverUnpublished) {
+				if done, failed := recoverInterruptedEvent(ctx, n, c, set); done {
+					err = errLeftoverPublished
+				} else if failed != nil {
+					err = failed
+				}
+			}
 			if ctx.Err() != nil {
 				return
 			}
@@ -85,6 +94,8 @@ func cleanEventLeftovers(ctx context.Context, n *NVR, cameras []eventLeftovers, 
 				if gone {
 					clipGone++
 				}
+			case errors.Is(err, errLeftoverPublished):
+				published++
 			case errors.Is(err, errLeftoverUnpublished):
 				unpublished++
 			case errors.Is(err, errEventClipIncomplete), errors.Is(err, errEventNoVideo):
@@ -97,8 +108,8 @@ func cleanEventLeftovers(ctx context.Context, n *NVR, cameras []eventLeftovers, 
 				return
 			}
 		}
-		log.Printf("Old event working files for camera %s: deleted %d (%.1f MB freed), %d of them because their clip was already deleted; kept %d without a complete clip, %d whose clip lacks footage, %d that could not be verified",
-			c.id, deleted, float64(freed)/1e6, clipGone, unpublished, incomplete, unclear)
+		log.Printf("Old event working files for camera %s: deleted %d (%.1f MB freed), %d of them because their clip was already deleted; published %d interrupted events as partial clips; kept %d without a complete clip, %d whose clip lacks footage, %d that could not be verified",
+			c.id, deleted, float64(freed)/1e6, clipGone, published, unpublished, incomplete, unclear)
 	}
 }
 

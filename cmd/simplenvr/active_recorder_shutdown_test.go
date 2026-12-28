@@ -166,7 +166,8 @@ func TestActiveRecordersAndExportJoinBeforeFullHTTPShutdownPersistence(t *testin
  assertActiveRecorderPartial(t,continuous.RecordDir)
  dirs,err:=filepath.Glob(filepath.Join(eventCamera.RecordDir,"temp","event-*"));if err!=nil || len(dirs)!=1 {t.Fatal("active event staging lost",dirs,err)}
  m:=readRecoveryTest(t,dirs[0])
- if m.EventID!="active-shutdown" || m.State!="capture_failed" || m.FailureCode!="process_failed_or_canceled" || m.PinnedCount<1 || m.OutputPublished!="" {t.Fatalf("unexpected interrupted acquisition checkpoint: %+v",m)}
+ if m.EventID!="active-shutdown" || m.State!="published" || !m.Partial || m.FailureCode!="" || m.PinnedCount<1 {t.Fatalf("unexpected interrupted acquisition checkpoint: %+v",m)}
+ assertActiveRecorderPartial(t,eventCamera.RecordDir)
  if info,err:=os.Stat(filepath.Join(dirs[0],"event.mp4"));err!=nil || info.Size()<=1024 {t.Fatal("interrupted capture evidence lost",err)}
  pins,err:=filepath.Glob(filepath.Join(dirs[0],"pre_*.mp4"));if err!=nil {t.Fatal(err)}
  seedRetained:=false

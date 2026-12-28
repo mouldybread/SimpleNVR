@@ -82,11 +82,12 @@ func TestOldEventWorkingFilesAreDeletedOnlyWithACompleteClip(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name     string
-		change   func(t *testing.T, n *NVR, set, clip string)
-		deleted  bool
-		clipGone bool // from its usual place
-		logged   string
+		name      string
+		change    func(t *testing.T, n *NVR, set, clip string)
+		deleted   bool
+		clipGone  bool // from its usual place
+		recovered bool
+		logged    string
 	}{
 		{name: "complete clip", deleted: true, logged: "deleted 1 "},
 		{name: "clip deleted", deleted: true, clipGone: true, logged: "1 of them because their clip was already deleted", change: func(t *testing.T, _ *NVR, _, clip string) { must(t, os.Remove(clip)) }},
@@ -95,7 +96,7 @@ func TestOldEventWorkingFilesAreDeletedOnlyWithACompleteClip(t *testing.T) {
 			must(t, os.Remove(clip))
 			must(t, os.WriteFile(filepath.Join(set, "note.txt"), []byte("not ours"), 0600))
 		}},
-		{name: "clip deleted but publication unfinished", logged: "kept 1 without a complete clip", change: func(t *testing.T, n *NVR, set, clip string) {
+		{name: "clip deleted but publication unfinished", recovered: true, logged: "published 1 interrupted events", change: func(t *testing.T, n *NVR, set, clip string) {
 			must(t, os.Remove(clip))
 			replaceIn(`"state":"published"`, `"state":"publishing"`)(t, n, set, clip)
 		}},
@@ -158,6 +159,9 @@ func TestOldEventWorkingFilesAreDeletedOnlyWithACompleteClip(t *testing.T) {
 				}
 			} else if err != nil || len(after) != len(before) {
 				t.Fatalf("%d of %d files remain: %v", len(after), len(before), err)
+			}
+			if clips, _ := filepath.Glob(filepath.Join(filepath.Dir(clip), "*_partial.mp4")); (len(clips) == 1) != tc.recovered {
+				t.Fatalf("partial clips: %v", clips)
 			}
 			if len(recordingMediaOwnership.token) != 0 {
 				t.Fatal("media lease kept")

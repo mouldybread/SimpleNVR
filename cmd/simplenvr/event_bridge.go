@@ -29,7 +29,8 @@ const (
 	bridgeHoldBefore  = 2 * segmentSize  // a segment can close just before the selection and register after it
 	bridgeHoldAfter   = 45 * time.Second // covers a slow connection plus a long keyframe interval
 	bridgeWait        = 15 * time.Second // for short captures that end before the segment closes
-	bridgeStreamSkew  = time.Second      // the two connections do not deliver a frame at the same moment
+	bridgeConnect     = 10 * time.Second
+	bridgeStreamSkew  = time.Second // the two connections do not deliver a frame at the same moment
 	bridgeWaitCheck   = 250 * time.Millisecond
 	bridgeProbeBudget = 10 * time.Second
 	bridgeMatchFrames = 8
@@ -155,7 +156,15 @@ func (bm *BufferManager) bridgeCandidates(t *eventSelectionTiming) []bridgeSegme
 // its duration counts from there, but video starts at the next keyframe, which
 // can be seconds later. firstFrame is that frame's time on the capture's clock.
 func (bm *BufferManager) waitForBridge(ctx context.Context, t *eventSelectionTiming, firstFrame float64) []bridgeSegment {
-	started := t.runReturned.Add(-time.Duration(t.duration)*time.Second + time.Duration(firstFrame*float64(time.Second)) + bridgeStreamSkew)
+	began := t.runReturned.Add(-time.Duration(t.duration) * time.Second)
+	if !t.captureComplete() {
+		// An interrupted capture was shorter. Allow for a slow connection instead.
+		began = t.runReturned
+		if latest := t.runEntered.Add(bridgeConnect); began.After(latest) {
+			began = latest
+		}
+	}
+	started := began.Add(time.Duration(firstFrame*float64(time.Second)) + bridgeStreamSkew)
 	// A complete join is not worth refusing the next event for.
 	segments, _ := bm.waitForSegment(ctx, t, started, time.Now().Add(bridgeWait), bm.slotsFull)
 	return segments

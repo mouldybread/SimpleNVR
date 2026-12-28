@@ -24,10 +24,19 @@ A typical declared lead-in is about 25 to 30 s, and `partial` is the normal stat
 The segment that was still being written at the trigger is added to the clip after the capture ends, so the clip usually has more footage before the trigger than `lead_in` declares. The capture's first video frames are looked up in that segment by content, and the segment is cut exactly there. The clip then has no gap and no repeated footage at the join.
 
 - A short event can be published up to 15 s later than before, because its clip waits for that segment to close. If many short events follow each other, the wait ends early so that the next event is never refused because of it.
-- Stopping the recorder during that wait leaves the clip unpublished, as stopping during the capture does. Its files are kept in the event's `temp` folder.
+- Stopping the recorder during that wait ends it. The clip is then published from what there is, see [interrupted events](#interrupted-events).
 - Segments that closed up to 45 s after the trigger stay in the prebuffer until the event's clip is assembled.
 - If the frames are not found, or are found more than once (a completely still, synthetic picture), the clip is assembled without that segment and can skip a few seconds at the join, as in earlier versions. The log then has a line that starts with `Event clip for camera`.
 - An event shorter than the camera's keyframe interval can end before its capture gets any video. Its clip is then made only of prebuffer segments, up to the first one that closes after the event, so the footage of the event is in it. The clip runs on to that keyframe and is published after it, at most 45 s after the trigger. If no such segment arrives (the camera disconnected, the recorder stopped, or a newer event needs the place and has the same footage in its own prebuffer), the clip holds the segments there are and the working files are kept.
+
+## Interrupted events
+
+If the camera drops or the recorder stops during a capture, the event is published as a partial clip (`_partial` in its name). The clip has the prebuffer, the capture up to the interruption if FFmpeg could close it, and otherwise the prebuffer segments that closed up to 45 s after the trigger. If those segments cover the whole event, the clip is a normal one. The times in the name of a partial clip follow the footage in it, not the requested duration. The event's working files are kept until the camera's retention deletes them.
+
+- If the camera ends the stream cleanly, FFmpeg finishes the capture without an error. The clip then has all the footage there is, but it has a normal name with the requested duration.
+- A stopping recorder spends at most 15 s on this. What it cannot finish is published after the next start.
+- After a crash, a power loss or a killed container, the event is published once, about 30 s after the next start. A capture that FFmpeg could not close is unreadable, so this clip usually ends at the trigger.
+- A pending follow-on clip is dropped when the capture before it is interrupted.
 
 ## Limits
 

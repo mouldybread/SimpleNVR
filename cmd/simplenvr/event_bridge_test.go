@@ -331,7 +331,7 @@ func TestBridgeSegmentsSurvivePruningOnlyWhileNeeded(t *testing.T) {
 func TestBridgeWaitsForTheOpenSegmentOnly(t *testing.T) {
 	bm, job := selectionTimingJob(t)
 	s := job.timing
-	s.runReturned = time.Now()
+	s.runEntered, s.runReturned, s.runStage = s.pinnedAt, time.Now(), eventCaptureRunSucceeded
 	s.duration = 1
 	begin := time.Now()
 	if got := bm.waitForBridge(context.Background(), s, 0.5); len(got) != 0 || time.Since(begin) > time.Second {
