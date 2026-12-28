@@ -53,7 +53,7 @@ Versions are pinned in `go.mod` and `go.sum`. CI and the Docker build use `GOFLA
 | `NVR_EXPORT_SCRATCH_DIR` | Folder for prepared exports. Without it, exports are unavailable. |
 | `NVR_EXPORT_MAX_BYTES`, `NVR_EXPORT_TOTAL_BYTES`, `NVR_EXPORT_MAX_JOBS`, `NVR_EXPORT_MAX_QUEUED`, `NVR_EXPORT_PARALLEL`, `NVR_EXPORT_TTL`, `NVR_EXPORT_PREPARE_TIMEOUT` | Export limits. See [large exports](LARGE_MEDIA_EXPORTS.md). |
 | `NVR_EXPORT_COPY_MAX_EXTENSION` | Farthest a Copy export may move a cut to reach a safe keyframe, per end. A Go duration from `1s` to `10m`. Default `30s`. Anything else stops startup. |
-| `SIMPLENVR_MIN_FREE_BYTES` | Refuse new recording when free space is below this. Off when unset or 0. |
+| `SIMPLENVR_MIN_FREE_BYTES` | Refuse new recording when free space is below this. Off when unset or 0. Cameras refused at startup show the reason in the camera list and are tried again every 30 seconds. |
 | `NVR_AUTH_FILE` | Path of the login file. |
 
 ## Files SimpleNVR writes
@@ -90,7 +90,7 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 
 - Retention cleanup runs every 5 minutes. A recording expires only when its end is before the cutoff. One ending exactly at the cutoff is kept. Day folders newer than the cutoff day are not opened, so a misplaced expired file there is removed later. See [maximum age](RETENTION_MAX_AGE.md) and [retention selection](RETENTION_SELECTION.md).
 - Per-camera Disk Usage adds up published recordings, loose `.mp4` files in the camera folder and `.mp4` files in its recording buffers. It ignores symlinks and other file types. "Unavailable" means the folders could not be fully read or a limit was exceeded. See [disk usage](DISK_USAGE.md).
-- The disk ceiling check runs 5 minutes after startup and every 5 minutes after that. It stops a pass when less than 1 MiB is freed. Events for a pruned day are removed with it. If usage cannot be measured, nothing is pruned and the failure is logged. Only `.mp4` files in day folders are removed. See [filesystem usage](FILESYSTEM_USAGE.md) and [filesystem pruning](FILESYSTEM_PRUNING.md).
+- The disk ceiling check runs 5 minutes after startup and every 5 minutes after that. It pauses after a pass that freed less than 1 MiB, until space rises or as much space has been used again as that pass deleted. Events for a pruned day are removed with it. If usage cannot be measured, nothing is pruned and the failure is logged. Only `.mp4` files in day folders are removed. See [filesystem usage](FILESYSTEM_USAGE.md) and [filesystem pruning](FILESYSTEM_PRUNING.md).
 - Removing a camera is refused if its folder holds anything other than published recordings or empty staging folders.
 
 ## Playback

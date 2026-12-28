@@ -26,7 +26,7 @@ func TestCameraTemplateRecordingStatus(t *testing.T) {
   {"stopped",false,ModeContinuous,continuousRecordingNotice{},"Recording stopped","status-idle",false},
   {"stopped ignores stale failure",false,ModeContinuous,failure,"Recording stopped","status-idle",false},
   {"event enabled unchanged",true,ModeEventBased,continuousRecordingNotice{},"Recording enabled","status-recording",false},
-  {"event ignores continuous failure",true,ModeEventBased,failure,"Recording enabled","status-recording",false},
+  {"event refused at startup",true,ModeEventBased,failure,"Recording failed — retrying","status-failed recording",true},
   {"no recording",false,ModeNoRecording,failure,"Recording stopped","status-idle",false},
  } {t.Run(tc.name,func(t *testing.T){
   view:=map[string]interface{}{

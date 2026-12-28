@@ -15,7 +15,7 @@ Settings and measurement are described in [FILESYSTEM_USAGE.md](FILESYSTEM_USAGE
 
 A pass does nothing unless usage is at or above the trigger level, which is the
 ceiling minus 2 percentage points (78% for the default ceiling of 80%). A pass
-measures usage itself, again after it has the media lease, and does nothing if the
+measures usage itself, again after it has the first media lease, and does nothing if the
 measurement fails. A failed measurement is logged.
 
 ## What a pass removes
@@ -47,14 +47,18 @@ after a single file fails; retention and the other deletion paths do not use eit
 Pruning takes the media lease like retention cleanup, in the same lock order: media
 ownership, then the retention policy lock, then the camera registry. Because the
 lease is exclusive, pruning and retention cleanup never delete at the same time. Camera
-deletion and recovery that already use the lease are serialized the same way.
+deletion and recovery that already use the lease are serialized the same way. Each
+camera takes the lease on its own, so finished recordings can be published between
+cameras.
 
 ## The 1 MiB guard
 
 Available bytes are read right before and right after the deletion. If they rose by
 less than 1 MiB, the pass had no effect (for example, snapshots still hold the space)
 and pruning pauses. It resumes once available bytes are at least 1 MiB above the
-reading taken after that pass. If the reading after a pass fails, the pause baseline
+reading taken after that pass, or once as much space has been used again as that pass
+deleted. On a filesystem that does not free space, pruning therefore removes about as
+much footage as is recorded instead of stopping for good. If the reading after a pass fails, the pause baseline
 is the reading from before it. This stops a filesystem that does not free space from
 being emptied day by day.
 

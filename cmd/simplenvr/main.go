@@ -55,6 +55,7 @@ type Camera struct {
  recordCancel context.CancelFunc
  recordWG sync.WaitGroup
  bufferManager *BufferManager
+ startRefused error // why a camera meant to record has no recorder; guarded by NVR.mu
 }
 
 type Event struct {
@@ -87,8 +88,10 @@ func generateID(_ string,_ time.Time) string {
  return "id_"+hex.EncodeToString(b)
 }
 
-func autoStartRecordings() {
- if err:=nvr.resumeRecordings(runRecordingWorker);err!=nil {log.Printf("Recording restart: %v",err)}
+func autoStartRecordings() error {
+ err:=nvr.resumeRecordings(runRecordingWorker)
+ if err!=nil {log.Printf("Recording restart: %v",err)}
+ return err
 }
 
 func indexHandler(w http.ResponseWriter,r *http.Request) {
@@ -148,7 +151,9 @@ func main() {
  gate.startBackgroundJob(exports.runLifecycle)
  server:=&http.Server{Addr:":443",Handler:gate,ReadHeaderTimeout:10*time.Second,ReadTimeout:30*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:32768}
  leftovers:=listEventLeftovers(nvr) // before any recorder can create a new set
- autoStartRecordings()
+ if autoStartRecordings()!=nil {
+  gate.startBackgroundJob(func(ctx context.Context){retryRefusedRecordings(ctx,func()error{return nvr.resumeRecordings(runRecordingWorker)},waitRefusedRecording)})
+ }
  gate.startBackgroundJob(func(ctx context.Context){cleanEventLeftovers(ctx,nvr,leftovers,eventLeftoverDelay,eventLeftoverPause)})
  gate.startBackgroundJob(func(ctx context.Context){cleanupRoutine(ctx,nvr)})
  gate.startBackgroundJob(recordingFilesystemUsage.Run)

@@ -120,7 +120,7 @@ func openCameraDeleteDirectory(parent int,name string) (*os.File,error) {
 // killed recording, see isStampedTemporaryName), day folders holding only regular stamped files
 // matching the folder's UTC start day, and EMPTY buffer/temp directories are eligible.
 // No recursive traversal/removal or symlink following. Inspection is bounded
-// (8,192 entries per folder, 400 day folders) and completes before the first unlink;
+// (8,192 entries per folder, 4,000 day folders) and completes before the first unlink;
 // late changes may cause partial deletion but never recursive directory destruction.
 func removeCameraDirectory(ctx context.Context,dir string,guard func() error) error {
  return removeCameraDirectoryWithUnlink(ctx,dir,guard,unix.Unlinkat)
@@ -173,7 +173,7 @@ func removeCameraDirectoryWithIO(ctx context.Context,dir string,guard func() err
     if filepath.Ext(entry)!=".mp4" && !isStampedTemporaryName(entry) {return errCameraDeleteBlocked}
    case unix.S_IFDIR:
     if isStampedDayName(entry) {
-     if len(held)>=maxStampedScanDays {return errCameraDeleteBlocked}
+     if len(held)>=maxCameraDayFolders {return errCameraDeleteBlocked}
      file,err:=openCameraDeleteDirectory(int(root.Fd()),entry);if err!=nil {return err}
      day:=&cameraDeleteDay{name:entry,file:file};held=append(held,day)
      if err:=unix.Fstat(int(file.Fd()),&day.id);err!=nil {return err}

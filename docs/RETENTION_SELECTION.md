@@ -37,7 +37,7 @@ to inspect newer folders and apply their original selection semantics.
 ## Bounds and safety
 
 Root enumeration remains necessary. All real day directories, including skipped
-ones, count toward the 400-day limit; root and opened-day processing retain the
+ones, count toward the 4,000-day limit; root and opened-day processing retain the
 8,192-entry limit. Skipped folder contents are not checked against the per-folder
 limit until opened in a later pass. Directory symlinks are not followed.
 Ownership admission, policy/registry/shutdown guards, no-follow descriptors,

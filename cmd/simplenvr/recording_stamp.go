@@ -11,7 +11,8 @@ const (
  stampTimeLayout="20060102_150405"
  stampDayLayout="20060102"
  maxStampedSpan=24*time.Hour
- maxStampedScanDays=400
+ maxStampedScanDays=400 // days one timeline, download or export request may cover
+ maxCameraDayFolders=4000 // day folders one camera may have, about 11 years of daily footage
  minStampedNameLen=37
 )
 var errStampedName=errors.New("recording name has no valid start and end time")

@@ -87,7 +87,7 @@ func TestPublishedEngineDayFolderBounds(t *testing.T) {
   lease:=publishedEngineLease(t);dir:=t.TempDir();calls:=0
   if kind=="days" {
    base:=scanTime("20240101","000000")
-   for i:=0;i<=maxStampedScanDays;i++ {if err:=os.MkdirAll(filepath.Join(dir,stampedDayName(base.AddDate(0,0,i))),0755);err!=nil {t.Fatal(err)}}
+   for i:=0;i<=maxCameraDayFolders;i++ {if err:=os.MkdirAll(filepath.Join(dir,stampedDayName(base.AddDate(0,0,i))),0755);err!=nil {t.Fatal(err)}}
   } else {
    day:=filepath.Join(dir,"20261101");if err:=os.MkdirAll(day,0755);err!=nil {t.Fatal(err)}
    for i:=0;i<=publishedDeletionEntryLimit;i++ {file,err:=os.Create(filepath.Join(day,fmt.Sprintf("%05d.mp4",i)));if err!=nil {t.Fatal(err)};file.Close()}
@@ -142,7 +142,7 @@ func TestCameraDeletionDayFolderBounds(t *testing.T) {
   dir:=filepath.Join(t.TempDir(),"camera");if err:=os.Mkdir(dir,0700);err!=nil {t.Fatal(err)}
   if kind=="days" {
    base:=scanTime("20240101","000000")
-   for i:=0;i<=maxStampedScanDays;i++ {if err:=os.Mkdir(filepath.Join(dir,stampedDayName(base.AddDate(0,0,i))),0700);err!=nil {t.Fatal(err)}}
+   for i:=0;i<=maxCameraDayFolders;i++ {if err:=os.Mkdir(filepath.Join(dir,stampedDayName(base.AddDate(0,0,i))),0700);err!=nil {t.Fatal(err)}}
   } else {
    day:=filepath.Join(dir,"20261101");if err:=os.Mkdir(day,0700);err!=nil {t.Fatal(err)}
    for i:=0;i<=cameraDeleteEntryLimit;i++ {file,err:=os.Create(filepath.Join(day,fmt.Sprintf("%05d.mp4",i)));if err!=nil {t.Fatal(err)};file.Close()}

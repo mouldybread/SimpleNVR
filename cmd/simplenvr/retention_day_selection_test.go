@@ -96,10 +96,10 @@ func TestRetentionSkippedContentsDoNotIncreaseWork(t *testing.T) {
 
 func TestRetentionSkippedDaysStillSpendDayBudget(t *testing.T) {
  lease:=publishedEngineLease(t);dir:=t.TempDir();start:=scanTime("20240101","000000")
- for i:=0;i<=maxStampedScanDays;i++ {if err:=os.Mkdir(filepath.Join(dir,stampedDayName(start.AddDate(0,0,i))),0700);err!=nil {t.Fatal(err)}}
+ for i:=0;i<=maxCameraDayFolders;i++ {if err:=os.Mkdir(filepath.Join(dir,stampedDayName(start.AddDate(0,0,i))),0700);err!=nil {t.Fatal(err)}}
  work:=newPublishedDeletionWork()
  result,err:=deleteExpiredPublishedLeasedAt(context.Background(),lease,dir,start.AddDate(0,0,-1),publishedEngineGuard,work)
- if !errors.Is(err,errPublishedDeletionRefused) || result.Count!=0 || work.Stats.DayFolders!=401 || work.Stats.DaysSkipped!=400 || work.Stats.DaysOpened!=0 {t.Fatal(result,work.Stats,err)}
+ if !errors.Is(err,errPublishedDeletionRefused) || result.Count!=0 || work.Stats.DayFolders!=maxCameraDayFolders+1 || work.Stats.DaysSkipped!=maxCameraDayFolders || work.Stats.DaysOpened!=0 {t.Fatal(result,work.Stats,err)}
 }
 
 func TestPublishedWorkReadFailureCountsWholeBatch(t *testing.T) {

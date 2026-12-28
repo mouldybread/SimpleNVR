@@ -24,7 +24,7 @@ symlinks by their own size; these are deliberate behavior changes.
 
 An inspection lists the camera root once, stats each day folder entry, and opens
 only the day folders that cannot be served from the cache. Bounds: 8,192 entries per
-directory, 400 day folders per camera, and the existing event staging limits of
+directory, 4,000 day folders per camera, and the existing event staging limits of
 8,192 entries and depth 4 for `buffer/` and `temp/`. Exceeding any bound makes the
 inspection incomplete. Every read, stat and cache decision is counted per call;
 counters are internal and tests assert them instead of timing.
