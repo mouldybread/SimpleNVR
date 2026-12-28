@@ -263,7 +263,7 @@ func (bm *BufferManager) concatenateEventRecording(job *bufferEvent,eventFile st
  execution.joinAssembly(bm,job,ctx,runErr)
  if incomplete {final=partialRecordingName(final)} else if job.inventory!=nil {
   // The assembled file is renamed, not rewritten, when it is published.
-  err:=checkEventClipComplete(bm.ctx,job,eventFile,temp)
+  err:=checkEventClipComplete(bm.ctx,job.preFiles,job.join,eventFile,temp)
   job.clipComplete=err==nil
   if err!=nil {log.Printf("Working files are kept for camera %s event %s: %v",bm.camera.ID,job.event.ID,err)}
  }

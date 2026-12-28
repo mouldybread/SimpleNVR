@@ -221,9 +221,19 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 			// The clip has everything, so the working files go. The ring dropping its
 			// own names for the same footage must not prevent that.
 			bm.pruneBefore(now.Add(time.Hour))
+			old := filepath.Join(filepath.Dir(job.dir), "event-old")
+			if out, err := exec.Command("cp", "-a", job.dir, old).CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
 			release()
 			if _, err := os.Lstat(job.dir); !os.IsNotExist(err) {
 				t.Errorf("working files remain after a complete clip: %v", err)
+			}
+			// A set that an earlier run left behind is recognised from its files alone.
+			n := &NVR{cameras: map[string]*Camera{bm.camera.ID: bm.camera}}
+			cleanEventLeftovers(context.Background(), n, listEventLeftovers(n), 0, 0)
+			if _, err := os.Lstat(old); !os.IsNotExist(err) {
+				t.Errorf("old working files remain after a complete clip: %v", err)
 			}
 			if after := bridgePictures(t, ffmpeg, clip); len(after) != len(got) {
 				t.Errorf("clip changed from %d to %d frames", len(got), len(after))

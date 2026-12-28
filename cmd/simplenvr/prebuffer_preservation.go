@@ -28,6 +28,6 @@ func logPreservedEventStorage(cam *Camera) {
    log.Printf("Unable to inspect %s staging for camera %s; left unchanged",name,cam.ID)
    continue
   }
-  log.Printf("Preserved %s staging for camera %s; manual inspection/recovery required",name,cam.ID)
+  log.Printf("Camera %s already has a %s folder; its files are left unchanged at startup",cam.ID,name)
  }
 }

@@ -147,7 +147,9 @@ func main() {
  gate:=newShutdownGate(themedLoginPage(auth.Handler(exports.Handler(http.DefaultServeMux))))
  gate.startBackgroundJob(exports.runLifecycle)
  server:=&http.Server{Addr:":443",Handler:gate,ReadHeaderTimeout:10*time.Second,ReadTimeout:30*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:32768}
+ leftovers:=listEventLeftovers(nvr) // before any recorder can create a new set
  autoStartRecordings()
+ gate.startBackgroundJob(func(ctx context.Context){cleanEventLeftovers(ctx,nvr,leftovers,eventLeftoverDelay,eventLeftoverPause)})
  gate.startBackgroundJob(func(ctx context.Context){cleanupRoutine(ctx,nvr)})
  gate.startBackgroundJob(recordingFilesystemUsage.Run)
  gate.startBackgroundJob(recordingFilesystemPruner.Run)

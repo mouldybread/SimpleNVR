@@ -70,8 +70,8 @@ func decodeMediaFrameCount(data []byte) (mediaFrameCount, error) {
 }
 
 // checkEventClipComplete compares the assembled file with its inputs. It runs
-// before publication, so no other recording waits for it.
-func checkEventClipComplete(parent context.Context, job *bufferEvent, eventFile, clip string) error {
+// without the media lease, so no other recording waits for it.
+func checkEventClipComplete(parent context.Context, preFiles []string, join *eventJoin, eventFile, clip string) error {
 	ctx, cancel := context.WithTimeout(parent, eventClipCheckBudget)
 	defer cancel()
 	got, err := countMediaFrames(ctx, clip)
@@ -91,15 +91,15 @@ func checkEventClipComplete(parent context.Context, job *bufferEvent, eventFile,
 	}
 	var parts []part
 	want, audio := capture.video, 0
-	for i, file := range job.preFiles {
+	for i, file := range preFiles {
 		n, err := countMediaFrames(ctx, file)
 		if err != nil {
 			return fmt.Errorf("%s: %w", filepath.Base(file), err)
 		}
-		if job.join != nil && job.join.cut && i == job.join.input {
+		if join != nil && join.cut && i == join.input {
 			// The rest of this input is in the capture.
-			want += job.join.frames
-			parts = append(parts, part{file, job.join.frames})
+			want += join.frames
+			parts = append(parts, part{file, join.frames})
 			continue
 		}
 		want += n.video
@@ -107,7 +107,7 @@ func checkEventClipComplete(parent context.Context, job *bufferEvent, eventFile,
 		audio += n.audio
 	}
 	// The join can trim sound on both sides, so only inputs used whole are counted.
-	if job.join == nil || !job.join.trim {
+	if join == nil || !join.trim {
 		audio += capture.audio
 	}
 	if got.video != want || got.audio < audio || (capture.audio > 0 && got.audio == 0) {
