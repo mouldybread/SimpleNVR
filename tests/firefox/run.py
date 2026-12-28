@@ -373,12 +373,18 @@ async def scenario_multi(ctx):
         texts = [m.get('text') for m in A.messages((await ctx.data(t0))['events'])]
         check('multi %s: no error message shown' % label, not texts, texts[:3])
 
-    ends = [await page.evaluate(listed, ident) for ident in (CAM_ID, SECOND_ID)]
+    state = await ctx.wait_fresh_file()
+    await watch('being written', started_ms(state) + max(0, state['duration_ms'] - 20000), 75, True)
+    # The page lists new recordings by itself. How many there are by now depends on how fast the run was.
+    deadline = time.time() + 240
+    while True:
+        ends = [await page.evaluate(listed, ident) for ident in (CAM_ID, SECOND_ID)]
+        if all(len(e) >= 3 for e in ends) or time.time() > deadline:
+            break
+        await asyncio.sleep(2)
     if check('multi: both cameras have finished recordings (%s)' % [len(e) for e in ends], all(len(e) >= 3 for e in ends)):
         # Both cameras cross the end of a file in one minute, at different moments.
         await watch('finished', max(ends[0][-3], ends[1][-3]) - 10000, 70, False)
-    state = await ctx.wait_fresh_file()
-    await watch('being written', started_ms(state) + max(0, state['duration_ms'] - 20000), 75, True)
     await page.evaluate('id => toggleCamera(id)', SECOND_ID)
     await page.wait_for_function('videoPlayers.length === 1 && !isUpdatingGrid && loadDataTimeoutId === null && timelineAbort === null')
 
