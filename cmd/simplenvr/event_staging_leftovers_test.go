@@ -82,14 +82,30 @@ func TestOldEventWorkingFilesAreDeletedOnlyWithACompleteClip(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name    string
-		change  func(t *testing.T, n *NVR, set, clip string)
-		deleted bool
-		logged  string
+		name     string
+		change   func(t *testing.T, n *NVR, set, clip string)
+		deleted  bool
+		clipGone bool // from its usual place
+		logged   string
 	}{
 		{name: "complete clip", deleted: true, logged: "deleted 1 "},
-		{name: "clip deleted", logged: "1 whose clip no longer exists", change: func(t *testing.T, _ *NVR, _, clip string) { must(t, os.Remove(clip)) }},
-		{name: "day folder deleted", logged: "1 whose clip no longer exists", change: func(t *testing.T, _ *NVR, _, clip string) { must(t, os.RemoveAll(filepath.Dir(clip))) }},
+		{name: "clip deleted", deleted: true, clipGone: true, logged: "1 of them because their clip was already deleted", change: func(t *testing.T, _ *NVR, _, clip string) { must(t, os.Remove(clip)) }},
+		{name: "day folder deleted", deleted: true, clipGone: true, logged: "1 of them because their clip was already deleted", change: func(t *testing.T, _ *NVR, _, clip string) { must(t, os.RemoveAll(filepath.Dir(clip))) }},
+		{name: "clip deleted but unknown file", logged: "1 that could not be verified", change: func(t *testing.T, _ *NVR, set, clip string) {
+			must(t, os.Remove(clip))
+			must(t, os.WriteFile(filepath.Join(set, "note.txt"), []byte("not ours"), 0600))
+		}},
+		{name: "clip deleted but publication unfinished", logged: "kept 1 without a complete clip", change: func(t *testing.T, n *NVR, set, clip string) {
+			must(t, os.Remove(clip))
+			replaceIn(`"state":"published"`, `"state":"publishing"`)(t, n, set, clip)
+		}},
+		{name: "clip in the camera folder", deleted: true, clipGone: true, logged: "0 of them because", change: func(t *testing.T, _ *NVR, _, clip string) {
+			must(t, os.Rename(clip, filepath.Join(filepath.Dir(filepath.Dir(clip)), filepath.Base(clip))))
+		}},
+		{name: "clip replaced by a link", logged: "1 that could not be verified", change: func(t *testing.T, _ *NVR, _, clip string) {
+			must(t, os.Remove(clip))
+			must(t, os.Symlink("/nonexistent", clip))
+		}},
 		{name: "clip lacks footage", logged: "1 whose clip lacks footage", change: func(t *testing.T, _ *NVR, set, clip string) {
 			data, err := os.ReadFile(filepath.Join(set, "event.mp4"))
 			must(t, err)
@@ -133,6 +149,9 @@ func TestOldEventWorkingFilesAreDeletedOnlyWithACompleteClip(t *testing.T) {
 			if tc.deleted {
 				if !os.IsNotExist(err) {
 					t.Fatalf("working files remain: %v\n%s", err, logged.String())
+				}
+				if tc.clipGone {
+					return
 				}
 				if n, err := countMediaFrames(context.Background(), clip); err != nil || n.video != 40 {
 					t.Fatalf("clip damaged: %+v %v", n, err)
