@@ -10,14 +10,14 @@ let cameraRefreshStarted = false;
 let cameraRefreshText = null;
 let cameraRefreshApplied = null;
 
-// True while a redraw would disturb the user: hidden tab, a Start or Stop still running, typing in the list, an armed Remove
-// confirmation, a drag in progress, or selected text inside the list.
+// True while a redraw would disturb the user: hidden tab, a Start or Stop still running, typing in the list, a number of
+// days that is not saved yet, an open row menu, an armed confirmation, a drag in progress, or selected text inside the list.
 function cameraListBusy(list) {
     if (document.hidden || document.visibilityState === 'hidden') return true;
     if (typeof recordingControlPending !== 'undefined' && recordingControlPending.size) return true;
     const active = document.activeElement;
     if (active && list.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName || '')) return true;
-    if (list.querySelector('.confirm, .dragging, .drag-over')) return true;
+    if (list.querySelector('.confirm, .drag-handle:active, .dragging, .drag-over, .changed, details[open]')) return true;
     if (typeof window !== 'undefined' && window && typeof window.getSelection === 'function') {
         const selection = window.getSelection();
         if (selection && !selection.isCollapsed && selection.anchorNode && list.contains(selection.anchorNode)) return true;
@@ -47,7 +47,6 @@ async function refreshCameraList() {
     list.innerHTML = text;
     cameraRefreshText = text;
     cameraRefreshApplied = list.innerHTML;
-    if (typeof initializeDragAndDrop === 'function') initializeDragAndDrop();
 }
 
 // One request at a time: the next check is scheduled after the previous one finished.

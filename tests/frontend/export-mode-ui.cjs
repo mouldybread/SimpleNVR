@@ -19,14 +19,14 @@ const creates = env => env.requests.filter(r => r.url === '/api/exports/create')
     assert.equal(j.state, 'ready'); assert.equal(j.row.dataset.state, 'ready');
     assert.equal(env.run('exportUiBatch.jobs[0].saved.start'), extended.saved_start); assert.equal(env.run('exportUiBatch.jobs[0].saved.end'), extended.saved_end);
     const text = env.find('download-progress-list').textContent;
-    assert.ok(text.includes('Original quality / copy')); assert.ok(text.includes('1.2 KiB')); assert.ok(text.includes('Saved range'));
-    assert.ok(text.includes('extended to the nearest safe copy cut')); assert.ok(text.includes('not verified'));
-    const save = env.all(n => n.text === 'Download prepared video')[0];
+    assert.ok(text.includes('Copy, saved ')); assert.ok(text.includes('1.2 KiB'));
+    assert.ok(text.includes('widened to a safe cut')); assert.ok(text.includes('Available until'));
+    const save = env.all(n => n.text === 'Download')[0];
     save.click();
     assert.deepEqual(env.downloads, ['/api/exports/download?id=' + letterId('a')]);
     assert.equal(j.state, 'handed'); assert.equal(env.requests.length, 1, 'the video is not fetched by the page');
     save.click(); assert.equal(env.downloads.length, 1, 'download is handed off once');
-    assert.equal(j.cancel.text, 'Release prepared file / continue');
+    assert.equal(j.cancel.text, 'Remove');
     j.cancel.click(); await env.flush();
     assert.equal(env.requests[1].url, '/api/exports/cancel'); assert.deepEqual(JSON.parse(env.requests[1].options.body), {id: letterId('a')});
     assert.equal(j.state, 'released'); assert.equal(j.url, null);
@@ -36,8 +36,8 @@ const creates = env => env.requests.filter(r => r.url === '/api/exports/create')
   {
     const env = environment(() => Promise.resolve(response(202, view('a', 'ready', {saved_start: '2026-11-21T00:00:00Z', saved_end: '2026-11-21T00:01:00Z'}))));
     await env.run('startExportDownloads()');
-    const text = env.jobs()[0].status.textContent;
-    assert.ok(text.includes('Saved range')); assert.ok(!text.includes('extended'));
+    const text = env.jobs()[0].row.textContent;
+    assert.ok(text.includes('saved ')); assert.ok(!text.includes('widened'));
   }
 
   // Accurate via the toggle.
@@ -48,7 +48,7 @@ const creates = env => env.requests.filter(r => r.url === '/api/exports/create')
     assert.equal(env.find('export-mode-accurate').getAttribute('aria-pressed'), 'true'); assert.equal(env.find('export-mode-copy').getAttribute('aria-pressed'), 'false');
     await env.run('startExportDownloads()');
     assert.equal(creates(env)[0].mode, 'accurate');
-    assert.ok(env.jobs()[0].status.textContent.includes('re-encoded')); assert.equal(env.run('exportUiBatch.jobs[0].saved'), null);
+    assert.ok(env.jobs()[0].row.textContent.includes('Accurate')); assert.equal(env.run('exportUiBatch.jobs[0].saved'), null);
     assert.equal(env.run('exportSetMode("bogus")'), false); assert.equal(env.run('exportMode'), 'accurate');
   }
 
@@ -103,10 +103,10 @@ const creates = env => env.requests.filter(r => r.url === '/api/exports/create')
     assert.equal(env.requests.length, 1, 'no status request before the poll interval');
     await env.fire(1500);
     assert.equal(env.requests[1].url, '/api/exports/status?id=' + letterId('d')); assert.equal(env.jobs()[0].state, 'preparing');
-    assert.match(env.jobs()[0].status.textContent, /reserved 4.0 KiB/);
+    assert.match(env.jobs()[0].status.textContent, /about 4.0 KiB/);
     await env.fire(1500); await batch;
     assert.equal(env.requests.length, 3); assert.equal(env.jobs()[0].state, 'ready');
-    assert.ok(env.jobs()[0].status.textContent.includes('extended'));
+    assert.ok(env.jobs()[0].row.textContent.includes('widened'));
     await env.fire(1500); assert.equal(env.requests.length, 3, 'polling stops once ready');
   }
   for (const [reason, expected] of [['output_limit', /larger than the server allows/], ['deadline_exceeded', /took too long/], ['empty_output', /No video was produced/],
@@ -114,7 +114,7 @@ const creates = env => env.requests.filter(r => r.url === '/api/exports/create')
     const env = environment(url => Promise.resolve(url === '/api/exports/create' ? response(202, view('e', 'queued'))
       : response(200, view('e', reason === 'canceled' ? 'canceled' : 'failed', {reason, message: 'raw SECRET detail'}))));
     const batch = env.run('startExportDownloads()'); await env.flush(); await env.fire(1500); await batch;
-    const text = env.jobs()[0].status.textContent;
+    const text = env.jobs()[0].row.textContent;
     assert.match(text, expected); assert.ok(!text.includes('SECRET'));
     await env.fire(1500); assert.equal(env.requests.length, 2, 'polling stops on a terminal state');
   }

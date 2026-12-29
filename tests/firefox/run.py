@@ -162,7 +162,9 @@ class Ctx:
         deadline = time.time() + timeout_ms / 1000 + 2
         while time.time() < deadline:
             d = await self.data(seek_t)
-            found = A.settle_time(d['samples'], seek_t, target_ms, tolerance_ms, timeout_ms)
+            # Until the seek takes effect the old picture plays on, and it may be close to the target by chance.
+            took_effect = next((e['t'] for e in d['events'] if e['kind'] in ('SET src', 'SET currentTime')), float('inf'))
+            found = A.settle_time([s for s in d['samples'] if s['t'] >= took_effect], seek_t, target_ms, tolerance_ms, timeout_ms)
             if found is not None:
                 return found
             await asyncio.sleep(0.5)

@@ -35,7 +35,7 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     assert.equal(env.find('timeline-range-band').style.left, `${(11 * 60 + 50) / 1440 * 100}%`);
     assert.ok(Math.abs(parseFloat(env.find('timeline-range-band').style.width) - 20 / 1440 * 100) < 1e-9);
     assert.match(start.getAttribute('aria-valuetext'), /2026/); assert.equal(start.getAttribute('aria-valuenow'), '49');
-    assert.match(env.find('export-camera-guidance').textContent, /every camera selected for playback \(2\): Camera 1, Camera 2/);
+    assert.match(env.find('export-camera-guidance').textContent, /^Camera 1, Camera 2$/);
     assert.match(env.find('export-queue-list').textContent, /No exports in this session/);
     env.run('closeExportPanel()');
     assert.equal(env.find('export-panel').hidden, true); assert.equal(env.find('timeline-range-overlay').hidden, true);
@@ -66,7 +66,7 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
       if (r.options.body) assert.ok(!/accepted_|consent|approval/.test(r.options.body));
     }
     assert.deepEqual([...env.jobs().map(j => j.state)], ['queued', 'queued']);
-    assert.match(env.find('download-progress-list').textContent, /Queued on the server, position 1/);
+    assert.match(env.find('download-progress-list').textContent, /Waiting, position 1/);
     assert.ok(env.jobs().every(j => j.state !== 'awaiting-consent'));
     assert.equal(env.run('exportUiBusy()'), true);
     await env.run('cancelExportDownloads()').catch(() => {});
@@ -77,13 +77,13 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     const env = environment(() => { throw Error('must not request'); }, ids);
     if (setup) env.run(setup);
     await env.run('startExportDownloads()');
-    assert.equal(env.requests.length, 0); assert.match(env.find('download-progress-list').textContent, /select one to 8 playback cameras/);
+    assert.equal(env.requests.length, 0); assert.match(env.find('download-progress-list').textContent, /select one to 8 cameras/);
   }
   {
     const env = environment(() => { throw Error('must not request'); }, ['front', 'front', 'back']);
-    env.run('refreshExportCameraGuidance()'); assert.match(env.find('export-camera-guidance').textContent, /\(2\)/, 'duplicates count once');
+    env.run('refreshExportCameraGuidance()'); assert.match(env.find('export-camera-guidance').textContent, /^Camera 1, Camera 3$/, 'duplicates count once');
     const none = environment(() => { throw Error('x'); }, []); none.run('refreshExportCameraGuidance()');
-    assert.match(none.find('export-camera-guidance').textContent, /No cameras are selected/);
+    assert.match(none.find('export-camera-guidance').textContent, /None selected/);
   }
 
   // 4. Queue rendering: states, reasons, saved ranges, safe and unsafe downloads, no raw server text, no HTML.
@@ -108,9 +108,9 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     env.run('openExportPanel()'); await env.flush();
     const list = env.find('export-queue-list'), text = list.textContent;
     assert.equal(env.all(n => n.className === 'export-queue-item').length, 11);
-    for (const expected of ['Queued on the server, position 1; estimated 2.0 KiB', 'Preparing on the server; reserved 3.0 MiB', 'Ready, 4.9 KiB',
+    for (const expected of ['Waiting, position 1, about 2.0 KiB', 'Preparing, about 3.0 MiB', 'Ready, 4.9 KiB',
       'grew beyond its estimated size', 'could not prepare this export', 'removed by Clear all', 'expired and was deleted', 'The export did not complete.',
-      'Download unavailable', 'invalid saved range', '2 invalid queue entries were hidden', 'Saved range'])
+      'Download unavailable', 'invalid saved range', '2 invalid entries were hidden', 'saved '])
       assert.ok(text.includes(expected), `queue text includes ${expected}`);
     for (const leaked of ['SECRET', 'rtsp://', '/var/lib', 'ffmpeg', '<img', '<script>', 'panic', 'awaiting-consent']) assert.ok(!text.includes(leaked), `queue hides ${leaked}`);
     const links = env.all(n => n.tagName === 'a');
@@ -121,11 +121,11 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     assert.ok(env.urls().every(u => !u.includes('/api/exports/download')), 'the video is never fetched by the page');
     // Cancel/release from the queue: one cancel POST then a refresh.
     const before = env.requests.length;
-    byText(env, 'Cancel job', 'button')[0].click(); await env.flush();
+    byText(env, 'Cancel', 'button')[0].click(); await env.flush();
     const after = env.requests.slice(before);
     assert.deepEqual(after.map(r => r.url), ['/api/exports/cancel', '/api/exports/list']);
     assert.deepEqual(JSON.parse(after[0].options.body), {id: letterId('a')});
-    assert.equal(byText(env, 'Release', 'button').length, 4, 'ready jobs offer release'); assert.equal(byText(env, 'Cancel job', 'button').length, 2);
+    assert.equal(byText(env, 'Remove', 'button').length, 4, 'ready jobs can be removed'); assert.equal(byText(env, 'Cancel', 'button').length, 2);
   }
 
   // 5. Clear all posts {} once, stops session batch monitoring, refreshes; failures are shown safely.
@@ -139,19 +139,22 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     });
     env.run('openExportPanel()'); await env.flush();
     const done = env.run('startExportDownloads()'); await env.flush();
-    assert.equal(env.jobs()[0].state, 'queued');
+    const first = env.jobs()[0];
+    assert.equal(first.state, 'queued');
+    assert.equal(env.all(n => n.className === 'export-queue-item').length, 0, 'a job of the current request is not listed twice');
     const before = env.requests.length;
     await env.run('clearExportQueue()'); await env.flush();
     const after = env.requests.slice(before);
     assert.equal(after[0].url, '/api/exports/clear'); assert.equal(after[0].options.method, 'POST'); assert.equal(after[0].options.body, '{}');
     assert.deepEqual(after.slice(1).map(r => r.url), ['/api/exports/list']);
-    assert.equal(env.jobs()[0].state, 'canceled'); assert.match(env.jobs()[0].status.textContent, /removed by Clear all/);
+    assert.equal(first.state, 'canceled'); assert.match(first.status.textContent, /removed by Clear all/);
+    assert.equal(env.find('download-progress-list').children.length, 0, 'the rows go with the exports');
     await done;
     const settled = env.requests.length; await env.fire(1500); await env.fire(1500);
     assert.equal(env.requests.length, settled, 'no status polling after Clear all');
     assert.equal(env.run('exportUiBusy()'), false);
     assert.match(env.find('export-queue-list').textContent, /No exports in this session/);
-    assert.ok(env.notices.some(([k, m]) => k === 'success' && /Cleared 1/.test(m)));
+    assert.ok(env.notices.some(([k, m]) => k === 'success' && /Removed 1 export\./.test(m)));
 
     const failing = environment(url => Promise.resolve(url === '/api/exports/clear' ? response(500, 'panic: SECRET at /srv/nvr') : response(200, {jobs: []})));
     await failing.run('clearExportQueue()');
@@ -165,7 +168,7 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     const huge = {jobs: Array.from({length: 400}, (_, i) => view('a', 'queued', {message: 'x'.repeat(200) + i}))};
     const env = environment(() => Promise.resolve(response(200, huge)));
     await env.run('refreshExportQueue()');
-    assert.match(env.find('export-queue-list').textContent, /Queue unavailable: Export control response exceeded its size limit/);
+    assert.match(env.find('export-queue-list').textContent, /could not be loaded\. Export control response exceeded its size limit/);
     const html = environment(() => Promise.resolve(response(200, '<html>login</html>', {'Content-Type': 'text/html'})));
     await html.run('refreshExportQueue()'); assert.match(html.find('export-queue-list').textContent, /Expected export JSON/);
     assert.ok(!html.find('export-queue-list').textContent.includes('<html>'));
@@ -178,10 +181,10 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     const oversized = environment(() => Promise.resolve(response(202, view('a', 'queued', {message: 'x'.repeat(9000)}))));
     await oversized.run('startExportDownloads()');
     assert.equal(oversized.jobs()[0].state, 'failed'); assert.equal(oversized.requests.length, 1, 'uncertain create is not retried');
-    assert.match(oversized.jobs()[0].status.textContent, /Creation may be unknown/, 'an unreadable create response leaves creation unknown');
+    assert.match(oversized.jobs()[0].status.textContent, /may have been created/, 'an unreadable create response leaves creation unknown');
     const redirected = environment(() => Promise.reject(new TypeError('Failed to fetch')));
     await redirected.run('startExportDownloads()');
-    assert.equal(redirected.jobs()[0].state, 'failed'); assert.equal(redirected.requests.length, 1); assert.match(redirected.jobs()[0].status.textContent, /Creation may be unknown/);
+    assert.equal(redirected.jobs()[0].state, 'failed'); assert.equal(redirected.requests.length, 1); assert.match(redirected.jobs()[0].status.textContent, /may have been created/);
   }
 
   // 7. HTML in camera names stays text.

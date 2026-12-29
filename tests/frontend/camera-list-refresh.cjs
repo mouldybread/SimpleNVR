@@ -10,9 +10,9 @@ const source = fs.readFileSync('web/static/js/camera-list-refresh.js', 'utf8');
 const OFF = '<div class="camera-box">front: not recording</div>';
 const ON = '<div class="camera-box">front: recording</div>';
 
-function harness({ open = true, readyState = 'complete', drag = true } = {}) {
+function harness({ open = true, readyState = 'complete' } = {}) {
     const timers = [], requests = [], listeners = [], errors = [];
-    let active = open, drags = 0, writes = 0, html = '';
+    let active = open, writes = 0, html = '';
     const state = { hidden: false, activeTag: null, armed: false, dragging: false, selected: false };
     const list = {
         get innerHTML() { return html; },
@@ -33,17 +33,15 @@ function harness({ open = true, readyState = 'complete', drag = true } = {}) {
         window: { getSelection: () => ({ isCollapsed: !state.selected, anchorNode: 'inside' }) },
         console: { error: error => errors.push(error) },
         setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length; },
-        fetch: (url, init) => new Promise((resolve, reject) => requests.push({ url, init, resolve, reject })),
-        initializeDragAndDrop: () => { drags++; }
+        fetch: (url, init) => new Promise((resolve, reject) => requests.push({ url, init, resolve, reject }))
     };
-    if (!drag) delete sandbox.initializeDragAndDrop;
     const context = vm.createContext(sandbox);
     vm.runInContext(source, context, { filename: 'web/static/js/camera-list-refresh.js' });
     const reply = (index, body, status = 200) => requests[index].resolve({ ok: status >= 200 && status < 300, status, text: () => Promise.resolve(body) });
     const settle = () => new Promise(resolve => setImmediate(resolve));
     return {
         state, timers, requests, listeners, errors, reply, settle,
-        get writes() { return writes; }, get drags() { return drags; }, get html() { return html; },
+        get writes() { return writes; }, get html() { return html; },
         setHtml: value => { html = value; },
         setOpen: value => { active = value; },
         async tick() { const next = timers.shift(); assert.ok(next, 'a check is scheduled'); await next.fn(); },
@@ -85,7 +83,6 @@ test('shows a change made elsewhere while the dialog is open', async () => {
     assert.equal(h.requests[0].url, '/api/cameras');
     assert.equal(h.requests[0].init.credentials, 'same-origin');
     assert.equal(h.requests[0].init.cache, 'no-store');
-    assert.equal(h.drags, 1);
 });
 
 test('makes no request while the dialog is closed, and keeps checking', async () => {
@@ -105,7 +102,6 @@ test('does not redraw when the server list is unchanged', async () => {
     await h.tickAndReply(ON);
     await h.tickAndReply(ON);
     assert.equal(h.writes, writes);
-    assert.equal(h.drags, 1);
 });
 
 test('redraws again when something else changed the list since the last redraw', async () => {
@@ -114,7 +110,6 @@ test('redraws again when something else changed the list since the last redraw',
     h.setHtml(OFF);
     await h.tickAndReply(ON);
     assert.equal(h.html, ON);
-    assert.equal(h.drags, 2);
 });
 
 for (const [name, change] of [
@@ -135,6 +130,10 @@ for (const [name, change] of [
         assert.equal(h.timers.length, 1);
     });
 }
+
+test('a drag handle that is being pressed counts as busy', () => {
+    assert.match(source, /querySelector\('[^']*\.drag-handle:active/);
+});
 
 test('a focused button does not block the redraw', async () => {
     const h = harness();
@@ -204,11 +203,4 @@ test('keeps checking after a network failure', async () => {
     assert.equal(h.timers.length, 1);
     await h.tickAndReply(ON);
     assert.equal(h.html, ON);
-});
-
-test('a missing drag helper does not break the redraw', async () => {
-    const h = harness({ drag: false });
-    await h.tickAndReply(ON);
-    assert.equal(h.html, ON);
-    assert.equal(h.drags, 0);
 });

@@ -46,12 +46,12 @@ func TestCameraTemplateRecordingStatus(t *testing.T) {
    if strings.Contains(body,absent) {t.Fatalf("unexpected %q",absent)}
   }
   if tc.failed {
-   for _,want:=range []string{"Recording setting: Enabled",tc.health.Message,tc.health.Detail,tc.health.PublicationMessage} {
+   for _,want:=range []string{tc.health.Message,tc.health.Detail,tc.health.PublicationMessage} {
     if !strings.Contains(body,want) {t.Fatalf("missing failure context %q",want)}
    }
    if strings.Contains(body,">Recording enabled</span>") {t.Fatal("failure masked by enabled primary status")}
   } else {
-   for _,absent:=range []string{"Recording failed","camera-recording-error","Recording setting: Enabled"} {
+   for _,absent:=range []string{"Recording failed","camera-recording-error"} {
     if strings.Contains(body,absent) {t.Fatalf("unexpected failure context %q",absent)}
    }
   }

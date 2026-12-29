@@ -80,11 +80,11 @@ The per-camera `/api/storage/status` endpoint is unchanged.
 
 ## Settings display
 
-The Cameras dialog has a "Filesystem Usage" row. Its first line holds the number
-input with the ceiling and the Set Ceiling button, followed on the same line by the
-used percentage (or "unknown"). Under it is a note that the percentage covers the
-whole recordings filesystem. The trigger level is not shown; the API still returns
-it. The row refreshes each time the dialog opens.
+The Storage part of the Cameras dialog has the field "Delete the oldest recordings
+when the disk is fuller than". It holds the ceiling, a Set button and the percentage
+used now (or "unknown"). Its help says that the percentage covers the whole
+recordings filesystem. The trigger level is not shown; the API still returns it. The
+field refreshes each time the dialog opens.
 
 ## Limits
 

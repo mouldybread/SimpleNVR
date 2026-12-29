@@ -9,76 +9,60 @@ Computed with the WCAG relative-luminance formula. Needed ratio: 4.5 for text, 3
 | text | text | #14181c | bg-panel | #e8ebef | 4.5 | 14.92 | pass |
 | text | text | #14181c | bg-control | #ffffff | 4.5 | 17.84 | pass |
 | text | text | #14181c | bg-hover | #e3e6ea | 4.5 | 14.25 | pass |
-| text | text | #14181c | bg-box | #f8f9fa | 4.5 | 16.92 | pass |
 | text | text | #14181c | bg-timeline | #ffffff | 4.5 | 17.84 | pass |
 | text | text1 | #2a2f35 | bg-page | #f3f4f6 | 4.5 | 12.26 | pass |
 | text | text1 | #2a2f35 | bg-surface | #ffffff | 4.5 | 13.49 | pass |
 | text | text1 | #2a2f35 | bg-panel | #e8ebef | 4.5 | 11.28 | pass |
 | text | text1 | #2a2f35 | bg-control | #ffffff | 4.5 | 13.49 | pass |
 | text | text1 | #2a2f35 | bg-hover | #e3e6ea | 4.5 | 10.78 | pass |
-| text | text1 | #2a2f35 | bg-box | #f8f9fa | 4.5 | 12.8 | pass |
 | text | text1 | #2a2f35 | bg-timeline | #ffffff | 4.5 | 13.49 | pass |
 | text | text2 | #30363d | bg-page | #f3f4f6 | 4.5 | 11.09 | pass |
 | text | text2 | #30363d | bg-surface | #ffffff | 4.5 | 12.2 | pass |
 | text | text2 | #30363d | bg-panel | #e8ebef | 4.5 | 10.21 | pass |
 | text | text2 | #30363d | bg-control | #ffffff | 4.5 | 12.2 | pass |
 | text | text2 | #30363d | bg-hover | #e3e6ea | 4.5 | 9.75 | pass |
-| text | text2 | #30363d | bg-box | #f8f9fa | 4.5 | 11.58 | pass |
 | text | text2 | #30363d | bg-timeline | #ffffff | 4.5 | 12.2 | pass |
 | text | text3 | #3a4048 | bg-page | #f3f4f6 | 4.5 | 9.51 | pass |
 | text | text3 | #3a4048 | bg-surface | #ffffff | 4.5 | 10.46 | pass |
 | text | text3 | #3a4048 | bg-panel | #e8ebef | 4.5 | 8.75 | pass |
 | text | text3 | #3a4048 | bg-control | #ffffff | 4.5 | 10.46 | pass |
 | text | text3 | #3a4048 | bg-hover | #e3e6ea | 4.5 | 8.36 | pass |
-| text | text3 | #3a4048 | bg-box | #f8f9fa | 4.5 | 9.93 | pass |
 | text | text3 | #3a4048 | bg-timeline | #ffffff | 4.5 | 10.46 | pass |
 | text | text4 | #434a52 | bg-page | #f3f4f6 | 4.5 | 8.15 | pass |
 | text | text4 | #434a52 | bg-surface | #ffffff | 4.5 | 8.97 | pass |
 | text | text4 | #434a52 | bg-panel | #e8ebef | 4.5 | 7.5 | pass |
 | text | text4 | #434a52 | bg-control | #ffffff | 4.5 | 8.97 | pass |
 | text | text4 | #434a52 | bg-hover | #e3e6ea | 4.5 | 7.17 | pass |
-| text | text4 | #434a52 | bg-box | #f8f9fa | 4.5 | 8.51 | pass |
 | text | text4 | #434a52 | bg-timeline | #ffffff | 4.5 | 8.97 | pass |
 | text | text5 | #4a525a | bg-page | #f3f4f6 | 4.5 | 7.21 | pass |
 | text | text5 | #4a525a | bg-surface | #ffffff | 4.5 | 7.94 | pass |
 | text | text5 | #4a525a | bg-panel | #e8ebef | 4.5 | 6.64 | pass |
 | text | text5 | #4a525a | bg-control | #ffffff | 4.5 | 7.94 | pass |
 | text | text5 | #4a525a | bg-hover | #e3e6ea | 4.5 | 6.34 | pass |
-| text | text5 | #4a525a | bg-box | #f8f9fa | 4.5 | 7.53 | pass |
 | text | text5 | #4a525a | bg-timeline | #ffffff | 4.5 | 7.94 | pass |
 | text | text6 | #545c65 | bg-page | #f3f4f6 | 4.5 | 6.16 | pass |
 | text | text6 | #545c65 | bg-surface | #ffffff | 4.5 | 6.78 | pass |
 | text | text6 | #545c65 | bg-panel | #e8ebef | 4.5 | 5.67 | pass |
 | text | text6 | #545c65 | bg-control | #ffffff | 4.5 | 6.78 | pass |
 | text | text6 | #545c65 | bg-hover | #e3e6ea | 4.5 | 5.42 | pass |
-| text | text6 | #545c65 | bg-box | #f8f9fa | 4.5 | 6.44 | pass |
 | text | text6 | #545c65 | bg-timeline | #ffffff | 4.5 | 6.78 | pass |
 | text | text7 | #5a626c | bg-page | #f3f4f6 | 4.5 | 5.62 | pass |
 | text | text7 | #5a626c | bg-surface | #ffffff | 4.5 | 6.18 | pass |
 | text | text7 | #5a626c | bg-panel | #e8ebef | 4.5 | 5.17 | pass |
 | text | text7 | #5a626c | bg-control | #ffffff | 4.5 | 6.18 | pass |
 | text | text7 | #5a626c | bg-hover | #e3e6ea | 4.5 | 4.94 | pass |
-| text | text7 | #5a626c | bg-box | #f8f9fa | 4.5 | 5.86 | pass |
 | text | text7 | #5a626c | bg-timeline | #ffffff | 4.5 | 6.18 | pass |
 | text | text8 | #575f69 | bg-page | #f3f4f6 | 4.5 | 5.88 | pass |
 | text | text8 | #575f69 | bg-surface | #ffffff | 4.5 | 6.47 | pass |
 | text | text8 | #575f69 | bg-panel | #e8ebef | 4.5 | 5.41 | pass |
 | text | text8 | #575f69 | bg-control | #ffffff | 4.5 | 6.47 | pass |
 | text | text8 | #575f69 | bg-hover | #e3e6ea | 4.5 | 5.17 | pass |
-| text | text8 | #575f69 | bg-box | #f8f9fa | 4.5 | 6.14 | pass |
 | text | text8 | #575f69 | bg-timeline | #ffffff | 4.5 | 6.47 | pass |
-| button text | white on accent | #ffffff | accent | #256b29 | 4.5 | 6.53 | pass |
-| button text | white on accent_hover | #ffffff | accent_hover | #1b5e20 | 4.5 | 7.87 | pass |
-| button text | white on danger | #ffffff | danger | #bd2222 | 4.5 | 6.15 | pass |
-| button text | white on danger_hover | #ffffff | danger_hover | #a51d1d | 4.5 | 7.52 | pass |
+| button text | white on accent-fill | #ffffff | accent-fill | #256b29 | 4.5 | 6.53 | pass |
+| button text | white on accent-fill-hover | #ffffff | accent-fill-hover | #1b5e20 | 4.5 | 7.87 | pass |
+| button text | white on danger-fill | #ffffff | danger-fill | #bd2222 | 4.5 | 6.15 | pass |
+| button text | white on danger-fill-hover | #ffffff | danger-fill-hover | #a51d1d | 4.5 | 7.52 | pass |
 | button text | white on info | #ffffff | info | #1565c0 | 4.5 | 5.75 | pass |
-| button text | white on info_hover | #ffffff | info_hover | #0d47a1 | 4.5 | 8.63 | pass |
-| button text | white on orange | #ffffff | orange | #b34700 | 4.5 | 5.5 | pass |
-| button text | white on orange_hover | #ffffff | orange_hover | #8f3a00 | 4.5 | 7.57 | pass |
-| button text | white on warn | #ffffff | warn | #8f4e00 | 4.5 | 6.45 | pass |
-| button text | white on warn_hover | #ffffff | warn_hover | #7a4200 | 4.5 | 8.06 | pass |
-| button text | white on purple | #ffffff | purple | #7b1fa2 | 4.5 | 8.2 | pass |
-| button text | white on purple_hover | #ffffff | purple_hover | #4a148c | 4.5 | 11.86 | pass |
 | button text | white on neutral | #ffffff | neutral | #596069 | 4.5 | 6.36 | pass |
 | button text | white on neutral_hover | #ffffff | neutral_hover | #434950 | 4.5 | 9.1 | pass |
 | accent as text | accent | #256b29 | bg-page | #f3f4f6 | 4.5 | 5.94 | pass |
@@ -86,21 +70,18 @@ Computed with the WCAG relative-luminance formula. Needed ratio: 4.5 for text, 3
 | accent as text | accent | #256b29 | bg-panel | #e8ebef | 4.5 | 5.46 | pass |
 | accent as text | accent | #256b29 | bg-control | #ffffff | 4.5 | 6.53 | pass |
 | accent as text | accent | #256b29 | bg-hover | #e3e6ea | 4.5 | 5.22 | pass |
-| accent as text | accent | #256b29 | bg-box | #f8f9fa | 4.5 | 6.2 | pass |
 | accent as text | accent | #256b29 | bg-timeline | #ffffff | 4.5 | 6.53 | pass |
 | accent as text | danger | #bd2222 | bg-page | #f3f4f6 | 4.5 | 5.59 | pass |
 | accent as text | danger | #bd2222 | bg-surface | #ffffff | 4.5 | 6.15 | pass |
 | accent as text | danger | #bd2222 | bg-panel | #e8ebef | 4.5 | 5.14 | pass |
 | accent as text | danger | #bd2222 | bg-control | #ffffff | 4.5 | 6.15 | pass |
 | accent as text | danger | #bd2222 | bg-hover | #e3e6ea | 4.5 | 4.91 | pass |
-| accent as text | danger | #bd2222 | bg-box | #f8f9fa | 4.5 | 5.83 | pass |
 | accent as text | danger | #bd2222 | bg-timeline | #ffffff | 4.5 | 6.15 | pass |
 | accent as text | warn | #8f4e00 | bg-page | #f3f4f6 | 4.5 | 5.86 | pass |
 | accent as text | warn | #8f4e00 | bg-surface | #ffffff | 4.5 | 6.45 | pass |
 | accent as text | warn | #8f4e00 | bg-panel | #e8ebef | 4.5 | 5.39 | pass |
 | accent as text | warn | #8f4e00 | bg-control | #ffffff | 4.5 | 6.45 | pass |
 | accent as text | warn | #8f4e00 | bg-hover | #e3e6ea | 4.5 | 5.15 | pass |
-| accent as text | warn | #8f4e00 | bg-box | #f8f9fa | 4.5 | 6.12 | pass |
 | accent as text | warn | #8f4e00 | bg-timeline | #ffffff | 4.5 | 6.45 | pass |
 | text | amber status text #8a5a00 | #8a5a00 | bg-panel | #e8ebef | 4.5 | 4.96 | pass |
 | text | amber status text #8a5a00 | #8a5a00 | bg-hover | #e3e6ea | 4.5 | 4.73 | pass |
@@ -109,11 +90,9 @@ Computed with the WCAG relative-luminance formula. Needed ratio: 4.5 for text, 3
 | non-text | input/control border #7a818a | #7a818a | bg-hover | #e3e6ea | 3 | 3.14 | pass |
 | non-text | input/control border #7a818a | #7a818a | bg-control | #ffffff | 3 | 3.94 | pass |
 | non-text | input/control border #7a818a | #7a818a | bg-page | #f3f4f6 | 3 | 3.58 | pass |
-| non-text | input/control border #7a818a | #7a818a | bg-box | #f8f9fa | 3 | 3.73 | pass |
 | non-text | icon colour #14181c | #14181c | bg-panel | #e8ebef | 3 | 14.92 | pass |
 | non-text | icon colour #14181c | #14181c | bg-hover | #e3e6ea | 3 | 14.25 | pass |
 | non-text | icon colour #14181c | #14181c | bg-surface | #ffffff | 3 | 17.84 | pass |
-| non-text | icon colour #14181c | #14181c | bg-box | #f8f9fa | 3 | 16.92 | pass |
 | non-text | timeline tick major #7a818a | #7a818a | timeline | #ffffff | 3 | 3.94 | pass |
 | non-text | timeline playhead #14181c | #14181c | timeline | #ffffff | 3 | 17.84 | pass |
 | non-text | timeline marker accent | #256b29 | timeline | #ffffff | 3 | 6.53 | pass |

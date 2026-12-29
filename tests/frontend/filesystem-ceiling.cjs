@@ -5,10 +5,11 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..', '..');
 const script = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'filesystem-ceiling.js'), 'utf8');
+const dialogs = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'dialogs.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'web', 'templates', 'index.html'), 'utf8');
 const ENDPOINT = '/api/storage/ceiling';
 const SECTION = 'filesystem-ceiling-section';
-const LOADED_TEXT = 'Filesystem used: 61.3%.';
+const LOADED_TEXT = 'Now 61.3%';
 const body80 = {
   max_filesystem_used_percent: 80,
   filesystem_prune_trigger_percent: 78,
@@ -30,20 +31,8 @@ class El {
     this.value = '';
     this.disabled = false;
   }
-  append(...nodes) {
-    for (const node of nodes) { node.parentNode = this; this.children.push(node); }
-  }
-  insertBefore(node, ref) {
-    const index = this.children.indexOf(ref);
-    assert.ok(index >= 0, 'reference node must be a child');
-    node.parentNode = this;
-    this.children.splice(index, 0, node);
-  }
-  closest(selector) {
-    assert.equal(selector, '.config-subsection');
-    for (let node = this; node; node = node.parentNode) if (node.className === 'config-subsection') return node;
-    return null;
-  }
+  appendChild(node) { node.parentNode = this; this.children.push(node); return node; }
+  setAttribute() {}
   addEventListener(type, fn) { this.listeners[type] = fn; }
   find(id) {
     if (this.id === id) return this;
@@ -70,15 +59,10 @@ function makeEnv(respond) {
   const body = new El('body');
   const modal = new El('div');
   modal.id = 'camera-settings-modal';
-  const bulk = new El('div');
-  bulk.className = 'config-subsection';
-  const cameras = new El('div');
-  cameras.className = 'config-subsection';
-  const list = new El('div');
-  list.id = 'modal-camera-list';
-  cameras.append(list);
-  modal.append(bulk, cameras);
-  body.append(modal);
+  const storage = new El('div');
+  storage.id = 'camera-storage';
+  modal.appendChild(storage);
+  body.appendChild(modal);
   const requests = [], successes = [], errors = [];
   let baseCalls = 0;
   const window = {
@@ -92,8 +76,9 @@ function makeEnv(respond) {
     document: {getElementById: id => body.find(id), createElement: tag => new El(tag)},
     fetch(url, options) { requests.push({url, options}); return respond(url, options); }
   });
+  vm.runInContext(dialogs, context, {filename: 'dialogs.js'});
   vm.runInContext(script, context, {filename: 'filesystem-ceiling.js'});
-  return {body, modal, cameras, window, requests, successes, errors, baseCalls: () => baseCalls};
+  return {body, storage, window, requests, successes, errors, baseCalls: () => baseCalls};
 }
 
 const usageText = env => env.body.find('filesystem-usage-text').textContent;
@@ -107,7 +92,7 @@ async function openAddsOneRowAndRefreshes() {
   assert.equal(env.baseCalls(), 1, 'the original openCameraSettings must still run');
   const section = env.body.find(SECTION);
   assert.ok(section, 'row is added');
-  assert.equal(env.modal.children.indexOf(section), env.modal.children.indexOf(env.cameras) - 1, 'row sits directly before the camera list');
+  assert.equal(section.parentNode, env.storage, 'it belongs to the Storage part of the dialog');
   assert.equal(input(env).min, '10');
   assert.equal(input(env).max, '95');
   assert.equal(env.requests.length, 1);
@@ -119,7 +104,7 @@ async function openAddsOneRowAndRefreshes() {
   env.window.openCameraSettings();
   await settle();
   assert.equal(env.baseCalls(), 2);
-  assert.equal(env.modal.children.filter(child => child.id === SECTION).length, 1, 'reopening must not duplicate the row');
+  assert.equal(env.storage.children.filter(child => child.id === SECTION).length, 1, 'reopening must not duplicate the row');
   assert.equal(env.requests.length, 2, 'every open refreshes usage');
   assert.deepEqual(env.errors, []);
   assert.deepEqual(env.successes, []);
@@ -130,9 +115,9 @@ async function usageSharesTheCeilingLine() {
   env.window.openCameraSettings();
   await settle();
   const section = env.body.find(SECTION);
-  assert.deepEqual(section.children.map(child => child.id || child.tagName), ['h3', 'div', 'p'], 'heading, one line, then the note');
+  assert.deepEqual(section.children.map(child => child.className), ['field-head', 'field-control'], 'the label with its help, then one line');
   const line = section.children[1];
-  assert.deepEqual(line.children.map(child => child.id || child.tagName), ['label', 'filesystem-ceiling-input', 'filesystem-ceiling-button', 'filesystem-usage-text'], 'the used percentage comes after the Set Ceiling button on the same line');
+  assert.deepEqual(line.children.map(child => child.id || child.textContent), ['filesystem-ceiling-input', '%', 'filesystem-ceiling-button', 'filesystem-usage-text'], 'the used percentage comes after the button on the same line');
   assert.doesNotMatch(usageText(env), /Ceiling|Trigger/i, 'the ceiling is in the input and the trigger level is not shown');
 }
 
@@ -140,7 +125,7 @@ async function unknownUsageIsShownPlainly() {
   const env = makeEnv(() => jsonResponse(Object.assign({}, body80, {filesystem_used_percent: null, filesystem_observed_at: null})));
   env.window.openCameraSettings();
   await settle();
-  assert.equal(usageText(env), 'Filesystem used: unknown.');
+  assert.equal(usageText(env), 'Now unknown');
 }
 
 async function failedLoadsAreShownPlainly() {
@@ -155,7 +140,7 @@ async function failedLoadsAreShownPlainly() {
     const env = makeEnv(variant);
     env.window.openCameraSettings();
     await settle();
-    assert.equal(usageText(env), 'Filesystem usage could not be loaded.');
+    assert.equal(usageText(env), 'Disk usage could not be loaded.');
     assert.equal(env.requests.length, 1, 'no retries');
     assert.deepEqual(env.successes, []);
   }

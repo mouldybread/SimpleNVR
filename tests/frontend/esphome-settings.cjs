@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..', '..');
 const script = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'esphome-settings.js'), 'utf8');
+const dialogs = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'dialogs.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'web', 'templates', 'index.html'), 'utf8');
 const STATUS = '/api/esphome/status', SETTINGS = '/api/esphome/settings', KEYURL = '/api/esphome/key', REGEN = '/api/esphome/regenerate-key';
 const KEY = 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=';
@@ -67,6 +68,7 @@ function makeEnv(respond, options = {}) {
     setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, {fn, delay}); return id; },
     clearTimeout(id) { timers.delete(id); }
   });
+  vm.runInContext(dialogs, context, {filename: 'dialogs.js'});
   vm.runInContext(script, context, {filename: 'esphome-settings.js'});
   const env = {
     body, context, doc, requests, timers, copied, docListeners, winListeners,
@@ -113,7 +115,7 @@ async function openLoadsStatusAndNeverShowsTheKey() {
 
 async function stateLinesMatchTheServer() {
   const cases = [
-    [off, 'ESPHome is off.', false],
+    [off, '', false],
     [{enabled: true, running: false, clients: 0, name: 'simplenvr-0a1b'}, 'ESPHome is on, but the server is not listening. Port 6053 may be in use; check the server log.', true],
     [on, 'ESPHome is on and listening.', true]
   ];
@@ -121,6 +123,7 @@ async function stateLinesMatchTheServer() {
     const env = makeEnv(serve({['GET ' + STATUS]: () => reply(data)}));
     await env.open();
     assert.equal(env.line(), expected);
+    assert.equal(env.el('esphome-settings-details').hidden, !keysUsable, 'connection and key are shown only when it is on');
     assert.equal(env.el('esphome-settings-show-key').disabled, !keysUsable);
     assert.equal(env.el('esphome-settings-copy-key').disabled, !keysUsable);
     assert.equal(env.el('esphome-settings-replace-key').disabled, !keysUsable);
@@ -178,7 +181,7 @@ async function turningOffPostsAndForgetsTheKey() {
   assert.equal(env.keyCopies(KEY), 1);
   await env.toggle(false);
   assert.deepEqual(JSON.parse(env.posts()[0].options.body), {enabled: false});
-  assert.equal(env.line(), 'ESPHome is off.'); assert.equal(env.status(), 'ESPHome turned off. Home Assistant is disconnected.');
+  assert.equal(env.line(), ''); assert.equal(env.status(), 'ESPHome turned off. Home Assistant is disconnected.');
   assert.equal(env.keyCopies(KEY), 0); assert.equal(env.key(), '');
   assert.equal(env.hasTimer(60000), false);
   for (const id of ['show-key', 'copy-key', 'replace-key']) assert.equal(env.el('esphome-settings-' + id).disabled, true, id);
@@ -374,7 +377,7 @@ async function pendingChangeBlocksASecondRequest() {
   assert.equal(env.posts().length, 1);
   assert.equal(env.requests.filter(request => request.url === KEYURL).length, 0);
   release(); await settle();
-  assert.equal(env.line(), 'ESPHome is off.'); assert.equal(box.disabled, false); assert.equal(box.checked, false);
+  assert.equal(env.line(), ''); assert.equal(box.disabled, false); assert.equal(box.checked, false);
 }
 
 async function refreshUpdatesTheStatus() {

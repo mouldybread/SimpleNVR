@@ -1,6 +1,6 @@
 'use strict';
 // #60: Delete All Recordings, Delete All Cameras and Clear All Events are one dialog with three texts.
-// Same box, same hazard icon, white title, red warning, white centred body, white outline on the code box, a Confirm button.
+// Same box, same hazard icon, red warning, centred body, a Confirm button.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,7 +8,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..', '..');
 const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
 const index = read('web', 'templates', 'index.html');
-const css = read('web', 'static', 'style.css').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = read('web', 'static', 'dialogs.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const DIALOGS = [
   { id: 'delete-recordings-modal', file: 'recordings.js', title: 'Delete All Recordings', pending: 'Deleting...',
     warning: 'This will permanently delete ALL recordings from ALL cameras!', code: 'delete-code', input: 'delete-code-input', button: 'delete-recordings-btn', action: 'deleteAllRecordings()', close: 'closeDeleteRecordingsModal()' },
@@ -29,7 +29,7 @@ function markup(dialog) {
 function rule(selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = css.match(new RegExp('(?:^|\\})\\s*' + escaped + '\\s*\\{([^}]*)\\}'));
-  assert.ok(match, 'style.css has a rule for ' + selector);
+  assert.ok(match, 'dialogs.css has a rule for ' + selector);
   return match[1].replace(/\s+/g, ' ');
 }
 
@@ -57,13 +57,10 @@ function eachDialogHasTheParts() {
 }
 function sharedStyles() {
   const box = rule('.modal-content.confirm-box');
-  assert.match(box, /width: 520px;/); assert.match(box, /height: auto;/);
-  assert.match(rule('.confirm-box h2'), /color: var\(--text\);/);
+  assert.match(box, /max-width: 420px;/);
   const body = rule('.confirm-body');
   assert.match(body, /align-items: center;/); assert.match(body, /text-align: center;/); assert.match(body, /color: var\(--text\);/);
-  assert.match(rule('.confirm-body .confirm-warning'), /color: var\(--danger\);/);
-  assert.match(rule('.confirm-body .confirm-input'), /border: 2px solid var\(--text\);/);
-  assert.match(rule('.confirm-body .confirm-input:focus'), /outline: 2px solid var\(--text\);/);
+  assert.match(rule('.confirm-body .confirm-warning'), /color: var\(--danger-text\);/);
   assert.ok(!/#delete-code|#delete-recordings-modal/.test(css), 'the per-dialog rules are gone');
 }
 function buttonTexts() {
@@ -80,7 +77,7 @@ function buttonTexts() {
 const tests = [
   ['the three dialogs have the same markup', sameMarkup],
   ['each dialog has the icon, warning, prompt, code, code box and Confirm button', eachDialogHasTheParts],
-  ['the shared styles give the white title, red warning, white outline and centred body', sharedStyles],
+  ['the shared styles give the red warning and centred body', sharedStyles],
   ['the button says Confirm and still needs a second click', buttonTexts],
 ];
 let failed = 0;

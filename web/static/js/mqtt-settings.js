@@ -12,59 +12,11 @@ let mqttSavedSettings = null;
 let mqttClearArmed = false;
 let mqttClearTimer = null;
 
-function mqttNode(tag, text = '', css = '') {
-    const node = document.createElement(tag);
-    node.textContent = String(text);
-    if (css) node.style.cssText = css;
-    return node;
-}
-
 function mqttById(id) { return document.getElementById(id); }
 
 function mqttSetText(id, text) {
     const node = mqttById(id);
     if (node) node.textContent = text;
-}
-
-function mqttInput(type, properties = {}) {
-    const input = document.createElement('input');
-    input.type = type;
-    input.style.cssText = type === 'checkbox'
-        ? 'accent-color: var(--accent); cursor: pointer;'
-        : 'width: 100%; box-sizing: border-box; margin: 0; padding: 8px;';
-    Object.keys(properties).forEach(key => { input[key] = properties[key]; });
-    return input;
-}
-
-function mqttField(id, label, input) {
-    const cell = mqttNode('div', '', 'flex: 1 1 0; min-width: 0;');
-    const title = mqttNode('label', label, 'display: block; margin-bottom: 3px; font-size: 13px; color: var(--text-2);');
-    title.htmlFor = id;
-    input.id = id;
-    cell.appendChild(title); cell.appendChild(input);
-    return cell;
-}
-
-function mqttRow(...cells) {
-    const row = mqttNode('div', '', 'display: flex; gap: 12px; margin: 8px 0; align-items: flex-end;');
-    cells.forEach(cell => row.appendChild(cell));
-    return row;
-}
-
-function mqttCheckbox(id, label) {
-    const row = mqttNode('div', '', 'margin: 4px 0;');
-    const box = mqttInput('checkbox');
-    box.id = id;
-    const title = mqttNode('label', label, 'margin-left: 8px;');
-    title.htmlFor = id;
-    row.appendChild(box); row.appendChild(title);
-    return row;
-}
-
-function mqttHint(id, css) {
-    const node = mqttNode('p', '', css);
-    node.id = id;
-    return node;
 }
 
 function clearMQTTRecheck() {
@@ -93,7 +45,9 @@ function mqttRefreshButtons() {
     const save = mqttById('mqtt-settings-save');
     if (save) save.disabled = mqttSettingsBusy;
     const clear = mqttById('mqtt-settings-clear-password');
-    if (clear) clear.disabled = mqttSettingsBusy || !(mqttSavedSettings && mqttSavedSettings.password_set);
+    if (!clear) return;
+    clear.hidden = !(mqttSavedSettings && mqttSavedSettings.password_set);
+    clear.disabled = mqttSettingsBusy || clear.hidden;
 }
 
 function updateMQTTHint() {
@@ -103,66 +57,35 @@ function updateMQTTHint() {
 }
 
 function createMQTTSettingsModal() {
-    const modal = document.createElement('div');
-    modal.id = 'mqtt-settings-modal'; modal.className = 'modal';
-    const content = document.createElement('div');
-    content.className = 'modal-content';
-    content.style.cssText = 'display: flex; flex-direction: column; box-sizing: border-box; width: 94vw !important; max-width: 560px !important; height: auto !important; max-height: 96vh; margin: 2vh auto !important; padding: 16px 20px;';
-
-    const header = mqttNode('div', '', 'display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto;');
-    header.appendChild(mqttNode('h2', 'MQTT Settings', 'margin: 0 0 6px 0;'));
-    const close = mqttNode('span', '\u00d7', 'cursor: pointer; font-size: 26px; line-height: 1; padding: 0 4px;');
-    close.className = 'close'; close.addEventListener('click', closeMQTTSettings);
-    header.appendChild(close);
-    content.appendChild(header);
-
-    const body = mqttNode('div', '', 'flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px;');
+    const { modal, body, footer } = buildDialog('mqtt-settings-modal', 'MQTT', closeMQTTSettings);
     body.id = 'mqtt-settings-body';
-    body.appendChild(mqttNode('p', 'Messages on <prefix>/<camera name>/event log an event for that camera. Saving applies at once.', 'color: var(--text-2); margin: 4px 0 8px 0; font-size: 13px;'));
-    body.appendChild(mqttCheckbox('mqtt-settings-enabled', 'Enabled'));
-    body.appendChild(mqttRow(mqttField('mqtt-settings-broker', 'Broker address', mqttInput('text', {placeholder: 'tcp://host:1883 or ssl://host:8883', autocomplete: 'off', spellcheck: false}))));
-    body.appendChild(mqttNode('p', 'ssl:// uses the system certificate store; self-signed brokers are not supported.', 'color: var(--text-6); font-size: 12px; margin: 0 0 6px 0;'));
-    body.appendChild(mqttNode('div', 'Credentials (optional)', 'font-size: 13px; color: var(--text-2); margin-top: 10px;'));
-    body.appendChild(mqttRow(
-        mqttField('mqtt-settings-username', 'Username', mqttInput('text', {autocomplete: 'off', spellcheck: false, maxLength: 256})),
-        mqttField('mqtt-settings-password', 'Password', mqttInput('password', {autocomplete: 'new-password', maxLength: 256}))));
-    const stateRow = mqttNode('div', '', 'display: flex; align-items: center; gap: 10px; margin: 2px 0 6px 0;');
-    stateRow.appendChild(mqttHint('mqtt-settings-password-state', 'flex: 1; margin: 0; font-size: 12px; color: var(--text-4);'));
-    const clear = mqttNode('button', 'Clear saved password', 'margin: 0; padding: 5px 10px; font-size: 13px; white-space: nowrap;');
-    clear.id = 'mqtt-settings-clear-password'; clear.type = 'button'; clear.className = 'btn btn-danger'; clear.disabled = true;
-    clear.addEventListener('click', clearMQTTPassword);
-    stateRow.appendChild(clear);
-    body.appendChild(stateRow);
-    const prefix = mqttInput('text', {autocomplete: 'off', spellcheck: false, maxLength: 128});
+    body.appendChild(uiSwitch('mqtt-settings-enabled', 'Log events from MQTT', 'A message for a camera adds an event to the event log. Changes apply when you save.'));
+    body.appendChild(uiStatus('mqtt-settings-connection'));
+    body.appendChild(uiField('mqtt-settings-broker', 'Broker address',
+        uiInput('text', { placeholder: 'tcp://host:1883 or ssl://host:8883', autocomplete: 'off', spellcheck: false }),
+        { hint: 'ssl:// checks the broker against the certificates of the system. Self-signed brokers are not supported.' }));
+    body.appendChild(uiFieldRow(
+        uiField('mqtt-settings-username', 'Username', uiInput('text', { placeholder: 'Optional', autocomplete: 'off', spellcheck: false, maxLength: 256 })),
+        uiField('mqtt-settings-password', 'Password', uiInput('password', { placeholder: 'Optional', autocomplete: 'new-password', maxLength: 256 }))));
+    const saved = uiNode('div', '', 'field field-control');
+    const state = uiNode('span', '', 'field-note');
+    state.id = 'mqtt-settings-password-state';
+    saved.appendChild(state);
+    const clear = uiButton('mqtt-settings-clear-password', 'Clear saved password', 'btn btn-small btn-danger', clearMQTTPassword);
+    clear.disabled = true; clear.hidden = true;
+    saved.appendChild(clear);
+    body.appendChild(saved);
+    const prefix = uiInput('text', { autocomplete: 'off', spellcheck: false, maxLength: 128 });
     prefix.addEventListener('input', updateMQTTHint);
-    body.appendChild(mqttRow(
-        mqttField('mqtt-settings-topic-prefix', 'Topic prefix', prefix),
-        mqttField('mqtt-settings-duration', 'Default clip length (s, 1-3600)', mqttInput('number', {min: '1', max: '3600', step: '1'}))));
-    body.appendChild(mqttHint('mqtt-settings-topic-hint', 'color: var(--text-6); font-size: 12px; margin: 0 0 6px 0;'));
-    const connection = mqttHint('mqtt-settings-connection', 'color: var(--text-2); margin: 8px 0 2px 0; font-weight: bold;');
-    connection.setAttribute('aria-live', 'polite');
-    body.appendChild(connection);
-    const status = mqttHint('mqtt-settings-status', 'color: var(--text-2); margin: 2px 0 4px 0; min-height: 1.4em; font-size: 13px;');
-    status.setAttribute('aria-live', 'polite');
-    body.appendChild(status);
-    content.appendChild(body);
-
-    const footer = mqttNode('div', '', 'display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--border);');
-    footer.id = 'mqtt-settings-footer';
-    // Both footer buttons share one size so they line up; only the border colour differs.
-    const footerButton = 'margin: 0; padding: 8px 16px; font-size: 14px; line-height: 1.2; box-sizing: border-box; ';
-    const save = mqttNode('button', 'Save', footerButton + 'border: 1px solid transparent;');
-    save.id = 'mqtt-settings-save'; save.type = 'button'; save.className = 'btn btn-primary';
-    save.addEventListener('click', saveMQTTSettings);
-    const refresh = mqttNode('button', 'Refresh status', footerButton + 'border: 1px solid var(--border-control);');
-    refresh.id = 'mqtt-settings-refresh'; refresh.type = 'button'; refresh.className = 'btn btn-small';
-    refresh.addEventListener('click', () => { readMQTTSettings(false, false, 'Status refreshed.'); });
-    footer.appendChild(save); footer.appendChild(refresh);
-    content.appendChild(footer);
-
-    modal.appendChild(content);
-    modal.addEventListener('click', event => { if (event.target === modal) closeMQTTSettings(); });
-    document.body.appendChild(modal);
+    body.appendChild(uiFieldRow(
+        uiField('mqtt-settings-topic-prefix', 'Topic prefix', prefix, { hint: ' ', hintId: 'mqtt-settings-topic-hint' }),
+        uiField('mqtt-settings-duration', 'Default clip length', uiInput('number', { min: '1', max: '3600', step: '1' }),
+            { unit: 'seconds', hint: '1 to 3600. Used when the message does not say how long the event lasts.' })));
+    body.appendChild(uiStatus('mqtt-settings-status'));
+    footer(
+        uiButton('mqtt-settings-refresh', 'Refresh status', 'btn push', () => { readMQTTSettings(false, false, 'Status refreshed.'); }),
+        uiButton('mqtt-settings-save', 'Save', 'btn btn-primary', saveMQTTSettings)
+    ).id = 'mqtt-settings-footer';
     return modal;
 }
 
@@ -195,7 +118,7 @@ function applyMQTTForm(data) {
 
 function showMQTTConnection(data, connecting) {
     let text;
-    if (!data.enabled) text = 'MQTT is disabled.';
+    if (!data.enabled) text = '';
     else if (data.connected) text = 'Connected to the broker.';
     else if (connecting) text = 'Connecting...';
     else text = 'Not connected. Check the broker address, credentials and the server log.';
@@ -238,7 +161,7 @@ function mqttBuildRequest() {
     const password = mqttById('mqtt-settings-password').value;
     const prefix = mqttById('mqtt-settings-topic-prefix').value.trim();
     const durationText = mqttById('mqtt-settings-duration').value.trim();
-    if (enabled && !broker) return { error: 'Enter the broker address, or untick Enabled.' };
+    if (enabled && !broker) return { error: 'Enter the broker address, or turn off Log events from MQTT.' };
     if (!prefix) return { error: 'Enter a topic prefix, for example camera.' };
     if (!/^[0-9]+$/.test(durationText) || Number(durationText) < 1 || Number(durationText) > 3600) return { error: 'Default duration must be a whole number of seconds from 1 to 3600.' };
     return { body: { enabled, broker, username, password, topic_prefix: prefix, default_duration_seconds: Number(durationText), clear_password: false } };

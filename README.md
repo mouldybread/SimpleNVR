@@ -64,6 +64,7 @@ If you lose your password, stop SimpleNVR and run `docker compose run --rm simpl
 ## Add cameras and record
 
 - Click the Cameras button to open the Cameras dialog. Add an RTSP URL, or import streams from go2rtc.
+- The ? buttons open a short explanation. Turn them off under Settings, Show help, once they are not needed. The choice applies to the browser it was made in.
 - Pick a recording mode for each camera: continuous, event-based (with a short pre-recording buffer), or none. Adding a camera does not start recording.
 - Live view needs go2rtc running on the host in the camera's RTSP URL, with its API on port `1984`. The camera name must match the go2rtc stream name.
 - If a camera fails to record, its status shows "Recording failed". The "Recording enabled" setting only means you asked for recording.
@@ -92,6 +93,12 @@ With `hybrid`, the newest recording is drawn on the timeline as an amber block t
 
 Use the timeline to find recordings and events. Recordings that meet, overlap or are less than 5 seconds apart are drawn as one block, and playback carries on into the next recording. A longer gap, such as a camera restart or an outage, shows as a gap, and playback stops there. Playback can pause briefly while the next recording loads. With the `hybrid` recording format you can also play the newest recording while it is still being written.
 
+To find an exact moment:
+
+- Click the timeline to play from there, or drag the white line. Its time is shown to the second while you drag, and playback jumps when you let go. Escape puts the line back.
+- Zoom with the mouse wheel or the `+` and `-` buttons, down to a quarter of an hour across the timeline.
+- When zoomed in, move through the day with the scroll bar, with Shift and the mouse wheel, or by holding the white line at an edge.
+
 ## Light and dark theme
 
 The web interface follows your browser or system setting, light or dark. To choose for yourself, use the theme button, the last button on the right of the header. Each click steps through System, Light and Dark, and the icon shows the current choice (monitor, sun or moon). System follows your device. The choice is saved in your browser, so it applies to that browser only.
@@ -107,14 +114,14 @@ There are two limits. Whichever is reached first wins.
 
 Deleted recordings cannot be recovered. Recording never stops because of the ceiling.
 
-Disk Usage per camera shows "Unavailable" if the folders could not be fully read. Refresh the page after a restart if it takes a while.
+Disk used per camera shows "Unavailable" if the folders could not be fully read. Refresh the page after a restart if it takes a while.
 
 ## Export video
 
 1. Select the cameras to export (up to 8).
 2. Move the playhead, then click the Export range button.
-3. Set the start and end by dragging the handles or using Earlier and Later.
-4. Choose a mode and click Queue exports.
+3. Set the start and end by dragging the handles or with the arrow buttons.
+4. Choose a mode and click Export.
 
 Modes:
 
@@ -176,13 +183,13 @@ The token can only trigger events. The sender must reach SimpleNVR over HTTPS wi
 
 ### MQTT
 
-Click the MQTT Settings button, tick Enabled, enter your broker address (and username and password if needed) and Save. It applies straight away.
+Click the MQTT Settings button, turn on Log events from MQTT, enter your broker address (and username and password if needed) and Save. It applies straight away.
 
 Publish `ON`, or JSON such as `{"label":"Person Detected","duration_seconds":45}`, to `camera/<camera name>/event`. Use the camera name exactly as shown. Use an `ssl://` broker address unless your network is trusted. See [MQTT events](docs/MQTT_EVENTS.md).
 
 ### Home Assistant (ESPHome)
 
-SimpleNVR can also appear in Home Assistant as an ESPHome device, with a recording switch and health sensors for each camera. It is off by default. Click the ESPHome Settings button, tick Enabled, publish port `6053` and add the device in Home Assistant with the key shown there. It does not provide live video; use go2rtc in Home Assistant for that. See [Home Assistant (ESPHome)](docs/ESPHOME.md).
+SimpleNVR can also appear in Home Assistant as an ESPHome device, with a recording switch and health sensors for each camera. It is off by default. Click the ESPHome Settings button, turn it on, publish port `6053` and add the device in Home Assistant with the key shown there. It does not provide live video; use go2rtc in Home Assistant for that. See [Home Assistant (ESPHome)](docs/ESPHOME.md).
 
 ## Monitoring resource use (optional)
 

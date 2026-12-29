@@ -53,10 +53,10 @@ context.hideEventTooltip(); assert.equal(body.children.length,0);
 context.renderEventsList([]); assert.equal(list.textContent,'No events to display');
 const normal = {id:'normal',label:'Motion Detected',camera_name:'Front Door',start_time:'2026-11-10T12:00:00Z',duration_seconds:10,lead_in:{requested_seconds:30,declared_seconds:25,status:'partial',basis:'declared_segment_times'}};
 context.renderEventsList([normal]);
-assert.ok(list.textContent.includes('Front Door')); assert.ok(list.textContent.includes('10 seconds'));
+assert.ok(list.textContent.includes('Front Door')); assert.ok(list.textContent.includes('10 s'));
 // The lead-in line is tooltip-only; the log list does not show it.
 assert.equal(list.textContent.includes('Lead-in'),false);
-for (const name of ['eye','video','clock','timer','monitor-play']) assert.ok(iconNames(list).includes(name),name);
+for (const name of ['eye','monitor-play']) assert.ok(iconNames(list).includes(name),name);
 context.renderEventsList([{...normal,label:'Custom label'}]); assert.ok(iconNames(list).includes('bell'));
 assert.equal(context.pwned,undefined);
 

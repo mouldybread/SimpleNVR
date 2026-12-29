@@ -17,19 +17,18 @@ const {environment, letterId, view, response} = require('./export-ui-fixture.cjs
   assert.equal(items.length, 3);
   const [ready, expired, queued] = items.map(item => item.textContent);
 
-  assert.match(ready, /Front door — Accurate cut/);
-  assert.match(ready, /Requested: .*2026.* to .*2026/);
-  assert.match(ready, /Saved range: .*\(extended to the nearest safe copy cut\)/);
-  assert.equal(items[0].children.filter(c => c.tagName === 'a' && c.href === '/api/exports/download?id=' + letterId('a')).length, 1);
+  assert.match(ready, /^Front doorReady, .*Accurate, saved /);
+  assert.match(ready, /saved .*2026.* to .*\(widened to a safe cut\)/);
+  assert.equal(items[0].children.at(-1).children.filter(c => c.tagName === 'a' && c.href === '/api/exports/download?id=' + letterId('a')).length, 1);
 
-  assert.match(expired, /Back <b>yard<\/b> — Original quality/);
+  assert.match(expired, /^Back <b>yard<\/b>/);
   assert.match(expired, /Expired: The prepared file expired and was deleted/);
-  assert.match(expired, /Requested: /);
-  assert.equal(items[1].children.filter(c => c.tagName === 'button' || c.tagName === 'a').length, 0, 'an expired job offers no actions');
+  assert.match(expired, /Copy, .*2026.* to /);
+  assert.equal(items[1].children.at(-1).children.filter(c => c.tagName === 'button' || c.tagName === 'a').length, 0, 'an expired job offers no actions');
   assert.equal(env.all(n => n.tagName === 'b').length, 0, 'camera names are text, never markup');
 
   assert.match(queued, /^Export cccccccc/, 'invalid server fields fall back to the id');
-  assert.ok(!queued.includes('Requested:'));
+  assert.ok(!queued.includes(' to '));
   assert.ok(!queued.includes('bogus'));
   console.log('PASS queue items show camera, mode, requested and saved range from the server after a reload; expired items stay visible without actions; invalid fields are ignored');
 })().catch(error => { console.error(error); process.exitCode = 1; });

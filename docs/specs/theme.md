@@ -42,7 +42,7 @@ Files not yet read in full: `esphome-settings.js`, `filesystem-ceiling.js`, and 
 
 ### Variables
 
-Names are by role. In the dark set each variable has the exact value used today. Several roles share one dark value on purpose (for example `--bg-control`, `--bg-hover`, `--border` and `--tl-tick-minor` are all `#333`); they split in the light set. Do not merge roles in CP0.
+Names are by role. In the dark set each variable started with the value used before the theme work. The interface refresh added the `-fill` and `-text` variables and made neutral buttons the default: colour marks the main action, deleting, and status. Several roles share one dark value on purpose (for example `--bg-control`, `--bg-hover`, `--border` and `--tl-tick-minor` are all `#333`); they split in the light set. Do not merge roles in CP0.
 
 | Variable | Dark | Light | Used for |
 |---|---|---|---|
@@ -51,35 +51,31 @@ Names are by role. In the dark set each variable has the exact value used today.
 | --bg-panel | #1f1f1f | #e8ebef | header boxes, sidebar, export panel, sub-sections |
 | --bg-control | #333 | #ffffff | inputs, selects, small buttons, camera card |
 | --bg-hover | #333 | #e3e6ea | hover on list items, dropdown options |
-| --bg-box | #3a3a3a | #f8f9fa | camera box |
 | --bg-disabled | #444 | #d5d9de | disabled buttons |
 | --border | #333 | #c9ced4 | dividers |
 | --border-subtle | #444 | #b8bec6 | input and dropdown borders |
 | --border-control | #555 | #7a818a | control borders that must reach 3:1 |
 | --text | #fff | #14181c | main text |
 | --text-1 to --text-8 | #ddd, #ccc, #bbb, #aaa, #999, #888, #777, #666 | #2a2f35 to #575f69 | secondary text, one variable per current grey |
-| --accent | #4CAF50 | #256b29 | green fills, borders, text |
-| --accent-hover | #45a049 | #1b5e20 | green hover |
-| --danger | #f44336 | #bd2222 | red fills, text |
-| --danger-hover | #da190b | #a51d1d | red hover |
+| --accent | #4CAF50 | #256b29 | status dots, borders, focus rings |
+| --accent-fill | #2e7d32 | #256b29 | the main button of an area, switches |
+| --accent-fill-hover | #256b29 | #1b5e20 | hover |
+| --danger | #f44336 | #bd2222 | error dots and borders, playhead |
+| --danger-text | #ff8a80 | #bd2222 | red text: delete buttons, errors |
+| --danger-fill | #b3261e | #bd2222 | a delete button that waits for its confirming click |
+| --danger-fill-hover | #8c1d18 | #a51d1d | hover |
 | --info | #2196F3 | #1565c0 | blue fills, borders |
-| --info-hover | #0b7dda | #0d47a1 | blue hover |
-| --orange | #ff6b00 | #b34700 | remove all |
-| --orange-hover | #e65100 | #8f3a00 | hover |
-| --warn | #ff9800 | #8f4e00 | warning toast, warning button |
-| --warn-hover | #f57c00 | #7a4200 | hover |
+| --warn | #ff9800 | #8f4e00 | warning toast |
 | --warn-text | #ffb300 | #8a5a00 | amber status text (cleanup panel) |
 | --accent-ring | rgba(76,175,80,0.2) | rgba(37,107,41,0.25) | focus ring |
 | --accent-shadow | rgba(76,175,80,0.3) | rgba(37,107,41,0.3) | event hover shadow |
 | --info-tint | rgba(33,150,243,0.18) | rgba(21,101,192,0.15) | export range band |
 | --tint-hover-strong | rgba(255,255,255,0.1) | rgba(0,0,0,0.1) | drag handle hover |
-| --purple | #9C27B0 | #7b1fa2 | mode, retention buttons |
-| --purple-hover | #7B1FA2 | #4a148c | hover |
 | --neutral | #666 | #596069 | secondary button |
 | --neutral-hover | #555 | #434950 | hover |
 | --on-fill | #fff | #fff | text on filled buttons |
 | --icon-color | #fff | #14181c | all icons |
-| --backdrop | rgba(0,0,0,0.9) | rgba(0,0,0,0.5) | modal backdrop |
+| --backdrop | rgba(0,0,0,0.65) | rgba(0,0,0,0.5) | modal backdrop |
 | --tint-hover | rgba(255,255,255,0.05) | rgba(0,0,0,0.05) | section header hover |
 | --shadow | rgba(0, 0, 0, 0.3) | rgba(0,0,0,0.18) | dropdown and toast shadows |
 | --shadow-modal | rgba(0,0,0,0.5) | rgba(0,0,0,0.25) | modal shadow |
@@ -152,7 +148,7 @@ The order differs from the suggested one: the light set (CP4) comes after all in
 1. Run every `tests/frontend/*.cjs` with Node in each of `TZ=UTC`, `TZ=America/Chicago` and `TZ=Asia/Hong_Kong`. Run `go test ./...` and `python3 -m unittest discover -s tests/acceptance` when Go or Python is touched (CP3).
 2. Confirm `safety / Required checks - all must pass` on the PR.
 3. Visual checks are done by the owner. Each PR body lists what to look at in both themes: header, timeline, camera dialog, export panel, toasts, login page, focus rings, and video tiles staying dark.
-4. Contrast: every pair in the light set is in `docs/specs/theme-contrast.md`. All 116 pairs reach WCAG AA (4.5:1 for text, 3:1 for icons, borders and focus rings). The file also lists the existing dark pairs and the camera palette that do not.
+4. Contrast: every pair in the light set is in `docs/specs/theme-contrast.md`. All 95 pairs reach WCAG AA (4.5:1 for text, 3:1 for icons, borders and focus rings). The file also lists the existing dark pairs and the camera palette that do not.
 
 Each PR body says what ran, what did not run, and what is untested. No visual result is claimed that has not been seen.
 

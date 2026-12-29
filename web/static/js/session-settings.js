@@ -1,30 +1,13 @@
-// Session timeout settings. Saving restarts SimpleNVR so the new values take effect.
+// Settings: help texts for this browser, and the sign-in timeouts. Saving the timeouts restarts SimpleNVR so they take effect.
 const SESSION_SETTINGS_URL = '/api/settings/session';
 const SESSION_RESTART_URL = '/api/settings/restart';
 const SESSION_SAVE_LABEL = 'Save and restart';
 let sessionSettingsArmed = false;
 let sessionSettingsArmTimer = null;
 
-function sessionSettingsNode(tag, text = '', css = '') {
-    const node = document.createElement(tag);
-    node.textContent = String(text);
-    if (css) node.style.cssText = css;
-    return node;
-}
-
 function sessionSettingsStatus(text) {
     const status = document.getElementById('session-settings-status');
     if (status) status.textContent = text;
-}
-
-function sessionSettingsField(id, label, min, max) {
-    const row = sessionSettingsNode('div', '', 'margin: 12px 0;');
-    const title = sessionSettingsNode('label', label, 'display: block; margin-bottom: 4px;');
-    title.htmlFor = id;
-    const input = document.createElement('input');
-    input.type = 'number'; input.id = id; input.min = String(min); input.max = String(max); input.step = '1';
-    row.appendChild(title); row.appendChild(input);
-    return row;
 }
 
 function disarmSessionSettings() {
@@ -36,28 +19,24 @@ function disarmSessionSettings() {
 }
 
 function createSessionSettingsModal() {
-    const modal = document.createElement('div');
-    modal.id = 'session-settings-modal'; modal.className = 'modal';
-    const content = document.createElement('div');
-    content.className = 'modal-content';
-    content.style.cssText = 'width: fit-content !important; max-width: 520px !important; height: auto !important; padding: 20px;';
-    const close = sessionSettingsNode('span', '\u00d7'); close.className = 'close';
-    close.addEventListener('click', closeSessionSettings);
-    content.appendChild(close);
-    content.appendChild(sessionSettingsNode('h2', 'Session Settings'));
-    content.appendChild(sessionSettingsNode('p', 'Saving restarts SimpleNVR so the new values take effect. Live views and exports stop, recording pauses until it is back, and everyone is signed out.', 'color: var(--text-2); margin: 10px 0;'));
-    content.appendChild(sessionSettingsField('session-idle-minutes', 'Idle timeout (minutes, 1 to 1440)', 1, 1440));
-    content.appendChild(sessionSettingsField('session-lifetime-minutes', 'Maximum session length (minutes, 5 to 43200)', 5, 43200));
-    const status = sessionSettingsNode('p', '', 'color: var(--text-2); margin: 10px 0; min-height: 1.4em;');
-    status.id = 'session-settings-status'; status.setAttribute('aria-live', 'polite');
-    content.appendChild(status);
-    const save = sessionSettingsNode('button', SESSION_SAVE_LABEL);
-    save.id = 'session-settings-save'; save.type = 'button'; save.className = 'btn btn-primary';
-    save.addEventListener('click', saveSessionSettings);
-    content.appendChild(save);
-    modal.appendChild(content);
-    modal.addEventListener('click', event => { if (event.target === modal) closeSessionSettings(); });
-    document.body.appendChild(modal);
+    const { modal, body, footer } = buildDialog('session-settings-modal', 'Settings', closeSessionSettings);
+    const browser = uiNode('div', '', 'dialog-section');
+    browser.appendChild(uiNode('h3', 'This browser'));
+    const hints = uiSwitch('settings-show-hints', 'Show help');
+    hints.appendChild(uiNode('span', 'The ? buttons and the names of the icons', 'field-note'));
+    hints.children[0].addEventListener('change', event => setHintsEnabled(event.target.checked));
+    browser.appendChild(hints);
+    body.appendChild(browser);
+
+    const session = uiNode('div', '', 'dialog-section');
+    session.appendChild(uiNode('h3', 'Sign-in'));
+    session.appendChild(uiFieldRow(
+        uiField('session-idle-minutes', 'Sign out when idle for', uiInput('number', { min: '1', max: '1440', step: '1' }), { unit: 'minutes', hint: '1 to 1440 minutes (24 hours).' }),
+        uiField('session-lifetime-minutes', 'Sign out at the latest after', uiInput('number', { min: '5', max: '43200', step: '1' }), { unit: 'minutes', hint: '5 to 43200 minutes (30 days), even when SimpleNVR is in use.' })));
+    session.appendChild(uiNode('p', 'Saving restarts SimpleNVR: recording pauses until it is back, exports stop and everyone is signed out.', 'dialog-text'));
+    session.appendChild(uiStatus('session-settings-status'));
+    body.appendChild(session);
+    footer(uiButton('session-settings-save', SESSION_SAVE_LABEL, 'btn btn-primary', saveSessionSettings));
     return modal;
 }
 
@@ -68,7 +47,7 @@ function applySessionSettings(data) {
     document.getElementById('session-lifetime-minutes').value = String(data.lifetime_minutes);
     sessionSettingsStatus(data.restart_required
         ? `Running now: idle ${data.active_idle_minutes} min, maximum ${data.active_lifetime_minutes} min. The saved values apply after a restart.`
-        : `Running with idle ${data.active_idle_minutes} min and maximum ${data.active_lifetime_minutes} min.`);
+        : '');
 }
 
 async function fetchSessionSettings() {
@@ -78,7 +57,7 @@ async function fetchSessionSettings() {
         if (!response.ok) throw new Error('HTTP ' + response.status);
         applySessionSettings(await response.json());
     } catch (error) {
-        sessionSettingsStatus('Unable to load session settings: ' + error.message);
+        sessionSettingsStatus('Unable to load the sign-in settings: ' + error.message);
     }
 }
 
@@ -123,7 +102,7 @@ async function saveSessionSettings() {
         }
         await sessionSettingsPost(SESSION_RESTART_URL, {});
         sessionSettingsStatus('Restarting... you will be returned to the sign-in page. If SimpleNVR does not come back, its container has no automatic restart policy; start it again manually.');
-        if (typeof showInfo === 'function') showInfo('SimpleNVR is restarting to apply the new session settings.');
+        if (typeof showInfo === 'function') showInfo('SimpleNVR is restarting to apply the new sign-in settings.');
     } catch (error) {
         const message = (saved ? 'Saved, but the restart failed: ' : 'Not saved: ') + error.message;
         sessionSettingsStatus(message);
@@ -135,6 +114,7 @@ async function saveSessionSettings() {
 function openSessionSettings() {
     const modal = document.getElementById('session-settings-modal') || createSessionSettingsModal();
     modal.classList.add('active'); modal.style.display = 'block';
+    document.getElementById('settings-show-hints').checked = hintsEnabled();
     fetchSessionSettings();
 }
 

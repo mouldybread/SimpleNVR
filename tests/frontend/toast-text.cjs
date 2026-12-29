@@ -27,17 +27,22 @@ class Element {
     }
 }
 function harness(missing = false) {
+    const ready = [], root = {}, scrolls = [], observed = [], header = {bottom:151.6, getBoundingClientRect() { return {bottom:this.bottom}; }};
     const container = new Element('div'), timers = new Map(); let next = 0, creations = 0;
     const context = vm.createContext({
-        document:{getElementById:id => { assert.equal(id, 'toast-container'); return missing ? null : container; },
+        document:{addEventListener(type, fn) { assert.equal(type, 'DOMContentLoaded'); ready.push(fn); },
+            documentElement:{style:{setProperty(name, value) { root[name] = value; }}},
+            querySelector:selector => { assert.equal(selector, '.section-header'); return header; },
+            getElementById:id => { assert.equal(id, 'toast-container'); return missing ? null : container; },
             createElement:tag => { creations++; return new Element(tag); },
             createElementNS:(ns, tag) => new Element(tag)},
-        window:{}, setTimeout(fn, delay) { const id = ++next; timers.set(id, {fn,delay}); return id; },
+        window:{addEventListener(type, fn) { assert.equal(type, 'scroll'); scrolls.push(fn); }},
+        ResizeObserver:class { constructor(fn) { this.fn = fn; } observe(element) { observed.push([element, this.fn]); } }, setTimeout(fn, delay) { const id = ++next; timers.set(id, {fn,delay}); return id; },
         fetch() { throw new Error('Notifications must not make requests'); }
     });
     vm.runInContext(fs.readFileSync('web/static/js/icons.js', 'utf8'), context, {filename:'web/static/js/icons.js'});
     vm.runInContext(source, context, {filename:'web/static/js/toast.js'});
-    return {context,container,timers,get creations() { return creations; },
+    return {context,container,timers,ready,root,scrolls,observed,header,get creations() { return creations; },
         flush(delay) { for (const [id, timer] of [...timers]) if (timer.delay === delay) { timers.delete(id); timer.fn(); } }
     };
 }
@@ -121,4 +126,16 @@ test('missing-container-no-work', () => {
 for (const [name, duration] of [['showSuccess',3000],['showInfo',3000],['showWarning',7000],['showError',10000]]) test('default-duration-' + name, () => {
     const h = harness(); h.context[name]('message');
     assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [10,duration]);
+});
+
+test('messages start below the header, wherever it ends, and at the top over a dialog', () => {
+    const h = harness();
+    h.ready.forEach(fn => fn());
+    assert.equal(h.root['--header-bottom'], '152px');
+    h.header.bottom = 300; assert.equal(h.observed[0][0], h.header); h.observed[0][1]();
+    assert.equal(h.root['--header-bottom'], '300px');
+    h.header.bottom = -40; h.scrolls[0](); assert.equal(h.root['--header-bottom'], '0px');
+    const css = fs.readFileSync('web/static/style.css', 'utf8');
+    assert.match(css, /#notices \{[^}]*top: var\(--header-bottom, 0\);/);
+    assert.match(css, /body:has\(\.modal\.active\) #notices \{\s*top: 0;/);
 });

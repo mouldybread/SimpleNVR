@@ -29,7 +29,7 @@ extra=""
 case "$mode" in
   test) pattern='^(TestParse|TestConfigured|TestHybrid|TestKilled|TestContinuousSession|TestStartupRecovery)'; measure=0 ;;
   measure) pattern='^TestMeasureRecordingFormat$'; measure=1 ;;
-  timeline) pattern='^(TestTimeline|TestETagMatches|TestBackground|TestSession|TestLongLived|TestFrontendTimelineRefresh)'; measure=0; extra="nodejs" ;;
+  timeline) pattern='^(TestTimeline|TestETagMatches|TestBackground|TestSession|TestLongLived|TestFrontend)'; measure=0; extra="nodejs" ;;
   *) echo "usage: $0 [test|measure|timeline]" >&2; exit 2 ;;
 esac
 

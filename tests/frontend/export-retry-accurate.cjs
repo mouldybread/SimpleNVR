@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {environment, view, response} = require('./export-ui-fixture.cjs');
 const list = () => Promise.resolve(response(200, {jobs: []}));
 const RETRY = n => n.text === 'Retry as Accurate';
-const SAVE = n => n.text === 'Download prepared video';
+const SAVE = n => n.text === 'Download';
 const refuse = planStatus => () => response(422, 'refused', planStatus ? {'X-Export-Plan-Status': planStatus} : {});
 
 async function session(replies, mode) {

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const {environment, letterId, view, response} = require('./export-ui-fixture.cjs');
 const seekSource = fs.readFileSync(path.join(__dirname, '../../web/static/js/playback-seek-session.js'), 'utf8');
-const UNKNOWN = 'Creation may be unknown if the response was lost; there is no automatic retry.';
+const UNKNOWN = 'It may have been created all the same; Refresh shows it.';
 const T = Date.parse('2026-11-21T12:00:00Z'), T2 = Date.parse('2026-11-21T15:00:00Z');
 const list = () => Promise.resolve(response(200, {jobs: []}));
 // The playback state seekToTime touches, without the video grid; the export fixture owns currentTimePosition.
@@ -70,13 +70,13 @@ const seek = (env, ms) => env.run(`seekToTime(new Date(${ms}))`);
     await done; return env.jobs()[0];
   };
   for (const [status, headers, reason] of [[503, {}, 'Prepared exports are unavailable; check NVR_EXPORT_SCRATCH_DIR, recording metadata, or a server restart.'],
-    [429, {}, 'Every retained export is ready or still preparing. Download and release one, or wait for one to expire.'],
+    [429, {}, 'Every retained export is ready or still preparing. Download one and remove it, or wait for one to expire.'],
     [422, {'X-Export-Plan-Status': 'profile'}, 'These recordings differ in resolution or audio settings, so they cannot be joined in either mode. Choose a range within one set of settings.'],
     [422, {}, 'Copy cannot cut this range safely: the nearest keyframe is too far away. Accurate can export this range.'],
     [422, {'X-Export-Plan-Status': 'gap'}, 'The start or end of the range has no recording; choose a range that begins and ends inside recorded footage.']]) {
     const j = await failure(() => Promise.resolve(response(status, 'refused', headers)));
     assert.equal(j.state, 'failed'); assert.equal(j.status.textContent, reason, `HTTP ${status} shows only the plain reason`);
-    assert.ok(!j.status.textContent.includes('Creation may be unknown'), `HTTP ${status} has no unknown-creation sentence`);
+    assert.ok(!j.status.textContent.includes('may have been created'), `HTTP ${status} has no unknown-creation sentence`);
     assert.equal(j.cancel.disabled, true);
   }
   // Network error, timeout and unreadable response keep it.
@@ -97,8 +97,8 @@ const seek = (env, ms) => env.run(`seekToTime(new Date(${ms}))`);
     });
     const done = env.run('startExportDownloads()'); await env.flush(); await env.fire(1500); await done;
     const j = env.jobs()[0];
-    assert.match(j.status.textContent, /Use the button below to cancel the server job/); assert.ok(!j.status.textContent.includes('Creation may be unknown'));
-    assert.equal(j.cancel.disabled, false); assert.equal(j.cancel.textContent, 'Cancel server job');
+    assert.match(j.status.textContent, /Cancel it, or wait for it to expire/); assert.ok(!j.status.textContent.includes('may have been created'));
+    assert.equal(j.cancel.disabled, false); assert.equal(j.cancel.textContent, 'Cancel');
   }
 
   // 5. The queue read on open already learns that prepared exports are disabled (503): Queue is disabled with a reason.
@@ -107,7 +107,7 @@ const seek = (env, ms) => env.run(`seekToTime(new Date(${ms}))`);
     const env = withSeek(() => Promise.resolve(disabled ? response(503, 'Prepared exports unavailable') : response(200, {jobs: []})));
     env.run('currentTimePosition=' + T); env.run('openExportPanel()'); await env.flush();
     assert.equal(env.find('export-start-btn').disabled, true, 'Queue is disabled when the server reports exports unavailable');
-    assert.match(env.find('export-queue-list').textContent, /Queueing is disabled/);
+    assert.match(env.find('export-queue-list').textContent, /Exporting is off/);
     env.run('updateDownloadTimeDisplay()'); assert.equal(env.find('export-start-btn').disabled, true, 'range edits do not re-enable Queue');
     disabled = false; await env.run('refreshExportQueue()');
     assert.equal(env.find('export-start-btn').disabled, false, 'a successful refresh re-enables Queue');

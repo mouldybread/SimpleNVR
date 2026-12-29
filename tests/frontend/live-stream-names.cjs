@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const source = fs.readFileSync('web/static/js/modals.js', 'utf8');
 const origin = 'https://nvr.invalid:9443';
-const videoHTML = '<video id="liveVideo" controls autoplay muted style="width: 100%; max-height: 70vh;"></video>';
+const videoHTML = '<video id="liveVideo" controls autoplay muted></video>';
 function harness(onDemand=false) {
     const nodes = new Map(), errors = [], assignments = [];
     let creations = 0, rewrites = 0;

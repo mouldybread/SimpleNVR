@@ -30,7 +30,7 @@ The Recording switch is the only thing Home Assistant can change. Retention and 
 ## Turn it on
 
 1. Sign in to SimpleNVR and click the ESPHome Settings button in the header.
-2. Tick **Enabled**. It applies at once; there is nothing to restart. The dialog should say "ESPHome is on and listening".
+2. Turn on **Let Home Assistant control recording**. It applies at once; there is nothing to restart. The dialog should say "ESPHome is on and listening".
 3. Publish the port. In your `compose.yaml`, add a line under `ports`:
 
 ```yaml

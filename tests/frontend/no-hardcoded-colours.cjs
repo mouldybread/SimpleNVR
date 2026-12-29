@@ -24,11 +24,9 @@ const PALETTE = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899
 const ALLOW = {
   'web/static/style.css': [
     // The dark set and the two light sets are removed before scanning; what is left are the video surfaces.
-    ['#000', 4, 'video surfaces: .stream-container, .playback-video-container, .video-grid, .video-cell video'],
+    ['#000', 2, 'video surfaces: .video-grid, .video-cell video'],
     ['#1a1a1a', 1, 'video surface: .video-cell'],
-    ['#666', 1, 'text on the black video surface: .placeholder-text'],
-    ['#f44336', 1, 'text on the black video surface: .stream-error'],
-    ['#4caf50', 2, 'on the video surface: .stream-loading text and the .video-label border'],
+    ['#4caf50', 1, 'on the video surface: the .video-label border'],
     ['#fff', 1, 'video overlay text: .video-label'],
     ['rgba(0,0,0,0.8)', 1, 'video overlay background: .video-label'],
   ],

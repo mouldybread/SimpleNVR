@@ -13,7 +13,7 @@ go test -race ./cmd/simplenvr
 TZ=UTC node tests/frontend/<name>.cjs
 ```
 
-Frontend tests also run in `America/Chicago` and `Asia/Hong_Kong`.
+`TestFrontend` runs every file in `tests/frontend` in `UTC`, `Asia/Hong_Kong` and `America/Chicago`. A new file needs no entry anywhere; a name ending in `-fixture.cjs` marks a helper that is not run on its own.
 
 Python acceptance helper tests: `python3 -m unittest discover -s tests/acceptance`
 

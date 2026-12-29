@@ -87,7 +87,7 @@ function renderTimeline() {
   const ctx=canvas.getContext('2d'),width=canvas.width=canvas.offsetWidth,height=canvas.height=85,viewport=timelineViewport();
   const theme=timelineTheme();ctx.fillStyle=theme.bg; ctx.fillRect(0,0,width,height); ctx.lineWidth=1;
   ctx.font='10px monospace'; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
-  const steps=viewport.visibleHours>=12?[2,1]:viewport.visibleHours>=4?[1,0.5]:viewport.visibleHours>=2?[0.5,1/6]:[1/6,1/60];
+  const steps=viewport.visibleHours>=12?[2,1]:viewport.visibleHours>=4?[1,0.5]:viewport.visibleHours>=2?[0.5,1/6]:viewport.visibleHours>=1?[1/6,1/60]:[1/12,1/60];
   function ticks(step,major) {
     const stepMs=step*3600000; let previousLabelRight=-Infinity;
     for (let index=Math.ceil((viewport.start-viewport.dayStart)/stepMs);;index++) {
@@ -125,27 +125,41 @@ function renderTimeline() {
     ctx.fillStyle=theme.bg;ctx.fillRect(left-1,top,spanWidth+2,blockHeight-2);
     ctx.fillStyle=theme.warning;ctx.fillRect(left,top,spanWidth,blockHeight-2);
   });
-  if (Number.isFinite(currentTimePosition) && currentTimePosition>=viewport.start && currentTimePosition<viewport.end) {
-    const x=TimelineGeometry.fractionAt(currentTimePosition,viewport)*width;
+  const dragged=timelineScrubTime!==null,playhead=dragged?timelineScrubTime:currentTimePosition;
+  if (Number.isFinite(playhead) && playhead>=viewport.start && playhead<viewport.end) {
+    const x=TimelineGeometry.fractionAt(playhead,viewport)*width;
     ctx.strokeStyle=theme.playhead;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke();ctx.lineWidth=1;
+    // The grip shows that the line can be moved.
+    ctx.fillStyle=theme.playhead;ctx.beginPath();ctx.moveTo(x-6,0);ctx.lineTo(x+6,0);ctx.lineTo(x,8);ctx.fill();
+    if (dragged) drawPlayheadTime(ctx,playhead,x,width,height,theme);
   }
   // Keep the export range bar aligned with the timeline after zoom, pan or day changes.
   if (typeof renderExportRangeOverlay==='function') renderExportRangeOverlay();
+  if (typeof updateTimelineScroll==='function') updateTimelineScroll(viewport);
+}
+// The time next to the playhead while it is dragged, on the side where it fits.
+function drawPlayheadTime(ctx,time,x,width,height,theme) {
+  const date=new Date(time),pad=value=>String(value).padStart(2,'0'),text=`${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  ctx.font='bold 13px monospace';ctx.textAlign='left';ctx.textBaseline='middle';
+  const box=ctx.measureText(text).width+12,left=x+6+box<=width?x+6:x-6-box,top=height-26;
+  ctx.fillStyle=theme.playhead;ctx.fillRect(left,top,box,20);
+  ctx.fillStyle=theme.bg;ctx.fillText(text,left+6,top+11);
 }
 function setupTimelineZoom() {
   const canvas=document.getElementById('timeline-canvas');if (!canvas) return;
   canvas.addEventListener('wheel',e=>{
     e.preventDefault();const pointer=timelinePointer(canvas,e);if (!pointer) return;
-    const zoom=Math.max(1,Math.min(24,timelineZoomLevel*(e.deltaY>0?0.8:1.25)));if (zoom===timelineZoomLevel) return;
-    const viewport=TimelineGeometry.zoomAt(timelineViewport(),pointer.fraction,zoom);
-    timelineZoomLevel=zoom;timelineOffset=viewport.offsetHours;renderTimeline();
+    // Sideways, or with Shift, the wheel scrolls. Browsers differ in which of the two values Shift changes.
+    if (e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)) {panTimeline(Math.sign(e.deltaX || e.deltaY)*timelineViewport().visibleHours/10);return;}
+    if (e.deltaY) zoomTimeline(timelineZoomLevel*(e.deltaY>0?0.8:1.25),pointer.fraction);
   },{passive:false});
 }
+function timelineEventAt(pointer) {return timelineEvents.find(event=>Number.isFinite(event._canvasX) && Number.isFinite(event._canvasY) && Math.hypot(pointer.x-event._canvasX,pointer.y-event._canvasY)<=event._radius+5);}
 function setupTimelineControls() {
   const canvas=document.getElementById('timeline-canvas');if (!canvas) return;
-  function hit(pointer) {return timelineEvents.find(event=>Number.isFinite(event._canvasX) && Number.isFinite(event._canvasY) && Math.hypot(pointer.x-event._canvasX,pointer.y-event._canvasY)<=event._radius+5);}
   canvas.addEventListener('click',e=>{
-    const pointer=timelinePointer(canvas,e);if (!pointer) return;const event=hit(pointer);
+    if (typeof timelineClickIgnored!=='undefined' && timelineClickIgnored) {timelineClickIgnored=false;return;}
+    const pointer=timelinePointer(canvas,e);if (!pointer) return;const event=timelineEventAt(pointer);
     if (event) {
       // A marker that stands for several events opens the earliest one.
       const target=Array.isArray(event._cluster) && event._cluster.length?event._cluster[0]:event;
@@ -157,7 +171,8 @@ function setupTimelineControls() {
     seekToTime(when);
   });
   canvas.addEventListener('mousemove',e=>{
-    const pointer=timelinePointer(canvas,e),event=pointer && hit(pointer);
+    if (timelineScrubTime!==null) return;
+    const pointer=timelinePointer(canvas,e),event=pointer && timelineEventAt(pointer);
     canvas.style.cursor=event?'pointer':'default';if (event) showEventTooltip(event,e.clientX,e.clientY);else hideEventTooltip();
   });
   canvas.addEventListener('mouseleave',hideEventTooltip);
@@ -187,6 +202,8 @@ function eventTooltipViewport() {
   const root=typeof document==='object' && document && document.documentElement?document.documentElement:{};
   return {width:view.innerWidth||root.clientWidth||0,height:view.innerHeight||root.clientHeight||0};
 }
+// The reminder what a click does is help; it goes when help is turned off in Settings.
+function eventClickHint() { return typeof hintsEnabled!=='function' || hintsEnabled(); }
 // Measures the tooltip at the top left corner, where it has the most room, then moves it. Without a
 // measurable size or viewport it stays where it was first put.
 function placeEventTooltip(tooltip,x,y) {
@@ -205,12 +222,12 @@ function showEventTooltip(event,x,y) {
   const group=Array.isArray(event._cluster) && event._cluster.length>1?event._cluster:null;
   if (!group) {
     appendEventTooltipDetails(tooltip,event);
-    tooltip.appendChild(eventTextElement('div','Click to view recording','font-size:10px;color:#888;margin-top:4px;font-style:italic;'));
+    if (eventClickHint()) tooltip.appendChild(eventTextElement('div','Click to view recording','font-size:10px;color:#888;margin-top:4px;font-style:italic;'));
   } else {
     tooltip.appendChild(eventTextElement('div',`${group.length} events close together`,'font-weight:bold;color:#4CAF50;margin-bottom:6px;'));
     group.slice(0,5).forEach(member=>{const item=document.createElement('div');item.style.cssText='margin-bottom:6px;';appendEventTooltipDetails(item,member);tooltip.appendChild(item);});
     if (group.length>5) tooltip.appendChild(eventTextElement('div',`+${group.length-5} more`,'font-size:11px;color:#ccc;'));
-    tooltip.appendChild(eventTextElement('div','Click to view the earliest recording','font-size:10px;color:#888;margin-top:4px;font-style:italic;'));
+    if (eventClickHint()) tooltip.appendChild(eventTextElement('div','Click to view the earliest recording','font-size:10px;color:#888;margin-top:4px;font-style:italic;'));
   }
   document.body.appendChild(tooltip); eventTooltip=tooltip;
   placeEventTooltip(tooltip,x,y);

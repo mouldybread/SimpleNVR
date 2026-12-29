@@ -1,42 +1,54 @@
+{{ if . }}
+<table class="data-table camera-table">
+<thead><tr>
+    <th class="col-drag"></th>
+    <th>Camera</th>
+    <th class="col-status">Status</th>
+    <th class="col-mode">Mode</th>
+    <th class="col-keep">Keep for (0 = no age limit)</th>
+    <th class="col-disk">Disk used</th>
+    <th class="col-actions"></th>
+</tr></thead>
+<tbody>
 {{ range . }}
 {{ $failed := and .IsRecording .RecordingHealth.Code }}
-<div class="camera-box" data-camera-id="{{ .ID }}">
-    <div class="drag-handle" draggable="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-grip-vertical"/></svg></div>
-    <div class="camera-details">
+<tr class="camera-box" data-camera-id="{{ .ID }}">
+    <td><div class="drag-handle" draggable="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-grip-vertical"/></svg></div></td>
+    <td>
         <div class="camera-title">{{ .Name }}</div>
-        <div class="camera-meta">
-            <span class="camera-rtsp">RTSP: {{ .RTSPUrl }}</span>
-            <span class="camera-folder">Folder: {{ .RecordDir }}</span>
-            <span class="camera-disk-usage">Disk Usage: {{ .DiskUsage }}</span>
-            <span class="camera-status">Status: <span class="{{ if $failed }}status-failed recording{{ else if .IsRecording }}status-recording{{ else }}status-idle{{ end }}">{{ if $failed }}Recording failed{{ if .RecordingHealth.Retrying }} — retrying{{ end }}{{ else if .IsRecording }}Recording enabled{{ else }}Recording stopped{{ end }}</span></span>
-            {{ if $failed }}
-            <span class="camera-recording-setting">Recording setting: Enabled</span>
-            <span class="camera-recording-error" role="status" data-error-code="{{ .RecordingHealth.Code }}">{{ .RecordingHealth.Message }}{{ if .RecordingHealth.Detail }} ({{ .RecordingHealth.Detail }}){{ end }}{{ if .RecordingHealth.PublicationMessage }} {{ .RecordingHealth.PublicationMessage }}{{ end }}</span>
-            {{ end }}
-            <span class="recording-mode">Recording Mode: <span>{{ .ModeDisplay }}</span></span>
-        </div>
-        <div class="camera-retention">
-            <label>Keep recordings for:</label>
-            <input type="number" id="retention-{{ .ID }}" value="{{ .RetentionDisplay }}" min="0" max="365">
-            <span>days (0 = no age limit)</span>
-            <button onclick="updateRetention('{{ .ID }}')" class="btn-update">Update</button>
-        </div>
-    </div>
-    <div class="camera-actions">
-        <button onclick="viewLiveStream('{{ .Name }}')" class="btn btn-view">View Live</button>
-        {{ if .IsRecording }}
-        <button onclick="stopRecording('{{ .ID }}')" class="btn btn-stop">Stop Recording</button>
-        {{ else }}
-        <button onclick="startRecording('{{ .ID }}')" class="btn btn-start">Start Recording</button>
+        <div class="camera-rtsp">{{ .RTSPUrl }}</div>
+        {{ if $failed }}
+        <span class="camera-recording-error" role="status" data-error-code="{{ .RecordingHealth.Code }}">{{ .RecordingHealth.Message }}{{ if .RecordingHealth.Detail }} ({{ .RecordingHealth.Detail }}){{ end }}{{ if .RecordingHealth.PublicationMessage }} {{ .RecordingHealth.PublicationMessage }}{{ end }}</span>
         {{ end }}
-        <button onclick="showModeModal('{{ .ID }}', '{{ .RecordingMode }}')" class="btn btn-mode">Change Mode</button>
-        <button onclick="clearCameraEvents('{{ .Name }}')" class="btn btn-warning">Clear Events</button>
-        <button onclick="removeCamera('{{ .ID }}')" class="btn btn-remove">Remove</button>
-    </div>
-</div>
+    </td>
+    <td><span class="{{ if $failed }}status-failed recording{{ else if .IsRecording }}status-recording{{ else }}status-idle{{ end }}">{{ if $failed }}Recording failed{{ if .RecordingHealth.Retrying }} — retrying{{ end }}{{ else if .IsRecording }}Recording enabled{{ else }}Recording stopped{{ end }}</span></td>
+    <td><button type="button" onclick="showModeModal('{{ .ID }}', '{{ .RecordingMode }}')" class="btn-mode" aria-label="Recording mode: {{ .ModeDisplay }}. Change.">{{ .ModeDisplay }}<svg class="icon icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></button></td>
+    <td><div class="camera-retention">
+        <input type="number" id="retention-{{ .ID }}" value="{{ .RetentionDisplay }}" min="0" max="365" aria-label="Days to keep recordings of {{ .Name }} (0 = no age limit)">
+        <span>days</span>
+        <button type="button" onclick="updateRetention('{{ .ID }}')" class="btn-update">Save</button>
+    </div></td>
+    <td class="number">{{ .DiskUsage }}</td>
+    <td><div class="camera-actions">
+        <button type="button" onclick="viewLiveStream('{{ .Name }}')" class="btn btn-view">View Live</button>
+        {{ if .IsRecording }}
+        <button type="button" onclick="stopRecording('{{ .ID }}')" class="btn btn-stop">Stop Recording</button>
+        {{ else }}
+        <button type="button" onclick="startRecording('{{ .ID }}')" class="btn btn-start">Start Recording</button>
+        {{ end }}
+        <details class="menu">
+            <summary aria-label="More actions for {{ .Name }}"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-ellipsis-vertical"/></svg></summary>
+            <div class="menu-panel">
+                <span class="menu-note">Folder: {{ .RecordDir }}</span>
+                <button type="button" onclick="clearCameraEvents('{{ .Name }}')" class="btn">Clear Events</button>
+                <button type="button" onclick="removeCamera('{{ .ID }}')" class="btn btn-danger btn-remove">Remove</button>
+            </div>
+        </details>
+    </div></td>
+</tr>
 {{ end }}
-{{ if not . }}
-<div style="padding: 20px; text-align: center; color: var(--text-5);">
-    No cameras configured yet. Add a camera or scan go2rtc to get started.
-</div>
+</tbody>
+</table>
+{{ else }}
+<p class="empty-note">No cameras configured yet. Add one below, or import them from go2rtc.</p>
 {{ end }}

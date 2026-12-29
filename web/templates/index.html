@@ -7,7 +7,7 @@
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
     <script src="/static/js/theme.js"></script>
     <link rel="stylesheet" href="/static/style.css">
-    <link rel="stylesheet" href="/static/modal-titlebar.css">
+    <link rel="stylesheet" href="/static/dialogs.css">
     <link rel="stylesheet" href="/static/header-layout.css">
     <link rel="stylesheet" href="/static/icons.css">
 </head>
@@ -35,22 +35,28 @@
                     <button onclick="openEventsModal()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="View Events" aria-label="View Events"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-clipboard-list"/></svg></button>
                     <button id="download-btn" type="button" onclick="openExportPanel()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Export range" aria-label="Export range" aria-controls="export-panel" aria-expanded="false"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-upload"/></svg></button>
                     <button onclick="openCameraSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Cameras" aria-label="Cameras"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-video"/></svg></button>
-                    <button onclick="openSessionSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Session Settings" aria-label="Session Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-lock"/></svg></button>
+                    <button onclick="openSessionSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Settings" aria-label="Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-settings"/></svg></button>
                     <button type="button" onclick="openMQTTSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="MQTT Settings" aria-label="MQTT Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-radio"/></svg></button>
                     <button type="button" onclick="openESPHomeSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="ESPHome Settings" aria-label="ESPHome Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-house"/></svg></button>
                     <button id="theme-btn" type="button" onclick="cycleTheme()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Theme: System. Switch to Light." aria-label="Theme: System. Switch to Light."><svg class="icon icon-lg icon-theme-system" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"/></svg><svg class="icon icon-lg icon-theme-light" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-sun"/></svg><svg class="icon icon-lg icon-theme-dark" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-moon"/></svg></button>
                 </div>
             </div>
-            <div class="section-content" id="playback-content"><div id="fullscreen-wrapper"><div id="video-grid" class="video-grid"></div><div class="timeline-container"><canvas id="timeline-canvas"></canvas><div id="timeline-range-overlay" class="timeline-range-overlay" hidden></div></div></div>
+            <div class="section-content" id="playback-content"><div id="fullscreen-wrapper"><div id="video-grid" class="video-grid"></div><div class="timeline-container"><canvas id="timeline-canvas"></canvas><div id="timeline-range-overlay" class="timeline-range-overlay" hidden></div>
+                <div class="timeline-scroll-row"><div id="timeline-scroll" class="timeline-scroll" role="scrollbar" tabindex="0" aria-label="Scroll the timeline" aria-controls="timeline-canvas" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true"><div id="timeline-scroll-thumb"></div></div>
+                    <button id="timeline-zoom-out" type="button" aria-label="Zoom the timeline out" onclick="zoomTimelineStep(0.5)" disabled>&minus;</button><button id="timeline-zoom-in" type="button" aria-label="Zoom the timeline in" onclick="zoomTimelineStep(2)">+</button></div></div></div>
                 <div id="export-panel" class="export-panel" role="region" aria-labelledby="export-panel-title" hidden>
                     <div class="export-panel-header"><h2 id="export-panel-title">Export range</h2><button type="button" class="btn btn-small" aria-label="Close export panel" onclick="closeExportPanel()"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-x"/></svg></button></div>
-                    <p id="export-camera-guidance" class="export-guidance" aria-live="polite"></p>
-                    <div id="export-range-controls"></div>
-                    <div class="export-panel-actions"><button id="export-start-btn" type="button" class="btn btn-primary" onclick="startExportDownloads()">Queue exports for selected cameras</button></div>
-                    <div id="download-status" class="export-batch"><h3>This request</h3><div id="download-progress-list"></div></div>
-                    <div class="export-queue">
-                        <div class="export-queue-header"><h3>Export queue (this session)</h3><button id="export-refresh-btn" type="button" class="btn btn-small" onclick="refreshExportQueue()">Refresh</button><button id="export-clear-btn" type="button" class="btn btn-small btn-danger" onclick="clearExportQueue()">Clear all</button></div>
-                        <div id="export-queue-list" aria-live="polite"></div>
+                    <div class="export-panel-columns">
+                        <div class="export-form">
+                            <div class="export-row"><span class="export-row-label">Cameras</span><p id="export-camera-guidance" class="export-guidance" aria-live="polite"></p></div>
+                            <div id="export-range-controls"></div>
+                            <div class="export-panel-actions"><button id="export-start-btn" type="button" class="btn btn-primary" onclick="startExportDownloads()">Export</button><button id="download-range-reset" type="button" class="btn" onclick="resetDownloadTimeRange()">Reset range</button></div>
+                        </div>
+                        <div class="export-queue">
+                            <div class="export-queue-header"><h3>Exports</h3><button id="export-refresh-btn" type="button" class="btn btn-small" onclick="refreshExportQueue()">Refresh</button><button id="export-clear-btn" type="button" class="btn btn-small btn-danger" onclick="clearExportQueue()">Clear all</button></div>
+                            <div id="download-progress-list"></div>
+                            <div id="export-queue-list" aria-live="polite"></div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -73,7 +79,7 @@
                 <div class="config-subsection">
                     <h3>Bulk Operations</h3>
                     <div class="bulk-ops">
-                        <div class="form-group"><label for="retention-all">Retention period (days):</label><input type="number" id="retention-all" min="0" max="365" value="7" title="0 = no age limit"><button onclick="setAllRetention()" class="btn">Set Retention</button></div>
+                        <div class="form-group"><label for="retention-all">Retention period (days):</label><input type="number" id="retention-all" min="0" max="365" value="7"><button onclick="setAllRetention()" class="btn">Set Retention</button></div>
                         <button onclick="openDeleteAllCamerasModal()" class="btn btn-danger">Remove All Cameras</button>
                         <button onclick="openDeleteAllRecordingsModal()" class="btn btn-danger">Delete All Recordings</button>
                         <button onclick="openClearEventsModal()" class="btn btn-danger">Clear All Events</button>
@@ -87,11 +93,9 @@
             </div>
         </section>
     </div>
-    <div id="live-modal" class="modal"><div class="modal-content"><span class="close" onclick="closeLiveModal()">&times;</span><h2 id="live-modal-title">Live Stream</h2><video id="live-video" autoplay muted controls></video></div></div>
-    <div id="retention-modal" class="modal"><div class="modal-content"><span class="close" onclick="closeRetentionModal()">&times;</span><h2>Set Retention Period</h2><p id="retention-camera-name"></p><div class="form-group"><label for="retention-days">Retention Days:</label><input type="number" id="retention-days" min="1" max="365" value="7"></div><button onclick="updateRetention()" class="btn btn-primary">Update</button></div></div>
     <div id="delete-recordings-modal" class="modal" style="z-index: 10001;">
         <div class="modal-content confirm-box">
-            <span class="close" onclick="closeDeleteRecordingsModal()">&times;</span><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-triangle-alert"/></svg> Delete All Recordings</h2>
+            <button type="button" class="close" aria-label="Close" onclick="closeDeleteRecordingsModal()">&times;</button><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-triangle-alert"/></svg> Delete All Recordings</h2>
             <div class="confirm-body">
                 <p class="confirm-warning">This will permanently delete ALL recordings from ALL cameras!</p>
                 <p class="confirm-prompt">To confirm, enter the code:</p>
@@ -103,7 +107,7 @@
     </div>
     <div id="delete-cameras-modal" class="modal" style="z-index: 10001;">
         <div class="modal-content confirm-box">
-            <span class="close" onclick="closeDeleteAllCamerasModal()">&times;</span><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-triangle-alert"/></svg> Delete All Cameras</h2>
+            <button type="button" class="close" aria-label="Close" onclick="closeDeleteAllCamerasModal()">&times;</button><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-triangle-alert"/></svg> Delete All Cameras</h2>
             <div class="confirm-body">
                 <p class="confirm-warning">This will permanently delete ALL cameras!</p>
                 <p class="confirm-prompt">To confirm, enter the code:</p>
@@ -115,7 +119,7 @@
     </div>
     <div id="clear-events-modal" class="modal" style="z-index: 10001;">
         <div class="modal-content confirm-box">
-            <span class="close" onclick="closeClearEventsModal()">&times;</span><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-triangle-alert"/></svg> Clear All Events</h2>
+            <button type="button" class="close" aria-label="Close" onclick="closeClearEventsModal()">&times;</button><h2><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-triangle-alert"/></svg> Clear All Events</h2>
             <div class="confirm-body">
                 <p class="confirm-warning">This will permanently delete ALL events from ALL cameras!</p>
                 <p class="confirm-prompt">To confirm, enter the code:</p>
@@ -128,6 +132,7 @@
     <div id="notices"><div id="operations-bar" role="status" aria-live="polite" hidden></div><div id="toast-container"></div></div>
     <script src="/static/js/icons.js"></script>
     <script src="/static/js/core.js"></script>
+    <script src="/static/js/dialogs.js"></script>
     <script src="/static/js/cameras.js"></script>
     <script src="/static/js/modals.js"></script>
     <script src="/static/js/filesystem-ceiling.js"></script>
@@ -138,6 +143,7 @@
     <script src="/static/js/playback-camera-date.js"></script>
     <script src="/static/js/playback-timeline-load.js"></script>
     <script src="/static/js/playback-canvas.js"></script>
+    <script src="/static/js/timeline-navigation.js"></script>
     <script src="/static/js/playback-seek-session.js"></script>
     <script src="/static/js/playback-video-controls.js"></script>
     <script src="/static/js/timeline-refresh.js"></script>

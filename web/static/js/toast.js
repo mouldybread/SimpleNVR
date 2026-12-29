@@ -65,6 +65,18 @@ function showInfo(message, duration) {
     return showToast(message, 'info', duration);
 }
 
+// Where the header ends depends on the window width and, on a phone, on how far the page is scrolled.
+function measureHeader() {
+    const header = document.querySelector('.section-header');
+    if (header) document.documentElement.style.setProperty('--header-bottom', Math.max(0, Math.round(header.getBoundingClientRect().bottom)) + 'px');
+}
+document.addEventListener('DOMContentLoaded', () => {
+    measureHeader();
+    window.addEventListener('scroll', measureHeader, { passive: true });
+    const header = document.querySelector('.section-header');
+    if (header) new ResizeObserver(measureHeader).observe(header);
+});
+
 // Replace alert() globally (optional - can be selective instead)
 window.showAlert = function(message) {
     showToast(message, 'info', 4000);

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const sources = ['cameras.js', 'modals.js'].map(name => ({
+const sources = ['cameras.js', 'modals.js', 'retention-days.js'].map(name => ({
   name,
   text: fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'static', 'js', name), 'utf8')
 }));
@@ -35,7 +35,7 @@ async function check(action, outcome) {
       addEventListener() {},
       querySelectorAll() { return []; }
     },
-    window: {},
+    window: {showSuccess(message) { successes.push(message); }, showError(message) { errors.push(message); }},
     FormData: class MockFormData { constructor(value) { this.form = value; } },
     setTimeout(callback, delay) { timers.push({callback, delay}); return timers.length; },
     clearTimeout() {},
@@ -64,7 +64,7 @@ async function check(action, outcome) {
     context.setupModalCameraForms();
     assert.equal(typeof form.onsubmit, 'function');
     form.onsubmit({preventDefault() { prevented++; }});
-  } else context.setAllRetentionFromModal();
+  } else context.window.setAllRetentionFromModal();
   for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(requests.length, 1, 'exactly one request; no retries');
@@ -82,7 +82,7 @@ async function check(action, outcome) {
     assert.equal(main.innerHTML, 'original-main');
     assert.equal(modal.innerHTML, 'original-modal');
     assert.equal(resets, 0, 'failure must preserve add form');
-    assert.equal(timers.length, 0, 'failure must not schedule success initialization');
+    assert.equal(timers.length, 0, 'failure must not schedule anything');
     assert.equal(refreshes.length, 0);
     assert.equal(bodyReads, 0, 'non-success response must not enter HTML handling');
     assert.doesNotMatch(errors[0], /rolled back|nothing (?:was )?changed|no changes (?:were )?made/i);
@@ -100,9 +100,8 @@ async function check(action, outcome) {
       assert.equal(main.innerHTML, html);
       assert.deepEqual(successes, ['Camera added successfully']);
       assert.equal(resets, 1);
-      assert.equal(timers.length, 1);
-      assert.equal(timers[0].delay, 50);
-      assert.equal(refreshes.length, 0);
+      assert.equal(timers.length, 0);
+      assert.deepEqual(refreshes, ['cameras-content']);
     } else {
       assert.equal(main.innerHTML, 'original-main', 'retain current modal-only success behavior');
       assert.deepEqual(successes, ['Retention period updated for all cameras']);
