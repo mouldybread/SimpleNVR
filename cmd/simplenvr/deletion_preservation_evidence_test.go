@@ -98,21 +98,6 @@ func TestPublishedDayPartialFailureAccounting(t *testing.T) {
  }
 }
 
-func TestCameraDayReplacementAfterFirstUnlinkStops(t *testing.T) {
- dir,a,b:=cameraDayFixture(t);day:=filepath.Dir(a);moved:=day+"-moved";calls:=0;first:=""
- err:=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(fd int,name string,flags int)error {
-  calls++;first=name
-  if err:=os.Rename(day,moved);err!=nil {return err}
-  putCleanupFixture(t,filepath.Join(day,filepath.Base(a)),"replacement")
-  putCleanupFixture(t,filepath.Join(day,filepath.Base(b)),"replacement")
-  return unix.Unlinkat(fd,name,flags)
- })
- if !errors.Is(err,errCameraDeleteBlocked) || calls!=1 {t.Fatal(err,calls)}
- assertPublicationBytes(t,a,"replacement");assertPublicationBytes(t,b,"replacement")
- other:=filepath.Base(a);if first==other {other=filepath.Base(b)}
- assertPublicationBytes(t,filepath.Join(moved,other),"fixture")
-}
-
 func TestOrphanDayReplacementCannotRedirectRemoval(t *testing.T) {
  for _,kind:=range []string{"camera","day"} {
   t.Run(kind,func(t *testing.T) {

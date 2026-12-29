@@ -280,6 +280,58 @@ function setAllRetention() {
     });
 }
 
+// Sends a removal and shows the camera list afterwards, also when the removal failed: some
+// cameras may be gone by then. The bar at the top (operations.js) reports the outcome.
+async function requestCameraRemoval(url, body) {
+    let response = null;
+    const request = fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        redirect: 'error'
+    });
+    watchOperations();
+    try {
+        response = await request;
+    } catch (error) {
+        console.error('Camera removal request failed:', error);
+    }
+    if (!response) {
+        showError('SimpleNVR did not answer. The removal may still be running; the bar at the top shows it when the connection is back.');
+    } else if (!response.headers.get('X-SimpleNVR-Operation')) {
+        showError(`The removal was not confirmed (HTTP ${response.status}). If it is still running, the bar at the top shows it.`);
+    }
+    watchOperations();
+    await reloadCameraLists();
+}
+
+let cameraListsReloadedAt = 0;
+
+// For the end of an operation: the page that started it has usually just reloaded.
+function reloadCameraListsOnce() {
+    if (Date.now() - cameraListsReloadedAt > 3000) reloadCameraLists();
+}
+
+async function reloadCameraLists() {
+    cameraListsReloadedAt = Date.now();
+    try {
+        const response = await fetch('/api/cameras', { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const html = await response.text();
+        if (!html.trim() || /<(?:!doctype|html|head|body)\b/i.test(html)) throw new Error('Expected a camera-list fragment');
+        for (const id of ['camera-list', 'modal-camera-list']) {
+            const list = document.getElementById(id);
+            if (list) list.innerHTML = html;
+        }
+        if (typeof initializeDragAndDrop === 'function') initializeDragAndDrop();
+        if (typeof updateSectionHeight === 'function') updateSectionHeight('cameras-content');
+        if (typeof loadTimelineCameras === 'function') await loadTimelineCameras();
+    } catch (error) {
+        console.error('Camera list refresh failed:', error);
+        showWarning('The camera list could not be refreshed. Reload the page to see it.');
+    }
+}
+
 function removeCamera(cameraId) {
     const button = event.target;
     
@@ -289,48 +341,7 @@ function removeCamera(cameraId) {
         button.textContent = 'Remove';
         button.classList.remove('confirm');
         
-        let responseStatus = null;
-        Promise.resolve().then(() => fetch('/api/cameras/delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: cameraId }),
-            redirect: 'error'
-        }))
-        .then(async response => {
-            responseStatus = response.status;
-            if (!response.ok || response.status !== 200 || response.redirected) {
-                throw new Error('Unexpected camera-removal response');
-            }
-            const contentType = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-            if (contentType !== 'text/html') throw new Error('Expected camera-list HTML');
-            const html = await response.text();
-            if (typeof html !== 'string' || !html.trim() || /<(?:!doctype|html|head|body)\b/i.test(html)) {
-                throw new Error('Expected a camera-list fragment');
-            }
-            return html;
-        })
-        .then(html => {
-            document.getElementById('camera-list').innerHTML = html;
-            const modalList = document.getElementById('modal-camera-list');
-            if (modalList) {
-                modalList.innerHTML = html;
-            }
-            if (typeof updateSectionHeight === 'function') {
-                updateSectionHeight('cameras-content');
-            }
-            
-            // Reload timeline camera selector
-            if (typeof loadTimelineCameras === 'function') {
-                loadTimelineCameras();
-            }
-            
-            showSuccess('Camera removed successfully');
-        })
-        .catch(error => {
-            console.error('Error removing camera:', error);
-            const status = Number.isInteger(responseStatus) ? ` (HTTP ${responseStatus})` : '';
-            const refused = responseStatus === 409 ? ' A 409 usually means the camera folder holds files removal will not delete, such as leftover .mp4.tmp files from an interrupted recording.' : ''; showError(`Camera-removal outcome could not be verified${status}.${refused} The displayed camera row may be stale: camera registration or recordings may already have changed. Refresh and review current state before retrying. No automatic retry was made.`);
-        });
+        requestCameraRemoval('/api/cameras/delete', { id: cameraId });
     } else {
         button.textContent = 'Click Again to Confirm';
         button.classList.add('confirm');
@@ -425,10 +436,6 @@ function closeDeleteAllCamerasModal() {
     if (modal) { modal.classList.remove('active'); modal.style.display = 'none'; }
     resetCameraRemovalConfirmation();
 }
-function cameraRemovalRefreshWarning(error) {
-    console.error('Camera-removal response received, but UI refresh failed:', error);
-    showWarning('Camera-removal response received, but the display could not refresh. Reload to review current cameras; no deletion totals were provided.');
-}
 async function removeAllCameras() {
     if (deleteCamerasPending) return;
     if (!cameraRemovalCodeValid()) { updateCameraRemovalInput(); return; }
@@ -446,34 +453,9 @@ async function removeAllCameras() {
     }
     deleteCamerasPending = true;
     resetCameraRemovalConfirmation();
-    let responseStatus = null, responseReceived = false;
+    closeDeleteAllCamerasModal();
     try {
-        const response = await fetch('/api/cameras/delete-all', {
-            method: 'POST', headers: {'Content-Type':'application/json'}, redirect: 'error'
-        });
-        responseStatus = response.status;
-        if (!response.ok || response.status !== 200 || response.redirected) throw new Error('Unexpected camera-removal response');
-        const contentType = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-        if (contentType !== 'text/html') throw new Error('Expected camera-list HTML');
-        const html = await response.text();
-        if (typeof html !== 'string' || !html.trim() || /<(?:!doctype|html|head|body)\b/i.test(html)) throw new Error('Expected a camera-list fragment');
-        responseReceived = true;
-        const mainList = document.getElementById('camera-list');
-        const modalList = document.getElementById('modal-camera-list');
-        if (!mainList && !modalList) throw new Error('Camera list display unavailable');
-        if (mainList) mainList.innerHTML = html;
-        if (modalList) modalList.innerHTML = html;
-        showInfo('Server returned a camera list after the removal request. Review the refreshed list; media deletion totals were not provided.');
-        closeDeleteAllCamerasModal();
-        if (typeof updateSectionHeight === 'function') updateSectionHeight('cameras-content');
-        if (typeof loadTimelineCameras === 'function') Promise.resolve(loadTimelineCameras()).catch(cameraRemovalRefreshWarning);
-    } catch (error) {
-        if (responseReceived) cameraRemovalRefreshWarning(error);
-        else {
-            console.error('Unable to verify camera-removal outcome:', error);
-            const status = Number.isInteger(responseStatus) ? ` (HTTP ${responseStatus})` : '';
-            showError(`Camera-removal outcome could not be verified${status}. Cameras may have been stopped or removed and files may have been deleted; no removal totals are confirmed. Review server state before reopening this dialog for fresh confirmation. No automatic retry was made.`);
-        }
+        await requestCameraRemoval('/api/cameras/delete-all', {});
     } finally {
         deleteCamerasPending = false;
         resetCameraRemovalConfirmation();
@@ -580,10 +562,12 @@ async function cleanupOrphanedRecordings(trigger = globalThis.event) {
     }
     let responseStatus = null;
     try {
-        const response = await fetch('/api/recordings/cleanup-orphaned', {
+        const request = fetch('/api/recordings/cleanup-orphaned', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' }
         });
+        if (typeof watchOperations === 'function') watchOperations();
+        const response = await request;
         responseStatus = response.status;
         if (!response.ok) throw new Error('Cleanup HTTP response was unsuccessful');
         renderOrphanCleanupOutcome(orphanCleanupOutcome(await response.json()));

@@ -19,6 +19,7 @@ const backgroundHeader = "X-SimpleNVR-Background"
 var backgroundReadPaths = map[string]bool{
 	"/api/timeline/recordings": true,
 	"/api/events/list":         true,
+	"/api/operations":          true,
 }
 
 // openRecordingPrefix is the route family for recordings that are still being

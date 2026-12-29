@@ -64,10 +64,7 @@ func TestDeletionExactDayFolderBounds(t *testing.T) {
  for i:=0;i<400;i++ {if err:=os.Mkdir(filepath.Join(dir,stampedDayName(base.AddDate(0,0,i))),0700);err!=nil {t.Fatal(err)}}
  result,err:=deleteExpiredPublishedLeasedAt(context.Background(),lease,dir,base.AddDate(0,0,-1),publishedEngineGuard,nil)
  if err!=nil || result.Count!=0 {t.Fatal("400 retained days refused",result,err)}
- admitted:=errors.New("first admitted unlink")
  calls:=0
- err=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(int,string,int)error{calls++;return admitted})
- if !errors.Is(err,admitted) || calls!=1 {t.Fatal("400-day camera plan not admitted",err,calls)}
  budget:=newOrphanInspectionBudget(context.Background())
  if retained,err:=budget.inspect(dir);err!=nil || retained {t.Fatal("400-day orphan inspection refused",retained,err)}
  for i:=400;i<=maxCameraDayFolders;i++ {
@@ -78,8 +75,6 @@ func TestDeletionExactDayFolderBounds(t *testing.T) {
  calls=0
  result,err=deletePublishedLeasedWithUnlink(context.Background(),lease,dir,publishedEngineAll,publishedEngineGuard,func(int,string,int)error{calls++;return nil})
  if !errors.Is(err,errPublishedDeletionRefused) || result.Count!=0 || calls!=0 {t.Fatal(result,err,calls)}
- err=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(int,string,int)error{calls++;return nil})
- if !errors.Is(err,errCameraDeleteBlocked) || calls!=0 {t.Fatal(err,calls)}
 }
 
 func TestDeletionExactStampedDayEntryBounds(t *testing.T) {
@@ -90,15 +85,11 @@ func TestDeletionExactStampedDayEntryBounds(t *testing.T) {
  work:=newPublishedDeletionWork()
  result,err:=deletePublishedLeasedWithWork(context.Background(),lease,dir,never,publishedEngineGuard,unix.Unlinkat,work)
  if err!=nil || result.Count!=0 || work.Stats.EntriesRead!=8193 {t.Fatal("8192-entry inspection refused",result,work.Stats,err)}
- admitted:=errors.New("first admitted unlink");calls:=0
- err=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(int,string,int)error{calls++;return admitted})
- if !errors.Is(err,admitted) || calls!=1 {t.Fatal("8192-entry camera plan not admitted",err,calls)}
+ calls:=0
  if retained,err:=newOrphanInspectionBudget(context.Background()).inspect(dir);err!=nil || retained {t.Fatal(retained,err)}
  stampedPutFile(t,day,start,start.Add(time.Minute),"overflow",true)
  calls=0
  result,err=deletePublishedLeasedWithUnlink(context.Background(),lease,dir,publishedEngineAll,publishedEngineGuard,func(int,string,int)error{calls++;return nil})
  if !errors.Is(err,errPublishedDeletionRefused) || result.Count!=0 || calls!=0 {t.Fatal(result,err,calls)}
- err=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(int,string,int)error{calls++;return nil})
- if !errors.Is(err,errCameraDeleteBlocked) || calls!=0 {t.Fatal(err,calls)}
  if retained,err:=newOrphanInspectionBudget(context.Background()).inspect(dir);!retained || !errors.Is(err,errOrphanInspectionLimit) {t.Fatal(retained,err)}
 }

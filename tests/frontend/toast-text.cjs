@@ -118,3 +118,7 @@ test('missing-container-no-work', () => {
     const h = harness(true); assert.equal(h.context.showToast('<img src=x>'), undefined);
     assert.equal(h.creations, 0); assert.equal(h.timers.size, 0);
 });
+for (const [name, duration] of [['showSuccess',3000],['showInfo',3000],['showWarning',7000],['showError',10000]]) test('default-duration-' + name, () => {
+    const h = harness(); h.context[name]('message');
+    assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [10,duration]);
+});

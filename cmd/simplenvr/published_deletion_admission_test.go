@@ -92,7 +92,8 @@ func TestPublishedDeletionProductionEntryUsesLeasedEngine(t *testing.T) {
 
 func TestManagedPublishedDeletionPreservesEarlierBulkSuccess(t *testing.T) {
  dir:=t.TempDir();putCleanupFixture(t,filepath.Join(dir,"a.mp4"),"bytes")
- n:=&NVR{cameras:map[string]*Camera{"a":{ID:"a",RecordDir:dir},"b":{ID:"b",RecordDir:filepath.Join(t.TempDir(),"missing")}}}
+ unusable:=filepath.Join(t.TempDir(),"not-a-folder");putCleanupFixture(t,unusable,"file")
+ n:=&NVR{cameras:map[string]*Camera{"a":{ID:"a",RecordDir:dir},"b":{ID:"b",RecordDir:unusable}}}
  w:=httptest.NewRecorder();serveManagedPublishedDeletion(w,httptest.NewRequest("POST","/api/recordings/delete-all",nil),n,deleteAllPublishedSteps)
  var body struct {Success bool `json:"success"`;Deleted int `json:"deleted"`;Failures int `json:"failures"`}
  if err:=json.Unmarshal(w.Body.Bytes(),&body);err!=nil {t.Fatal(err)}

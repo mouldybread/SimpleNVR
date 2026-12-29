@@ -79,7 +79,7 @@ func TestCleanupWorksPastFourHundredDays(t *testing.T) {
 	if err != nil || result.Count != 449 {
 		t.Fatal(result, err)
 	}
-	if err := removeCameraDirectory(t.Context(), dir, deletionGuard); err != nil {
+	if err := removeFolder(t.Context(), dir, deletionGuard); err != nil {
 		t.Fatal(err)
 	}
 }

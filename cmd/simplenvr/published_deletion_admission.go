@@ -3,7 +3,10 @@ package main
 import (
  "context"
  "encoding/json"
+ "errors"
+ "fmt"
  "net/http"
+ "os"
  "sort"
  "time"
 
@@ -23,6 +26,7 @@ type publishedDeletionSteps func(dir string) ([]publishedDeletionOperation,error
 // must become free between days.
 func deleteAllPublishedSteps(dir string) ([]publishedDeletionOperation,error) {
  days,err:=stampedDayNames(dir)
+ if errors.Is(err,os.ErrNotExist) {return nil,nil} // the folder is gone, so nothing is left to delete
  if err!=nil {return nil,err}
  steps:=make([]publishedDeletionOperation,0,len(days)+1)
  for _,day:=range days {steps=append(steps,deleteAllPublishedStep(day,false))}
@@ -57,6 +61,32 @@ func deleteRegisteredPublished(ctx context.Context,n *NVR,target publishedDeleti
  result,err:=operation(ctx,lease,target.dir,guard)
  if err!=nil && result.Failures==0 {result.Failures=1}
  return result,err
+}
+
+// serveTrackedPublishedDeletion shows the deletion as an operation and lets it finish when
+// the browser goes away. The page reports the answer itself, so the outcome is only kept
+// for a page that did not get it.
+func serveTrackedPublishedDeletion(w http.ResponseWriter,r *http.Request,n *NVR,tracker *operationTracker) {
+ if r.Method!=http.MethodPost {serveManagedPublishedDeletion(w,r,n,deleteAllPublishedSteps);return}
+ n.mu.RLock();total:=len(n.cameras);n.mu.RUnlock()
+ op:=tracker.start("Deleting all recordings")
+ files,failures,cameras:=0,0,0
+ plan:=func(dir string) ([]publishedDeletionOperation,error) {
+  op.progress(cameras,total,countNoun(files,"recording")+" deleted");cameras++
+  steps,err:=deleteAllPublishedSteps(dir)
+  if err!=nil {failures++}
+  for i,step:=range steps {
+   steps[i]=func(ctx context.Context,lease *mediaMutationLease,dir string,guard func() error) (publishedDeleteResult,error) {
+    result,err:=step(ctx,lease,dir,guard)
+    files+=result.Count;failures+=result.Failures
+    op.progress(cameras-1,total,countNoun(files,"recording")+" deleted")
+    return result,err
+   }
+  }
+  return steps,err
+ }
+ serveManagedPublishedDeletion(w,r.WithContext(context.WithoutCancel(r.Context())),n,plan)
+ finishUnwatched(op,r,failures,fmt.Sprintf("%s deleted.",countNoun(files,"recording")))
 }
 
 // recordingControlMu is deliberately not held: it would block Stop, Start and event

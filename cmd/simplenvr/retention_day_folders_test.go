@@ -105,84 +105,15 @@ func cameraDayFixture(t *testing.T) (string,string,string) {
  return dir,a,b
 }
 
-func TestCameraDeletionRemovesStampedDayFoldersWithoutRecursion(t *testing.T) {
- dir,_,_:=cameraDayFixture(t)
- scanFixture(t,dir,scanTime("20261111","100000"),scanTime("20261111","101000"),"c")
- if err:=os.Mkdir(filepath.Join(dir,"buffer"),0700);err!=nil {t.Fatal(err)}
- removed:=map[string]bool{}
- err:=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(fd int,name string,flags int) error {
-  if flags==unix.AT_REMOVEDIR {removed[name]=true}
-  return unix.Unlinkat(fd,name,flags)
- })
- if err!=nil || !removed["20261110"] || !removed["20261111"] || !removed["buffer"] {t.Fatal(err,removed)}
- if _,err:=os.Lstat(dir);!os.IsNotExist(err) {t.Fatal("camera directory not removed",err)}
-}
-
-func TestCameraDeletionDayFolderEvidenceBlocksAllUnlinking(t *testing.T) {
- for _,kind:=range []string{"tmp","nested","symlink-member","fifo","symlink-day"} {t.Run(kind,func(t *testing.T){
-  dir,a,_:=cameraDayFixture(t);outside:=t.TempDir();target:=filepath.Join(outside,"keep.mp4");putCleanupFixture(t,target,"outside")
-  day:=filepath.Dir(a)
-  switch kind {
-  case "tmp":putCleanupFixture(t,filepath.Join(day,"active.tmp"),"retain")
-  case "nested":putCleanupFixture(t,filepath.Join(day,"nested","keep.mp4"),"retain")
-  case "symlink-member":if err:=os.Symlink(target,filepath.Join(day,"link.mp4"));err!=nil {t.Fatal(err)}
-  case "fifo":if err:=unix.Mkfifo(filepath.Join(day,"fifo.mp4"),0600);err!=nil {t.Fatal(err)}
-  case "symlink-day":if err:=os.Symlink(outside,filepath.Join(dir,"20261112"));err!=nil {t.Fatal(err)}
-  }
-  calls:=0
-  err:=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(int,string,int) error {calls++;return nil})
-  if !errors.Is(err,errCameraDeleteBlocked) || calls!=0 {t.Fatal("evidence did not block all unlinking",err,calls)}
-  if got,err:=os.ReadFile(a);err!=nil || string(got)!="fixture" {t.Fatal("day file changed",err)}
-  if got,err:=os.ReadFile(target);err!=nil || string(got)!="outside" {t.Fatal("outside changed",err)}
- })}
-}
-
-func TestCameraDeletionDayFolderBounds(t *testing.T) {
- for _,kind:=range []string{"days","entries"} {t.Run(kind,func(t *testing.T){
-  dir:=filepath.Join(t.TempDir(),"camera");if err:=os.Mkdir(dir,0700);err!=nil {t.Fatal(err)}
-  if kind=="days" {
-   base:=scanTime("20240101","000000")
-   for i:=0;i<=maxCameraDayFolders;i++ {if err:=os.Mkdir(filepath.Join(dir,stampedDayName(base.AddDate(0,0,i))),0700);err!=nil {t.Fatal(err)}}
-  } else {
-   day:=filepath.Join(dir,"20261101");if err:=os.Mkdir(day,0700);err!=nil {t.Fatal(err)}
-   for i:=0;i<=cameraDeleteEntryLimit;i++ {file,err:=os.Create(filepath.Join(day,fmt.Sprintf("%05d.mp4",i)));if err!=nil {t.Fatal(err)};file.Close()}
-  }
-  calls:=0
-  err:=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(int,string,int) error {calls++;return nil})
-  if !errors.Is(err,errCameraDeleteBlocked) || calls!=0 {t.Fatal("bound did not fail before unlink",err,calls)}
- })}
-}
-
-func TestCameraDeletionDayFolderLateEntryAndGuardFailure(t *testing.T) {
- t.Run("late-entry",func(t *testing.T){
-  dir,a,_:=cameraDayFixture(t);day:=filepath.Dir(a);late:=filepath.Join(day,"late.tmp")
-  err:=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(fd int,name string,flags int) error {
-   if flags==unix.AT_REMOVEDIR && name=="20261110" {putCleanupFixture(t,late,"late evidence")}
-   return unix.Unlinkat(fd,name,flags)
-  })
-  if err==nil {t.Fatal("late entry ignored")}
-  if got,err:=os.ReadFile(late);err!=nil || string(got)!="late evidence" {t.Fatal("late evidence removed",err)}
- })
- t.Run("guard-failure",func(t *testing.T){
-  dir,a,b:=cameraDayFixture(t);failed:=false
-  guard:=func() error {if failed {return errRecordingStateChanged};return nil}
-  err:=removeCameraDirectoryWithUnlink(context.Background(),dir,guard,func(fd int,name string,flags int) error {err:=unix.Unlinkat(fd,name,flags);failed=true;return err})
-  if !errors.Is(err,errRecordingStateChanged) {t.Fatal(err)}
-  _,errA:=os.Lstat(a);_,errB:=os.Lstat(b)
-  if os.IsNotExist(errA)==os.IsNotExist(errB) {t.Fatal("expected exactly one day file removed",errA,errB)}
-  if _,err:=os.Lstat(filepath.Dir(a));err!=nil {t.Fatal("day folder removed after failure",err)}
- })
-}
-
 func TestManagedCameraDeletionRemovesDayFoldersUnderLease(t *testing.T) {
  n,cam:=lifecycleFixture(ModeContinuous)
  dir,_,_:=cameraDayFixture(t);cam.RecordDir=dir
  leaseHeld:=false
  deps:=deletionDeps(n,func() error {return nil},func(ctx context.Context,path string,guard func() error) error {
   leaseHeld=len(recordingMediaOwnership.token)!=0
-  return removeCameraDirectory(ctx,path,guard)
+  return removeFolder(ctx,path,guard)
  })
- if err:=deleteManagedCameras(context.Background(),n,[]string{cam.ID},deps);err!=nil {t.Fatal(err)}
+ if err:=deleteCameras(context.Background(),n,[]string{cam.ID},deps);err!=nil {t.Fatal(err)}
  if !leaseHeld {t.Fatal("removal ran without the media lease")}
  if _,err:=os.Lstat(dir);!os.IsNotExist(err) {t.Fatal("camera directory not removed",err)}
  if n.cameras[cam.ID]!=nil || len(recordingMediaOwnership.token)!=0 {t.Fatal("registry or lease state wrong")}

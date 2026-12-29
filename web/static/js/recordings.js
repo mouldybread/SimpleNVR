@@ -95,7 +95,9 @@ async function deleteAllRecordings() {
     resetRecordingDeletionConfirmation();
     let responseStatus = null;
     try {
-        const response = await fetch('/api/recordings/delete-all', {method:'POST'});
+        const request = fetch('/api/recordings/delete-all', {method:'POST'});
+        if (typeof watchOperations === 'function') watchOperations();
+        const response = await request;
         responseStatus = response.status;
         if (!response.ok) throw new Error('Deletion HTTP response was unsuccessful');
         const outcome = recordingDeletionOutcome(await response.json());

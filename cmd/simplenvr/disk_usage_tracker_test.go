@@ -109,7 +109,7 @@ func TestCameraDeletionEvictsDiskUsageCache(t *testing.T) {
  scanFixture(t,dir,scanTime("20200101","100000"),scanTime("20200101","101000"),"x")
  if _,err:=computeDiskUsage(context.Background(),recordingDiskUsageCache,dir,farFutureDiskUsageWork());err!=nil || recordingDiskUsageCache.size(dir)!=1 {t.Fatal("cache not populated",err)}
  deps:=deletionDeps(n,func()error{return nil},func(context.Context,string,func()error)error{return nil})
- if err:=deleteManagedCameras(context.Background(),n,[]string{cam.ID},deps);err!=nil {t.Fatal(err)}
+ if err:=deleteCameras(context.Background(),n,[]string{cam.ID},deps);err!=nil {t.Fatal(err)}
  n.mu.RLock();_,registered:=n.cameras[cam.ID];n.mu.RUnlock()
  if registered {t.Fatal("camera still registered")}
  if recordingDiskUsageCache.size(dir)!=0 {t.Fatal("a deleted camera's cached days were kept")}

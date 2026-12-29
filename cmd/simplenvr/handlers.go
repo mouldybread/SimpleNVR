@@ -13,14 +13,12 @@ func addCameraHandler(w http.ResponseWriter,r *http.Request) {
 
 func deleteCameraHandler(w http.ResponseWriter,r *http.Request) {
  req,ok:=decodeRecordingRequest(w,r);if !ok {return}
- if err:=deleteManagedCameras(r.Context(),nvr,[]string{req.ID},cameraDeletionDependencies(nvr));err!=nil {cameraDeletionError(w,err);return}
- camerasHandler(w,r)
+ if serveCameraDeletion(w,r,nvr,[]string{req.ID},cameraDeletionDependencies(nvr),operations) {camerasHandler(w,r)}
 }
 
 func deleteAllCamerasHandler(w http.ResponseWriter,r *http.Request) {
  if r.Method!=http.MethodPost {w.Header().Set("Allow","POST");http.Error(w,"Method not allowed",405);return}
- if err:=deleteManagedCameras(r.Context(),nvr,nil,cameraDeletionDependencies(nvr));err!=nil {cameraDeletionError(w,err);return}
- camerasHandler(w,r)
+ if serveCameraDeletion(w,r,nvr,nil,cameraDeletionDependencies(nvr),operations) {camerasHandler(w,r)}
 }
 
 var (
