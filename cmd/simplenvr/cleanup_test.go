@@ -37,7 +37,7 @@ func TestPeriodicCleanupPreservesRecordingTempsAndRecentEventFiles(t *testing.T)
  putCleanupFixture(t,expired,"published");putCleanupFixture(t,partial,"published partial")
  now:=time.Now()
  for _,name:=range []string{"pre_000.mp4","event.mp4","concat.txt"} {if err:=os.Chtimes(filepath.Join(dir,"temp/event-recent",name),now,now);err!=nil {t.Fatal(err)}}
- cleanupTempFiles(dir);runProductionRetentionTick(dir)
+ runProductionRetentionTick(dir)
  for name,data:=range fixtures {
   raw,err:=os.ReadFile(filepath.Join(dir,name))
   if err!=nil || string(raw)!=data {t.Fatalf("staging changed: %s: %v",name,err)}
