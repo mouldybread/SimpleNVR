@@ -29,13 +29,8 @@
     }
 
     function showLists(html, both) {
-        if (both) {
-            const main = document.getElementById('camera-list');
-            if (main) main.innerHTML = html;
-        }
-        const modal = document.getElementById('modal-camera-list');
-        if (modal) modal.innerHTML = html;
-        if (both && typeof window.updateSectionHeight === 'function') window.updateSectionHeight('cameras-content');
+        if (both) setCameraLists(html);
+        else drawCameraList(document.getElementById('modal-camera-list'), html);
     }
 
     function send(url, payload, success, failure, both) {

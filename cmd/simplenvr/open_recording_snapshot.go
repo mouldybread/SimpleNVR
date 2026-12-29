@@ -24,7 +24,9 @@ import (
 // pair per keyframe interval. A snapshot is that file up to the end of its K-th complete fragment, served as a
 // finite MP4 with Range support, with a sidx box inserted between the moov and the first fragment. Without
 // the sidx, Chrome probes every fragment header whenever a snapshot is opened (measured in the browser spike);
-// with it the player seeks straight to the fragment it needs. The same K always gives the same bytes, however
+// with it the player seeks straight to the fragment it needs. The moov also gets the duration of the snapshot (an
+// mehd box): Firefox does not read the sidx, and without the mehd it only knows the length of the part it has
+// downloaded, which stops growing after a few minutes of footage. The same K always gives the same bytes, however
 // much the file has grown since, so a page can keep requesting one snapshot while the file grows and switch to
 // a longer one when it wants to.
 //
@@ -39,6 +41,7 @@ const (
 	openRecordingRangeCap      = 1 << 20
 	openRecordingMaxConcurrent = 16
 	openRecordingMaxMoof       = 1 << 20
+	openRecordingMaxMoov       = 1 << 20
 	openRecordingMaxFragments  = 65535
 )
 
@@ -154,19 +157,71 @@ func openRecBoxFind(b []byte, path ...string) []byte {
 	return b
 }
 
-func openRecTimescale(f *os.File, moovStart, moovEnd int64) (uint32, error) {
-	b := make([]byte, moovEnd-moovStart)
-	if _, err := f.ReadAt(b, moovStart); err != nil {
-		return 0, err
+// openRecTimescales returns the movie's and the first track's timescale. moov is the whole box.
+func openRecTimescales(moov []byte) (movie, track uint32, err error) {
+	if len(moov) < 8 {
+		return 0, 0, errors.New("short moov box")
 	}
-	mdhd := openRecBoxFind(b[8:], "trak", "mdia", "mdhd")
-	if len(mdhd) < 24 {
-		return 0, errors.New("no mdhd box")
+	read := func(b []byte) (uint32, error) {
+		if len(b) < 24 {
+			return 0, errors.New("no mvhd or mdhd box")
+		}
+		if b[0] == 1 {
+			return binary.BigEndian.Uint32(b[20:24]), nil
+		}
+		return binary.BigEndian.Uint32(b[12:16]), nil
 	}
-	if mdhd[0] == 1 {
-		return binary.BigEndian.Uint32(mdhd[20:24]), nil
+	if movie, err = read(openRecBoxFind(moov[8:], "mvhd")); err != nil {
+		return 0, 0, err
 	}
-	return binary.BigEndian.Uint32(mdhd[12:16]), nil
+	track, err = read(openRecBoxFind(moov[8:], "trak", "mdia", "mdhd"))
+	return movie, track, err
+}
+
+// openRecMoovWithDuration returns a copy of the moov box whose mvex box starts with an mehd box that holds the
+// duration, given in ticks of the track's timescale.
+func openRecMoovWithDuration(moov []byte, ticks uint64) ([]byte, error) {
+	movie, track, err := openRecTimescales(moov)
+	if err != nil {
+		return nil, err
+	}
+	if movie == 0 || track == 0 || binary.BigEndian.Uint32(moov) != uint32(len(moov)) {
+		return nil, errors.New("unsupported moov box")
+	}
+	mehd := make([]byte, 20)
+	binary.BigEndian.PutUint32(mehd, uint32(len(mehd)))
+	copy(mehd[4:], "mehd")
+	mehd[8] = 1
+	binary.BigEndian.PutUint64(mehd[12:], ticks/uint64(track)*uint64(movie)+ticks%uint64(track)*uint64(movie)/uint64(track))
+	out := append(make([]byte, 0, len(moov)+len(mehd)), moov[:8]...)
+	found := false
+	for at := 8; at < len(moov); {
+		if len(moov)-at < 8 {
+			return nil, errors.New("malformed moov box")
+		}
+		size := int(binary.BigEndian.Uint32(moov[at:]))
+		if size < 8 || size > len(moov)-at {
+			return nil, errors.New("malformed moov box")
+		}
+		box := moov[at : at+size]
+		at += size
+		if string(box[4:8]) != "mvex" {
+			out = append(out, box...)
+			continue
+		}
+		if found || openRecBoxFind(box[8:], "mehd") != nil {
+			return nil, errors.New("unexpected mvex or mehd box")
+		}
+		found = true
+		start := len(out)
+		out = append(append(append(out, box[:8]...), mehd...), box[8:]...)
+		binary.BigEndian.PutUint32(out[start:], uint32(size+len(mehd)))
+	}
+	if !found {
+		return nil, errors.New("no mvex box")
+	}
+	binary.BigEndian.PutUint32(out, uint32(len(out)))
+	return out, nil
 }
 
 // readOpenRecMoof returns the decode time of the first sample of the fragment and its track id.
@@ -213,6 +268,7 @@ type openRecordingIndex struct {
 	times       []uint64
 	track       uint32
 	timescale   uint32
+	moov        []byte
 }
 
 type openRecordingView struct {
@@ -220,6 +276,8 @@ type openRecordingView struct {
 	moofs, ends      []int64
 	times            []uint64
 	track, timescale uint32
+	moovStart        int64
+	moov             []byte // never changed once it has been read
 }
 
 // advance walks the top-level boxes from where the last call stopped. A box that is not completely on disk
@@ -277,8 +335,14 @@ func (idx *openRecordingIndex) advance(f *os.File, size int64) error {
 		idx.pos += sz
 	}
 	if idx.timescale == 0 && idx.moovEnd > idx.moovStart {
-		if scale, err := openRecTimescale(f, idx.moovStart, idx.moovEnd); err == nil {
-			idx.timescale = scale
+		if idx.moovEnd-idx.moovStart > openRecordingMaxMoov {
+			return errors.New("unsupported moov box")
+		}
+		moov := make([]byte, idx.moovEnd-idx.moovStart)
+		if _, err := f.ReadAt(moov, idx.moovStart); err == nil {
+			if _, scale, err := openRecTimescales(moov); err == nil {
+				idx.timescale, idx.moov = scale, moov
+			}
 		}
 	}
 	return nil
@@ -297,6 +361,8 @@ func (idx *openRecordingIndex) refresh(f *os.File, size int64) (openRecordingVie
 		times:     append([]uint64(nil), idx.times...),
 		track:     idx.track,
 		timescale: idx.timescale,
+		moovStart: idx.moovStart,
+		moov:      idx.moov,
 	}, nil
 }
 
@@ -361,6 +427,34 @@ func buildOpenRecSidx(track, timescale uint32, times []uint64, sizes []int64) ([
 		total += dur
 	}
 	return b, total, nil
+}
+
+// snapshot returns the first k fragments as one finite MP4 and its duration in timescale ticks.
+func (view openRecordingView) snapshot(f io.ReaderAt, k int) (*openRecVirtualFile, uint64, error) {
+	sizes := make([]int64, k)
+	for i := range sizes {
+		sizes[i] = view.ends[i] - view.moofs[i]
+	}
+	sidx, ticks, err := buildOpenRecSidx(view.track, view.timescale, view.times[:k], sizes)
+	if err != nil {
+		return nil, 0, err
+	}
+	moov, err := openRecMoovWithDuration(view.moov, ticks)
+	if err != nil {
+		return nil, 0, err
+	}
+	after := view.moovStart + int64(len(view.moov))
+	file := &openRecVirtualFile{segs: []openRecSegment{
+		{f, 0, view.moovStart},
+		{bytes.NewReader(moov), 0, int64(len(moov))},
+		{f, after, view.head - after},
+		{bytes.NewReader(sidx), 0, int64(len(sidx))},
+		{f, view.head, view.ends[k-1] - view.head},
+	}}
+	for _, segment := range file.segs {
+		file.size += segment.n
+	}
+	return file, ticks, nil
 }
 
 // ---- a file made of several byte ranges, served with Range support by http.ServeContent ----
@@ -583,16 +677,12 @@ func serveOpenRecordingState(w http.ResponseWriter, r *http.Request, n *NVR, roo
 		if f, current, view, err := loadOpenRecording(n, root, state.ID); err == nil {
 			f.Close()
 			if k := len(view.ends); k > 0 && view.timescale != 0 {
-				sizes := make([]int64, k)
-				for i := range sizes {
-					sizes[i] = view.ends[i] - view.moofs[i]
-				}
-				if sidx, ticks, err := buildOpenRecSidx(view.track, view.timescale, view.times[:k], sizes); err == nil {
+				if file, ticks, err := view.snapshot(nil, k); err == nil {
 					resp.Available = true
 					resp.ID = current.ID
 					resp.Fragments = k
 					resp.DurationMS = int64(ticks * 1000 / uint64(view.timescale))
-					resp.Bytes = view.ends[k-1] + int64(len(sidx))
+					resp.Bytes = file.size
 					if started, err := time.ParseInLocation(stampTimeLayout, current.File[:15], time.UTC); err == nil {
 						resp.StartedAt = started.Format(time.RFC3339)
 					}
@@ -629,25 +719,14 @@ func serveOpenRecordingSnapshot(w http.ResponseWriter, r *http.Request, n *NVR, 
 		}
 		k = want
 	}
-	sizes := make([]int64, k)
-	for i := range sizes {
-		sizes[i] = view.ends[i] - view.moofs[i]
-	}
-	sidx, _, err := buildOpenRecSidx(view.track, view.timescale, view.times[:k], sizes)
+	file, _, err := view.snapshot(f, k)
 	if err != nil {
 		http.Error(w, "Unable to index the open recording", http.StatusInternalServerError)
 		return
 	}
-	end := view.ends[k-1]
-	size := end + int64(len(sidx))
-	file := &openRecVirtualFile{size: size, segs: []openRecSegment{
-		{f, 0, view.head},
-		{bytes.NewReader(sidx), 0, int64(len(sidx))},
-		{f, view.head, end - view.head},
-	}}
-	capOpenRecRange(r, size, openRecordingRangeCap)
+	capOpenRecRange(r, file.size, openRecordingRangeCap)
 	w.Header().Set("Content-Type", "video/mp4")
 	w.Header().Set("X-Snapshot-Fragments", strconv.Itoa(k))
-	w.Header().Set("X-Snapshot-Length", strconv.FormatInt(size, 10))
+	w.Header().Set("X-Snapshot-Length", strconv.FormatInt(file.size, 10))
 	http.ServeContent(w, r, "snapshot.mp4", time.Time{}, file)
 }

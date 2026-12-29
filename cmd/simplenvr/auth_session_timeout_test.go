@@ -164,11 +164,11 @@ func TestSessionSettingsAPIRequiresDashboardSession(t *testing.T) {
 
 func TestSessionSettingsAPIGetAndSave(t *testing.T) {
 	h := newRenewalHarness(t, 0, 20*time.Minute, renewalDownstream)
-	if got := settingsView(t, settingsRequest(h, "GET", "", true, nil)); got != (sessionSettingsView{IdleMinutes: 20, LifetimeMinutes: 480, ActiveIdleMinutes: 20, ActiveLifetimeMinutes: 480}) {
+	if got := settingsView(t, settingsRequest(h, "GET", "", true, nil)); got != (sessionSettingsView{IdleMinutes: 20, LifetimeMinutes: 480, ActiveIdleMinutes: 20, ActiveLifetimeMinutes: 480, Version: version}) {
 		t.Fatalf("initial view %+v", got)
 	}
 	got := settingsView(t, settingsRequest(h, "POST", `{"idle_minutes":45,"lifetime_minutes":600}`, true, settingsJSON))
-	if got != (sessionSettingsView{IdleMinutes: 45, LifetimeMinutes: 600, ActiveIdleMinutes: 20, ActiveLifetimeMinutes: 480, RestartRequired: true}) {
+	if got != (sessionSettingsView{IdleMinutes: 45, LifetimeMinutes: 600, ActiveIdleMinutes: 20, ActiveLifetimeMinutes: 480, RestartRequired: true, Version: version}) {
 		t.Fatalf("saved view %+v", got)
 	}
 	saved, err := loadSessionSettings(sessionSettingsPath(h.a.path))

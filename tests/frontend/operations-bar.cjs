@@ -20,7 +20,7 @@ class Node {
     addEventListener(name, fn) { this.listeners[name] = fn; }
     find(tag) { for (const child of this.children) { const hit = child.tag === tag ? child : child.find(tag); if (hit) return hit; } return null; }
 }
-function harness() {
+function harness(stored = {}) {
     const bar = new Node('div'); bar.hidden = true;
     const timers = new Map(), events = {}, state = { answer: [], fail: false, calls: 0, now: 1000 }; let next = 0;
     const document = {
@@ -29,7 +29,7 @@ function harness() {
         querySelector: () => bar.children.find(row => row.className.includes('running')) || null
     };
     const c = vm.createContext({
-        document, Date: { now: () => state.now },
+        document, localStorage: { getItem: key => stored[key] ?? null, setItem(key, value) { if (stored.full) throw new Error('full'); stored[key] = value; } }, Date: { now: () => state.now },
         setTimeout(fn, delay) { timers.set(++next, { fn, delay }); return next; }, clearTimeout: id => timers.delete(id),
         fetch(url, init) {
             state.calls++; assert.equal(url, '/api/operations'); assert.equal(init.headers['X-SimpleNVR-Background'], '1');
@@ -67,6 +67,28 @@ for (const state of ['warning', 'error']) test(state + ' stays until it is close
     assert.deepEqual(h.delays(), []); assert.equal(h.bar.children[0].className, 'operation ' + state);
     h.bar.find('button').listeners.click(); assert.equal(h.bar.hidden, true);
     h.events.visibilitychange(); await settle(); assert.equal(h.bar.hidden, true);
+});
+test('a reload does not bring back what was shown or closed, but shows new outcomes', async () => {
+    const stored = {}, first = harness(stored), list = [op({ id: 'p', state: 'warning' }), op({ id: 'q', state: 'error' }), op({ id: 'd', state: 'done' })];
+    first.state.answer = list; first.events.DOMContentLoaded(); await settle();
+    first.bar.children[0].find('button').listeners.click();
+    const second = harness(stored); second.state.answer = [...list, op({ id: 'n', state: 'done' })]; second.events.DOMContentLoaded(); await settle();
+    assert.deepEqual(second.bar.children.map(row => row.dataset.id), ['q', 'n'], 'an open problem stays, the new outcome appears');
+});
+test('a browser that saw none of them shows only the newest success', async () => {
+    const h = harness(); h.state.answer = ['1', '2', '3'].map(id => op({ id, state: 'done' })); h.events.DOMContentLoaded(); await settle();
+    assert.deepEqual(h.bar.children.map(row => row.dataset.id), ['3']);
+});
+test('an outcome that arrives while the page is hidden waits until it is seen', async () => {
+    const stored = {}, h = harness(stored); h.document.hidden = true; h.state.answer = [op({ state: 'done' })]; h.events.DOMContentLoaded(); await settle();
+    assert.deepEqual(stored, {}); assert.deepEqual(h.delays(), []);
+    h.document.hidden = false; h.events.visibilitychange(); await settle(); assert.deepEqual(h.delays(), [10000]); assert.equal(h.bar.hidden, false);
+});
+test('damaged or full storage does not stop the bar', async () => {
+    for (const stored of [{ 'simplenvr-operations-seen': '{oops' }, { 'simplenvr-operations-seen': '5' }, { full: true }]) {
+        const h = harness(stored); h.state.answer = [op({ state: 'error' })]; h.events.DOMContentLoaded(); await settle();
+        assert.equal(h.bar.hidden, false); h.bar.find('button').listeners.click(); assert.equal(h.bar.hidden, true);
+    }
 });
 test('an open page reloads once when an operation it saw has ended', async () => {
     const h = harness(); let reloads = 0; h.c.reloadCameraListsOnce = () => { reloads++; };

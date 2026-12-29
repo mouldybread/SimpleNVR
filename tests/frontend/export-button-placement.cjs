@@ -21,7 +21,7 @@ function theButtonsExist() {
 }
 
 function singleEntryPoint() {
-  assert.equal((html.match(/openExportPanel\(\)/g) || []).length, 1, 'only one control opens the export panel');
+  assert.equal((html.match(/toggleExportPanel\(\)/g) || []).length, 1, 'only one control opens the export panel');
   assert.doesNotMatch(html, /⬇/);
   assert.doesNotMatch(html, />[^<]*Export range<\/button>/, 'no text button labelled Export range');
 }
@@ -34,7 +34,7 @@ function emojiButtonMarkup() {
   assert.equal(attr(tag, 'aria-label'), 'Export range');
   assert.equal(attr(tag, 'aria-controls'), 'export-panel');
   assert.equal(attr(tag, 'aria-expanded'), 'false');
-  assert.equal(attr(tag, 'onclick'), 'openExportPanel()');
+  assert.equal(attr(tag, 'onclick'), 'toggleExportPanel()');
   assert.equal(attr(tag.replace(/<svg[\s\S]*$/, ''), 'class'), null, 'no text-button class');
   assert.equal(attr(tag, 'style'), attr(mqttMatch[0], 'style'), 'same style as the other emoji buttons');
   assert.equal(attr(tag, 'style'), attr(eventsMatch[0], 'style'));
@@ -51,7 +51,7 @@ function placedBesideEvents() {
 
 function clickRunsTheSameHandler() {
   let calls = 0;
-  const context = vm.createContext({ openExportPanel() { calls++; } });
+  const context = vm.createContext({ toggleExportPanel() { calls++; } });
   vm.runInContext(attr(exportMatch[0], 'onclick'), context);
   assert.equal(calls, 1);
 }

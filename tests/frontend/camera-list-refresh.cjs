@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const source = fs.readFileSync('web/static/js/camera-list-refresh.js', 'utf8');
+const source = fs.readFileSync('web/static/js/camera-sort.js', 'utf8') + fs.readFileSync('web/static/js/camera-list-refresh.js', 'utf8');
 const OFF = '<div class="camera-box">front: not recording</div>';
 const ON = '<div class="camera-box">front: recording</div>';
 
@@ -26,7 +26,7 @@ function harness({ open = true, readyState = 'complete' } = {}) {
         get hidden() { return state.hidden; },
         get activeElement() { return state.activeTag ? { tagName: state.activeTag, node: 'inside' } : null; },
         getElementById: id => (id === 'camera-settings-modal' ? modal : id === 'modal-camera-list' ? list : null),
-        addEventListener: (name, fn) => listeners.push({ name, fn })
+        addEventListener: (name, fn) => { if (name !== 'click') listeners.push({ name, fn }); } // the click is for sorting
     };
     const sandbox = {
         document: doc,
@@ -131,8 +131,8 @@ for (const [name, change] of [
     });
 }
 
-test('a drag handle that is being pressed counts as busy', () => {
-    assert.match(source, /querySelector\('[^']*\.drag-handle:active/);
+test('a button or drag handle that is being pressed counts as busy', () => {
+    assert.match(source, /querySelector\('[^']*, :active,/);
 });
 
 test('a focused button does not block the redraw', async () => {

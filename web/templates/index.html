@@ -33,7 +33,7 @@
                 </div>
                 <div class="header-icon-box" style="display: flex; align-items: center; align-self: stretch; gap: 10px; padding: 0 15px; background: var(--bg-panel); border-radius: 8px; flex-shrink: 0;">
                     <button onclick="openEventsModal()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="View Events" aria-label="View Events"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-clipboard-list"/></svg></button>
-                    <button id="download-btn" type="button" onclick="openExportPanel()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Export range" aria-label="Export range" aria-controls="export-panel" aria-expanded="false"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-upload"/></svg></button>
+                    <button id="download-btn" type="button" onclick="toggleExportPanel()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Export range" aria-label="Export range" aria-controls="export-panel" aria-expanded="false"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-upload"/></svg></button>
                     <button onclick="openCameraSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Cameras" aria-label="Cameras"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-video"/></svg></button>
                     <button onclick="openSessionSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Settings" aria-label="Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-settings"/></svg></button>
                     <button type="button" onclick="openMQTTSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="MQTT Settings" aria-label="MQTT Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-radio"/></svg></button>
@@ -133,6 +133,7 @@
     <script src="/static/js/icons.js"></script>
     <script src="/static/js/core.js"></script>
     <script src="/static/js/dialogs.js"></script>
+    <script src="/static/js/camera-sort.js"></script>
     <script src="/static/js/cameras.js"></script>
     <script src="/static/js/modals.js"></script>
     <script src="/static/js/filesystem-ceiling.js"></script>

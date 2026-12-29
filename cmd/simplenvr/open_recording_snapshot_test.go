@@ -15,8 +15,10 @@ import (
 // ---- a synthetic hybrid_fragmented file: ftyp, an empty moov, then one moof+mdat per fragment ----
 
 const (
-	orTimescale = 90000
-	orFragTicks = 180000 // two seconds
+	orTimescale      = 90000
+	orFragTicks      = 180000 // two seconds
+	orMovieTimescale = 1000
+	orMehdBytes      = 20
 )
 
 func orBox(typ string, parts ...[]byte) []byte {
@@ -42,7 +44,9 @@ func orU64(v uint64) []byte {
 func orHead() []byte {
 	mdhd := make([]byte, 24)
 	binary.BigEndian.PutUint32(mdhd[12:], orTimescale)
-	moov := orBox("moov", orBox("trak", orBox("mdia", orBox("mdhd", mdhd))))
+	mvhd := make([]byte, 100)
+	binary.BigEndian.PutUint32(mvhd[12:], orMovieTimescale)
+	moov := orBox("moov", orBox("mvhd", mvhd), orBox("trak", orBox("mdia", orBox("mdhd", mdhd))), orBox("mvex", orBox("trex", make([]byte, 24))))
 	return append(orBox("ftyp", []byte("isom\x00\x00\x02\x00isomiso2")), moov...)
 }
 
@@ -174,8 +178,8 @@ func TestOpenRecordingStateDescribesTheOpenFile(t *testing.T) {
 	if resp.DurationMS != 6000 {
 		t.Fatalf("duration %d ms, want 6000", resp.DurationMS)
 	}
-	if want := int64(len(file) + 40 + 12*3); resp.Bytes != want {
-		t.Fatalf("snapshot bytes %d, want %d (file plus a sidx for 3 fragments)", resp.Bytes, want)
+	if want := int64(len(file) + orMehdBytes + 40 + 12*3); resp.Bytes != want {
+		t.Fatalf("snapshot bytes %d, want %d (file plus an mehd and a sidx for 3 fragments)", resp.Bytes, want)
 	}
 	if resp.StartedAt != "2026-01-01T00:00:00Z" {
 		t.Fatalf("started at %q", resp.StartedAt)
@@ -219,8 +223,8 @@ func TestOpenRecordingSnapshotInsertsAnIndexAndKeepsTheFragments(t *testing.T) {
 		t.Fatalf("snapshot: %d %v", w.Code, w.Header())
 	}
 	body := w.Body.Bytes()
-	if len(body) != len(file)+76 {
-		t.Fatalf("snapshot is %d bytes, want %d", len(body), len(file)+76)
+	if want := len(file) + orMehdBytes + 76; len(body) != want {
+		t.Fatalf("snapshot is %d bytes, want %d", len(body), want)
 	}
 	types, offsets := orTopLevel(t, body)
 	want := []string{"ftyp", "moov", "sidx", "moof", "mdat", "moof", "mdat", "moof", "mdat"}
@@ -249,9 +253,51 @@ func TestOpenRecordingSnapshotInsertsAnIndexAndKeepsTheFragments(t *testing.T) {
 	if sum != len(body)-after {
 		t.Fatalf("references cover %d bytes, fragments are %d", sum, len(body)-after)
 	}
-	head := offsets[2]
-	if !bytes.Equal(body[:head], file[:head]) || !bytes.Equal(body[after:], file[head:]) {
+	// The moov is the one of the file with the duration of the snapshot added; everything else is unchanged.
+	moov := body[offsets[1]:offsets[2]]
+	mehd := openRecBoxFind(moov[8:], "mvex", "mehd")
+	if len(mehd) != orMehdBytes-8 || mehd[0] != 1 || binary.BigEndian.Uint64(mehd[4:]) != 6*orMovieTimescale {
+		t.Fatalf("mehd: % x, want 6 seconds", mehd)
+	}
+	head := len(orHead())
+	original := file[offsets[1]:head]
+	for _, name := range []string{"mvhd", "trak"} {
+		if !bytes.Equal(openRecBoxFind(moov[8:], name), openRecBoxFind(original[8:], name)) {
+			t.Fatalf("the snapshot changed the %s box", name)
+		}
+	}
+	if !bytes.Equal(openRecBoxFind(moov[8:], "mvex", "trex"), openRecBoxFind(original[8:], "mvex", "trex")) {
+		t.Fatal("the snapshot changed the trex box")
+	}
+	if !bytes.Equal(body[:offsets[1]], file[:offsets[1]]) || !bytes.Equal(body[after:], file[head:]) {
 		t.Fatal("the snapshot changed bytes of the file")
+	}
+	// A shorter snapshot of the same file states its own length.
+	w = f.request("GET", f.snapshotPath("?frags=2"), nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("shorter snapshot: %d", w.Code)
+	}
+	body = w.Body.Bytes()
+	_, offsets = orTopLevel(t, body)
+	if mehd = openRecBoxFind(body[offsets[1]+8:offsets[2]], "mvex", "mehd"); len(mehd) != orMehdBytes-8 || binary.BigEndian.Uint64(mehd[4:]) != 4*orMovieTimescale {
+		t.Fatalf("mehd of two fragments: % x, want 4 seconds", mehd)
+	}
+}
+
+func TestOpenRecordingMoovThatCannotCarryADuration(t *testing.T) {
+	moov := orHead()
+	_, offsets := orTopLevel(t, moov)
+	moov = moov[offsets[1]:]
+	good, err := openRecMoovWithDuration(moov, 90000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	truncated := append([]byte(nil), moov...)
+	binary.BigEndian.PutUint32(truncated[8:], uint32(len(moov)))
+	for name, b := range map[string][]byte{"empty": nil, "truncated child": truncated, "short": moov[:len(moov)-1], "already has one": good} {
+		if _, err := openRecMoovWithDuration(b, 90000); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
 	}
 }
 

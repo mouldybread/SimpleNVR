@@ -155,6 +155,22 @@ async function main() {
     assert.deepEqual(h.segments().map(segment => !!segment.closing), [true, false, true]);
   }
 
+  // A load of the day's list brings the open recordings with it; another day has none.
+  {
+    const h = harness();
+    h.page.states.a = () => reply(200, open('id_open1', 50));
+    const states = await h.run('openRecLoadStates(localDateKey(new Date()), ["a"])');
+    h.context.__states = states;
+    h.run('timelineSegments = []; openRecUseList(__states)');
+    assert.deepEqual(h.segments().map(segment => segment.file_path), [snapshot('id_open1', 50)]);
+    h.run('globalThis.keep = timelineSegments[0]');
+    h.context.openRecTick(); await settleN(4);
+    assert.equal(h.run('timelineSegments.length === 1 && timelineSegments[0] === keep'), true, 'the next poll keeps the entry');
+    const asked = h.calls.length;
+    assert.equal(await h.run('openRecLoadStates("2020-01-02", ["a"])'), null);
+    assert.equal(h.calls.length, asked);
+  }
+
   // Nothing is requested when the page should be quiet.
   for (const [name, setup] of [
     ['hidden tab', h => { h.page.visibility = 'hidden'; }],

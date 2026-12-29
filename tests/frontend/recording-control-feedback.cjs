@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const cameras = fs.readFileSync('web/static/js/cameras.js', 'utf8');
+const cameras = fs.readFileSync('web/static/js/camera-sort.js', 'utf8') + fs.readFileSync('web/static/js/cameras.js', 'utf8');
 const refresh = fs.readFileSync('web/static/js/camera-list-refresh.js', 'utf8');
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
 

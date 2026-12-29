@@ -105,6 +105,10 @@
 
 .field-note { color: var(--text-5); font-size: 13px; }
 
+a.field-note { text-decoration: none; }
+
+a.field-note:hover { text-decoration: underline; }
+
 .switch-row { display: flex; align-items: center; gap: 10px; }
 
 .switch-row label { cursor: pointer; white-space: nowrap; }
@@ -217,6 +221,22 @@ input.switch:disabled { opacity: 0.5; cursor: not-allowed; }
 .camera-table .col-disk { width: 96px; }
 
 .camera-table .col-actions { width: 272px; }
+
+/* Column headings sort. The arrow of the sorted column stays visible. */
+.camera-table th button { display: inline-flex; align-items: center; gap: 3px; margin: 0 -6px; padding: 3px 6px; border: none; background: none; color: inherit; font: inherit; }
+
+.camera-table th button:hover, .camera-table th[aria-sort] button { color: var(--text); }
+
+.camera-table th .icon-sm { opacity: 0; }
+
+.camera-table th button:hover .icon-sm, .camera-table th button:focus-visible .icon-sm { opacity: 0.5; }
+
+.camera-table th[aria-sort] .icon-sm { opacity: 1 !important; }
+
+.camera-table th[aria-sort="ascending"] .icon-sm { transform: rotate(180deg); }
+
+/* Dragging changes the saved order, so it is only possible while that order is shown. */
+.camera-table:not(.sorted) .col-drag button, .camera-table.sorted .drag-handle { visibility: hidden; }
 
 .camera-table td:first-child { padding: 0 0 0 4px; }
 
@@ -373,6 +393,13 @@ input.switch:disabled { opacity: 0.5; cursor: not-allowed; }
     .data-table tbody tr:last-child { border-bottom: none; }
     .data-table td { padding: 0; border: none; }
     .data-table tbody tr:hover td { background: none; }
+
+    .camera-table thead { display: block; }
+    .camera-table thead tr { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 0 8px; }
+    .camera-table thead tr::before { content: "Sort by"; color: var(--text-6); font-size: 12px; }
+    .camera-table th { width: auto !important; padding: 0; border: none; }
+    .camera-table th button span, .camera-table .col-actions, .camera-table:not(.sorted) .col-drag { display: none; }
+    .camera-table .col-drag { order: 1; }
 
     .camera-table tr { grid-template-columns: 26px minmax(0, 1fr) auto; }
     .camera-table td:first-child { padding: 0; }

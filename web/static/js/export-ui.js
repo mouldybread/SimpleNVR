@@ -265,6 +265,8 @@ function closeExportPanel() {
   document.getElementById('download-btn')?.setAttribute('aria-expanded', 'false');
   renderExportRangeOverlay();
 }
+// The Export button in the toolbar. An export that is running goes on while the panel is closed.
+function toggleExportPanel() { if (exportPanelOpen) closeExportPanel(); else openExportPanel(); }
 function resetDownloadTimeRange() {
   if (exportUiBusy() || !exportInitialRange) return;
   downloadStartTime = new Date(exportInitialRange.start); downloadEndTime = new Date(exportInitialRange.end);

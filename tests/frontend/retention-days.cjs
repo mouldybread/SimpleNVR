@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..', '..');
-const script = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'retention-days.js'), 'utf8');
+const script = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'camera-sort.js'), 'utf8') + fs.readFileSync(path.join(root, 'web', 'static', 'js', 'retention-days.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'web', 'templates', 'index.html'), 'utf8');
 const cameraTemplate = fs.readFileSync(path.join(root, 'web', 'templates', 'cameras.html'), 'utf8');
 const modals = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'modals.js'), 'utf8');
@@ -33,6 +33,7 @@ function makeEnv(respond, inputs, modalInputs) {
   const context = vm.createContext({
     console: {error() {}, warn() {}, log() {}},
     window,
+    updateSectionHeight: window.updateSectionHeight,
     document: {getElementById: id => elements[id] || null, addEventListener(type, fn) { listeners[type] = fn; }},
     fetch(url, options) { requests.push({url, options}); return respond(); }
   });
