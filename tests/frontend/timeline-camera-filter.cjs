@@ -33,7 +33,7 @@ function harness({ selected, warn = true } = {}) {
             fetch: (input, init) => { calls.push({ input, init }); return reply(input, init); }
         }
     };
-    if (warn) sandbox.showWarning = (message, duration) => { warnings.push({ message, duration }); };
+    if (warn) sandbox.showWarning = message => { warnings.push(message); };
     const context = vm.createContext(sandbox);
     if (selected) vm.runInContext('var selectedCameras = ' + JSON.stringify(selected) + ';', context);
     vm.runInContext(source, context, { filename: 'web/static/js/timeline-camera-filter.js' });
@@ -114,11 +114,11 @@ test('warns with the right wording for one and for several recordings', async ()
     const h = harness({ selected: ['a'] });
     h.reply(jsonResponse(2));
     await h.fetch(TIMELINE + '?' + QUERY);
-    assert.deepEqual(h.warnings, [{ message: WARNING_MANY, duration: 8000 }]);
+    assert.deepEqual(h.warnings, [WARNING_MANY]);
     const single = harness({ selected: ['a'] });
     single.reply(jsonResponse(1));
     await single.fetch(TIMELINE + '?' + QUERY);
-    assert.deepEqual(single.warnings, [{ message: WARNING_ONE, duration: 8000 }]);
+    assert.deepEqual(single.warnings, [WARNING_ONE]);
 });
 
 test('warns once per view and count, and again after a clean load', async () => {
@@ -154,16 +154,16 @@ test('ignores a missing or invalid unreadable count', async () => {
     assert.equal(h.warnings.length, 0);
 });
 
-test('falls back to console.warn when the page has no toast helper', async () => {
+test('falls back to console.warn when the page has no notifications', async () => {
     const h = harness({ selected: ['a'], warn: false });
     h.reply(jsonResponse(2));
     await h.fetch(TIMELINE + '?' + QUERY);
     assert.deepEqual(h.consoleWarnings, [WARNING_MANY]);
 });
 
-test('a failing toast cannot break the timeline response', async () => {
+test('a failing notification cannot break the timeline response', async () => {
     const h = harness({ selected: ['a'] });
-    h.context.showWarning = () => { throw new Error('toast failed'); };
+    h.context.showWarning = () => { throw new Error('notification failed'); };
     h.reply(jsonResponse(2));
     const response = await h.fetch(TIMELINE + '?' + QUERY);
     assert.equal(response.status, 200);

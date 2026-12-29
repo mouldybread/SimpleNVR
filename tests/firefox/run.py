@@ -423,9 +423,9 @@ async def scenario_controls(ctx, hold_s=6):
     page = ctx.page
     text = lambda selector: page.evaluate('s => (document.querySelector(s) || {}).textContent', selector)
 
-    async def wait_toast(part, timeout=30):
+    async def wait_notice(part, timeout=30):
         for _ in range(timeout * 4):
-            if part in (await text('#toast-container') or ''):
+            if part in (await text('#notice-list') or ''):
                 return True
             await asyncio.sleep(0.25)
         return False
@@ -453,9 +453,9 @@ async def scenario_controls(ctx, hold_s=6):
     await page.click(row + '.btn-stop')
     status = await text(row + '.btn-stop, ' + row + '.btn-start')
     check('controls: Stop Recording reacts at once', status in ('Stopping...', 'Start Recording'), status)
-    check('controls: the camera stopped', await wait_toast('Recording stopped'), await text('#toast-container'))
+    check('controls: the camera stopped', await wait_notice('Recording stopped'), await text('#notice-list'))
     check('controls: the deletion was still running then', await ctx.page_value('deleteRecordingsPending') is True)
-    check('controls: the deletion finished without failures', await wait_toast(', 0 failure(s)'), await text('#toast-container'))
+    check('controls: the deletion finished without failures', await wait_notice(', 0 failure(s)'), await text('#notice-list'))
     check('controls: the list shows the camera as stopped', await page.is_visible(row + '.btn-start'))
 
 

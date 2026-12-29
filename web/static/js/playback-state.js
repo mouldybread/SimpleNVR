@@ -33,6 +33,8 @@ function timelineWindowForDay(day) {
 // Compatibility alias; this has always formatted local calendar fields.
 function getUTCDateString(date) { return localDateKey(date); }
 function playbackError(message) { if (typeof showError === 'function') showError(message); else console.error(message); }
+// Not a failure: there is nothing to play here, or a time has to be chosen first.
+function playbackHint(message) { if (typeof showHint === 'function') showHint(message); else playbackError(message); }
 function getOrderedSelectedCameras() { return allCameras.filter(cam => selectedCameras.includes(cam.id)).map(cam => cam.id); }
 function cancelPlaybackTasks() {
   seekGeneration++; playbackIntentVersion++;

@@ -22,7 +22,7 @@
       const message = count + (count === 1 ? ' recording' : ' recordings') +
         ' in this view could not be read and ' + (count === 1 ? 'is' : 'are') +
         ' missing from the timeline.';
-      if (typeof showWarning === 'function') showWarning(message, 8000); else console.warn(message);
+      if (typeof showWarning === 'function') showWarning(message); else console.warn(message);
     } catch (_) {
       // A notice must never break the timeline.
     }

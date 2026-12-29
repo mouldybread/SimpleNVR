@@ -18,7 +18,7 @@ const (
 	operationWarning operationState = "warning"
 	operationFailed  operationState = "error"
 
-	// operationHeader tells the page that the bar shows the outcome of this request.
+	// operationHeader tells the page that its notifications show the outcome of this request.
 	operationHeader = "X-SimpleNVR-Operation"
 
 	finishedOperationAge   = 10 * time.Minute

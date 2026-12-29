@@ -55,8 +55,8 @@ const ALLOW = {
     ['rgba(0,0,0,0.3)', 1, 'tooltip shadow: the tooltip stays dark in both themes'],
   ],
 };
-// cmd/simplenvr/login_page.go keeps its colours inside themedLoginCSS: the login page is served before sign-in under a
-// CSP with no stylesheet and no script, so it cannot use style.css. Colours outside that constant are not allowed.
+// cmd/simplenvr/login_page.go keeps its colours inside themedLoginCSS and loginLogoCSS: the login page is served before sign-in
+// under a CSP that loads no files, so it cannot use style.css. Colours outside those constants are not allowed.
 const LOGIN = 'cmd/simplenvr/login_page.go';
 
 function removeBlock(text, start, label) {
@@ -77,11 +77,13 @@ function prepare(rel, text) {
     text = removeBlock(text, /:root\[data-theme="light"\]\s*\{/, 'the light set for data-theme');
   }
   if (rel === LOGIN) {
-    const start = text.indexOf('const themedLoginCSS = `');
-    assert.ok(start >= 0, 'login_page.go defines themedLoginCSS');
-    const end = text.indexOf('`', start + 'const themedLoginCSS = `'.length);
-    assert.ok(end > start, 'themedLoginCSS ends');
-    text = text.slice(0, start) + text.slice(end + 1);
+    for (const name of ['themedLoginCSS', 'loginLogoCSS']) {
+      const start = text.indexOf(`const ${name} = \``);
+      assert.ok(start >= 0, `login_page.go defines ${name}`);
+      const end = text.indexOf('`', start + `const ${name} = \``.length);
+      assert.ok(end > start, `${name} ends`);
+      text = text.slice(0, start) + text.slice(end + 1);
+    }
   }
   return text;
 }
@@ -91,6 +93,12 @@ assert.deepEqual(literals('color: #FFF; background: rgba( 0, 0, 0, 0.5 ); x: whi
 assert.deepEqual(literals('&#9660; getElementById("#delete-code") #add-camera-form white-space: nowrap; a#b'), {}, 'entities, ids and CSS words are not colours');
 assert.deepEqual(literals('color:#4CAF50;border:1px solid #444'), { '#4caf50': 1, '#444': 1 });
 assert.equal(prepare('web/static/js/x.js', '// white #fff\nconst a = 1; // keep\n/* #000 */ x').includes('#fff'), false, 'full-line comments are not scanned');
+
+// The logo has the same colours on the sign-in page as in the header.
+const style = read('web/static/style.css'), signIn = read(LOGIN);
+for (const [, name, value] of signIn.slice(signIn.indexOf('const loginLogoCSS')).matchAll(/(--neon-\d): (#[0-9a-f]+);/g)) {
+  assert.ok(style.includes(`${name}: ${value};`), `${name} ${value} on the sign-in page is also in style.css`);
+}
 
 // Collect the files.
 const files = [];
@@ -118,4 +126,4 @@ for (const rel of files.sort()) {
 assert.deepEqual(problems, [], '\n' + problems.join('\n'));
 
 const allowedTotal = Object.values(ALLOW).reduce((n, list) => n + list.reduce((m, e) => m + e[1], 0), 0);
-console.log(`PASS no-hardcoded-colours: ${files.length} files scanned, ${allowedTotal} literals allowed with a reason, none unexpected; the theme sets in style.css and the login CSS constant are exempt`);
+console.log(`PASS no-hardcoded-colours: ${files.length} files scanned, ${allowedTotal} literals allowed with a reason, none unexpected; the theme sets in style.css and the login CSS constants are exempt`);

@@ -109,7 +109,7 @@ function updateRecordingMode() {
     }
 
     if (!selectedMode) {
-        showError('Please select a recording mode');
+        showHint('Please select a recording mode');
         return;
     }
 

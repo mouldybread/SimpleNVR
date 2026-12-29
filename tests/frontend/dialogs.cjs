@@ -64,7 +64,7 @@ function settingsShowTheVersion() {
 function titlesAreOnlyOnIconButtons() {
   for (const match of indexHtml.matchAll(/<(\w+)[^>]*\stitle="([^"]*)"[^>]*>(.*?)<\/\1>/g)) {
     assert.equal(match[1], 'button', match[2]);
-    assert.equal(match[3].replace(/<svg.*?<\/svg>/g, '').trim(), '', match[2] + ': a button with text needs no title');
+    assert.equal(match[3].replace(/<svg.*?<\/svg>|<span[^>]*><\/span>/g, '').trim(), '', match[2] + ': a button with text needs no title');
     assert.match(match[0], new RegExp('aria-label="' + match[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"'), 'its name stays when titles are turned off');
   }
   for (const name of ['modals.js', 'events.js', 'export-ui.js', 'retention-days.js', 'filesystem-ceiling.js']) assert.doesNotMatch(js(name), /\btitle="|\.title = /, name);

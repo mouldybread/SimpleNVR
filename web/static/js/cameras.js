@@ -188,7 +188,7 @@ function stopRecording(cameraId) {
 }
 
 // Sends a removal and shows the camera list afterwards, also when the removal failed: some
-// cameras may be gone by then. The bar at the top (operations.js) reports the outcome.
+// cameras may be gone by then. The notifications (operations.js) report the outcome.
 async function requestCameraRemoval(url, body) {
     let response = null;
     const request = fetch(url, {
@@ -204,9 +204,9 @@ async function requestCameraRemoval(url, body) {
         console.error('Camera removal request failed:', error);
     }
     if (!response) {
-        showError('SimpleNVR did not answer. The removal may still be running; the bar at the top shows it when the connection is back.');
+        showError('SimpleNVR did not answer. The removal may still be running; the notifications show it when the connection is back.');
     } else if (!response.headers.get('X-SimpleNVR-Operation')) {
-        showError(`The removal was not confirmed (HTTP ${response.status}). If it is still running, the bar at the top shows it.`);
+        showError(`The removal was not confirmed (HTTP ${response.status}). If it is still running, the notifications show it.`);
     }
     watchOperations();
     await reloadCameraLists();
