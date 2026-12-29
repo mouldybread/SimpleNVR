@@ -31,7 +31,7 @@ The segment that was still being written at the trigger is added to the clip aft
 
 ## Interrupted events
 
-If the camera drops or the recorder stops during a capture, the event is published as a partial clip (`_partial` in its name). The clip has the prebuffer, the capture up to the interruption if FFmpeg could close it, and otherwise the prebuffer segments that closed up to 45 s after the trigger. If those segments cover the whole event, the clip is a normal one. The times in the name of a partial clip follow the footage in it, not the requested duration. The event's working files are kept until the camera's retention deletes them.
+If the camera drops or the recorder stops during a capture, the event is published as a partial clip (`_partial` in its name). The clip has the prebuffer, the capture up to the interruption if FFmpeg could close it, and otherwise the prebuffer segments that closed up to 45 s after the trigger. If those segments cover the whole event, the clip is a normal one. The times in the name of a partial clip follow the footage in it, not the requested duration. The event's working files are kept until the camera's retention or the disk limit deletes them.
 
 - If the camera ends the stream cleanly, FFmpeg finishes the capture without an error. The clip then has all the footage there is, but it has a normal name with the requested duration.
 - A stopping recorder spends at most 15 s on this. What it cannot finish is published after the next start.

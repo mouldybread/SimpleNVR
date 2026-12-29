@@ -30,8 +30,14 @@ One day per camera per pass: the oldest day folder (a UTC date folder such as
   and the pass moves on to the next older day that has footage.
 - Only the `.mp4` files in that day are deleted, each one individually. The folder is
   removed only if it is then empty, so leftovers keep it.
-- Never touched: `.tmp` files, `temp/`, `buffer/`, staging folders, recovery
-  evidence, files directly in the camera folder, symlinks, and any other day.
+- The camera's leftovers up to that day go with it: `.mp4.tmp` files that could not be
+  recovered, and the working folders in `temp/` of events without a complete clip. Their
+  last write decides, not their name. If no day can be removed, leftovers from before the
+  newest day folder are still deleted, or all of them if the camera has no day folder.
+- Leftovers written in the last 24 hours are never removed, so a file in use is safe. A
+  working folder with an unknown or newer file in it is kept.
+- Never touched: other `.tmp` files, anything else in `temp/`, `buffer/`, finished
+  recordings directly in the camera folder, symlinks, and any other day.
 
 If one file cannot be deleted, the rest of that day is still deleted. The camera is
 logged as incomplete, by camera ID, and the pass continues with the other cameras.
