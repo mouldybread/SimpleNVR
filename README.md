@@ -55,6 +55,8 @@ docker compose logs simplenvr
 
 Your browser will warn about the certificate. That is expected: SimpleNVR makes its own self-signed certificate on first start. To use your own, put `cert.pem` and `key.pem` in the `certs` folder.
 
+The certificate SimpleNVR makes is valid for one year. If it has expired or has less than 30 days left when SimpleNVR starts, SimpleNVR replaces it. Browsers then warn again, and a sender that trusts the old certificate needs the new `certs/cert.pem`. SimpleNVR never renews a certificate you supply.
+
 By default SimpleNVR only listens on the machine it runs on. To reach it from other devices, change the port line in `compose.yaml` or use a reverse proxy you trust. Keep the `Host` header unchanged if you use a proxy.
 
 If you lose your password, stop SimpleNVR and run `docker compose run --rm simplenvr auth set-password admin`, then start it again.
