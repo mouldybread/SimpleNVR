@@ -55,7 +55,10 @@ func cleanupRetentionSnapshot(ctx context.Context,n *NVR,target retentionCleanup
 }
 
 func expireCameraFootageLeased(ctx context.Context,lease *mediaMutationLease,dir string,retention time.Duration,guard func() error) error {
- return errors.Join(cleanupExpiredPublishedLeased(ctx,lease,dir,retention,guard),expireEventStagingLeased(ctx,lease,dir,retention,guard),expireRecordingTempsLeased(ctx,lease,dir,retention,guard))
+ if retention<=0 {return errCameraRetention}
+ published:=cleanupExpiredPublishedLeased(ctx,lease,dir,retention,guard)
+ _,leftovers:=deleteLeftoversBefore(ctx,lease,dir,time.Now().Add(-retention),guard)
+ return errors.Join(published,leftovers)
 }
 
 // The injected function lets tests hold the deletion phase without timing

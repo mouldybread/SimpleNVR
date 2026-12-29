@@ -39,7 +39,9 @@ Events whose camera no longer exists are still removed as orphans.
 
 A recording that could not be published or recovered stays in the camera folder as an
 `.mp4.tmp` file, for example after a power loss. Age cleanup deletes such a file once it
-was last written longer ago than the camera's retention. With retention 0 it is kept.
+was last written longer ago than the camera's retention. With retention 0 it is kept
+until the disk limit removes the day it was last written, as are the working files of
+events without a complete clip (see [FILESYSTEM_PRUNING.md](FILESYSTEM_PRUNING.md)).
 
 ## With the filesystem ceiling
 

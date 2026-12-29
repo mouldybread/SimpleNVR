@@ -105,7 +105,7 @@ func TestEventWorkingFilesExpireInBoundedPassesAndNeverThroughLinks(t *testing.T
 		left  int
 		fails bool
 	}{{refuse, eventStagingExpiryLimit + 3, true}, {allow, 3, false}, {allow, 2, false}} {
-		if err := expireEventStagingLeased(ctx, lease, camera, 24*time.Hour, step.guard); (err != nil) != step.fails {
+		if _, err := deleteEventStagingBefore(ctx, lease, camera, time.Now().Add(-24*time.Hour), step.guard); (err != nil) != step.fails {
 			t.Fatal(err)
 		}
 		if left, _ := os.ReadDir(temp); len(left) != step.left {
@@ -115,7 +115,7 @@ func TestEventWorkingFilesExpireInBoundedPassesAndNeverThroughLinks(t *testing.T
 	if _, err := os.Stat(filepath.Join(outside, "event.mp4")); err != nil {
 		t.Fatal(err)
 	}
-	if err := expireEventStagingLeased(ctx, lease, camera, 0, allow); err == nil {
+	if err := expireCameraFootageLeased(ctx, lease, camera, 0, allow); err == nil {
 		t.Fatal("no age limit accepted as a cutoff")
 	}
 }

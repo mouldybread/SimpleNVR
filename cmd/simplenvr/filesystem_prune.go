@@ -17,7 +17,8 @@ import (
 // Filesystem pruning (issue #14, CP4). A separate job, not part of retention cleanup.
 // When the recordings filesystem is at or above the ceiling minus 2 points it removes
 // the oldest day that still has published MP4 files from each camera, one day per
-// camera per pass, never the newest day folder. Deletion runs under the shared media
+// camera per pass, never the newest day folder. Unfinished recordings and event
+// working files that are not newer go with it. Deletion runs under the shared media
 // lease and the published deletion engine, in the lock order media ownership,
 // retentionPolicyMu, NVR.mu. Footage deleted here is not recoverable.
 
@@ -35,6 +36,7 @@ type pruneTarget struct {
 type pruneDayResult struct {
  cameraID,cameraName,day string
  result publishedDeleteResult
+ leftovers leftoverResult
  err error
 }
 
@@ -174,7 +176,7 @@ func (p *filesystemPruner) runPass(ctx context.Context) {
 
  deleted:=0
  var deletedBytes uint64
- for _,r:=range results {deleted+=r.result.Count;deletedBytes+=uint64(r.result.Bytes);resStatPruned(r.result.Count,int64(r.result.Bytes))}
+ for _,r:=range results {deleted+=r.result.Count+r.leftovers.count;deletedBytes+=uint64(r.result.Bytes)+uint64(r.leftovers.bytes);resStatPruned(r.result.Count,int64(r.result.Bytes))}
  if len(results)==0 {
   if !inspectFailed && before.UsedPercent>=float64(ceiling) {p.enterNotMet(before.UsedPercent,ceiling)}
   return
@@ -210,14 +212,19 @@ func (p *filesystemPruner) pruneCameras(ctx context.Context,trigger float64) (re
    }
    if ctx.Err()!=nil || p.n.shuttingDown.Load() {return false}
    ok=true
-   day,err:=oldestPrunableDay(t.dir)
+   day,newest,err:=oldestPrunableDay(t.dir)
    if err!=nil {inspectFailed=true;log.Printf("Filesystem pruning could not inspect camera %s; inspect media",t.id);return true}
-   if day=="" {return true}
+   if day=="" {
+    // Only the newest day has footage. Older leftovers can still make room.
+    if left:=p.pruneLeftovers(ctx,lease,t,newest,0);left.count>0 {results=append(results,pruneDayResult{cameraID:t.id,cameraName:t.name,leftovers:left})}
+    return true
+   }
    work:=newPublishedDeletionWork()
    work.onlyDay=day
    work.continueOnEntryError=true
    res,err:=deletePublishedLeasedWithWork(ctx,lease,t.dir,func(string,time.Time) bool {return true},p.guardFor(ctx,t),p.unlink,work)
-   results=append(results,pruneDayResult{cameraID:t.id,cameraName:t.name,day:day,result:res,err:err})
+   left:=p.pruneLeftovers(ctx,lease,t,day,1)
+   results=append(results,pruneDayResult{cameraID:t.id,cameraName:t.name,day:day,result:res,leftovers:left,err:err})
    switch {
    case err!=nil:
     log.Printf("Filesystem pruning ended early for camera %s day %s after removing %d recording(s); inspect media",t.id,day,res.Count)
@@ -231,6 +238,20 @@ func (p *filesystemPruner) pruneCameras(ctx context.Context,trigger float64) (re
   if !proceed {break}
  }
  return
+}
+
+// pruneLeftovers deletes the camera's unfinished recordings and event working files
+// that were last written before day plus the given number of days. Without a day the
+// camera has no footage, and only leftoverMinAge applies. The caller holds the lease.
+func (p *filesystemPruner) pruneLeftovers(ctx context.Context,lease *mediaMutationLease,t pruneTarget,day string,days int) leftoverResult {
+ cutoff:=time.Now()
+ if day!="" {
+  start,err:=time.Parse(stampDayLayout,day);if err!=nil {return leftoverResult{}}
+  cutoff=start.AddDate(0,0,days)
+ }
+ deleted,err:=deleteLeftoversBefore(ctx,lease,t.dir,cutoff,p.guardFor(ctx,t))
+ if err!=nil {log.Printf("Filesystem pruning could not delete all leftover files for camera %s; inspect media",t.id)}
+ return deleted
 }
 
 // Event records for a pruned day are removed by camera name and UTC start day, so
@@ -263,20 +284,21 @@ func (p *filesystemPruner) removePrunedEvents(results []pruneDayResult) {
 // oldestPrunableDay returns the oldest stamped day folder, other than the newest one,
 // that contains at least one regular .mp4 file, or "" when there is none. Folders
 // with only other files are skipped without a log. The newest day folder is the floor
-// and is never returned. Directories are opened without following symlinks.
-func oldestPrunableDay(dir string) (string,error) {
+// and is returned separately. Directories are opened without following symlinks.
+func oldestPrunableDay(dir string) (day,newest string,err error) {
  root,err:=openCameraDirectoryNoFollow(dir)
- if err!=nil {return "",err}
+ if err!=nil {return "","",err}
  defer root.Close()
  days,err:=stampedDayNamesIn(root)
- if err!=nil {return "",err}
+ if err!=nil {return "","",err}
+ if len(days)>0 {newest=days[len(days)-1]}
  var firstErr error
  for i:=0;i+1<len(days);i++ {
   has,err:=dayHasPublishedMP4(root,days[i])
   if err!=nil {if firstErr==nil {firstErr=err};continue}
-  if has {return days[i],nil}
+  if has {return days[i],newest,nil}
  }
- return "",firstErr
+ return "",newest,firstErr
 }
 
 func openCameraDirectoryNoFollow(dir string) (*os.File,error) {
