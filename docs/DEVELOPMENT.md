@@ -62,7 +62,7 @@ Versions are pinned in `go.mod` and `go.sum`. CI and the Docker build use `GOFLA
 - `/recordings/.auth/credentials.json`: login and event token hash
 - `/recordings/.auth/settings.json`: session timeouts. If it is damaged or out of range, SimpleNVR refuses to start until you fix or delete it.
 - `/recordings/mqtt.json`: MQTT settings (mode 0600, password never shown)
-- `/certs/cert.pem` and `/certs/key.pem`: TLS certificate, created on first start if missing
+- `/certs/cert.pem` and `/certs/key.pem`: TLS certificate, created on first start if missing. At startup a certificate that SimpleNVR made itself is renewed with the same key once it has less than 30 days left (`renewOwnCertificate` in `tls_certificate.go`). If that fails, the old one stays in use and the log says so.
 
 ## How recordings are found
 
