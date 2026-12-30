@@ -1,12 +1,12 @@
 {{ if . }}
 <table class="data-table camera-table">
 <thead><tr>
-    <th class="col-drag"></th>
-    <th>Camera</th>
-    <th class="col-status">Status</th>
-    <th class="col-mode">Mode</th>
-    <th class="col-keep">Keep for (0 = no age limit)</th>
-    <th class="col-disk">Disk used</th>
+    <th class="col-drag"><button type="button" data-sort="" aria-label="Back to your own order"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-x"/></svg></button></th>
+    <th><button type="button" data-sort="name">Camera<svg class="icon icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></button></th>
+    <th class="col-status"><button type="button" data-sort="status">Status<svg class="icon icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></button></th>
+    <th class="col-mode"><button type="button" data-sort="mode">Mode<svg class="icon icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></button></th>
+    <th class="col-keep"><button type="button" data-sort="keep">Keep for <span>(0 = no age limit)</span><svg class="icon icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></button></th>
+    <th class="col-disk"><button type="button" data-sort="disk">Disk used<svg class="icon icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></button></th>
     <th class="col-actions"></th>
 </tr></thead>
 <tbody>

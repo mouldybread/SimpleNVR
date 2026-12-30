@@ -48,7 +48,7 @@ function harness({ main = true, modal = true, known = ['a', 'b'], selected = ['a
   // Arrays made inside the context have its own Array.prototype, which strict deepEqual rejects: read them as JSON.
   const read = expression => JSON.parse(run('JSON.stringify(' + expression + ')'));
   run('var cameraLoadVersion = 0, allCameras = [], selectedCameras = [], gridLayout = 0;');
-  for (const file of ['web/static/js/cameras.js', 'web/static/js/playback-camera-date.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
+  for (const file of ['web/static/js/camera-sort.js', 'web/static/js/cameras.js', 'web/static/js/playback-camera-date.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
   run('allCameras = ' + JSON.stringify(known.map(id => ({ id, name: 'Cam ' + id }))) + '; selectedCameras = ' + JSON.stringify(selected) + ';');
   context.setupForms();
   return {

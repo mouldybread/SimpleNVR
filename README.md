@@ -69,6 +69,7 @@ If you lose your password, stop SimpleNVR and run `docker compose run --rm simpl
 - Live view needs go2rtc running on the host in the camera's RTSP URL, with its API on port `1984`. The camera name must match the go2rtc stream name.
 - If a camera fails to record, its status shows "Recording failed". The "Recording enabled" setting only means you asked for recording.
 - Removing a camera also deletes its recordings. Files or folders that are already gone do not stop it. Files SimpleNVR did not create are kept, and the message says where they are.
+- Click a column heading in the Cameras dialog to sort by it, again to reverse it, and a third time to return to your own order. Sorting is only for viewing: drag a camera by its handle to change your own order.
 - A bar at the top shows long-running work, such as removing cameras or deleting all recordings, and how it ended. The work goes on if you close the page.
 
 Recordings are saved to `recordings/<camera>/<YYYYMMDD>/`. The day folder uses the UTC date, not your local date.

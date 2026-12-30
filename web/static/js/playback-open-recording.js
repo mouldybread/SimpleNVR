@@ -327,6 +327,20 @@ togglePlayPause = function () {
   if (openRecCanRestart()) { seekToTime(new Date(currentTimePosition)); return undefined; }
   return openRecOriginalToggle.apply(this, arguments);
 };
+// For a load of the day's list (playback-timeline-load.js): the states of the cameras, or null when the day has none.
+async function openRecLoadStates(day, cameras) {
+  if (day !== localDateKey(new Date())) return null;
+  const answers = await Promise.all(cameras.map(openRecFetchState));
+  return cameras.map((id, index) => [id, answers[index]]);
+}
+// Forgets the entries of the list before and, with the states that came with the new one, adds its open recordings.
+function openRecUseList(states = null) {
+  openRecList = timelineSegments;
+  openRecEntries.clear();
+  if (!states) return;
+  openRecLastApplied = Date.now();
+  openRecApply(states);
+}
 async function openRecPollOnce() {
   if (openRecBusy || !openRecWanted()) return false;
   const version = timelineRequestVersion, day = localDateKey(currentDate), cameras = [...selectedCameras];
@@ -506,8 +520,7 @@ function openRecWatch(video, index) {
 function openRecTick() {
   const now = Date.now();
   if (openRecList !== timelineSegments) {
-    openRecList = timelineSegments;
-    openRecEntries.clear();
+    openRecUseList();
     openRecLastState = 0;
   }
   if (now - openRecLastState >= (openRecPlayingOpen() || openRecClosing.length ? OPEN_REC_STATE_PLAYING_MS : OPEN_REC_STATE_MS)) {

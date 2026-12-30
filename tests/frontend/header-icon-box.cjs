@@ -12,7 +12,7 @@ function oneBoxWithTheIconButtonsInOrder(){
  assert.equal(boxes.length,1);
  const inner=boxes[0][1];
  const clicks=[...inner.matchAll(/<button\b[^>]*>/g)].map(m=>attr(m[0],'onclick'));
- assert.deepEqual(clicks,['openEventsModal()','openExportPanel()','openCameraSettings();','openSessionSettings();','openMQTTSettings();','openESPHomeSettings();','cycleTheme()']);
+ assert.deepEqual(clicks,['openEventsModal()','toggleExportPanel()','openCameraSettings();','openSessionSettings();','openMQTTSettings();','openESPHomeSettings();','cycleTheme()']);
  assert.match(inner.replace(/<button\b[^>]*>[\s\S]*?<\/button>/g,''),/^\s*$/,'only the icon buttons are inside');
 }
 

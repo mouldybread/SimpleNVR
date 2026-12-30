@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { test } = require('node:test');
-const source = fs.readFileSync('web/static/js/cameras.js', 'utf8');
+const source = fs.readFileSync('web/static/js/camera-sort.js', 'utf8') + fs.readFileSync('web/static/js/cameras.js', 'utf8');
 const fragment = '<div class="camera-box">Current camera list</div>';
 function element(role, options) {
     const classes = new Set(); let html = '';

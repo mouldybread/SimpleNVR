@@ -157,6 +157,19 @@ for (const [next, plays] of [[64, true], [70, false]]) {
   assert.equal(h.videos[1].source, '/open/2'); near(h.at(1), h.at(0), 1.6, 'in the next growing file');
   assert.deepEqual(h.errors, []);
 }
+// A growing file that has not reached its position yet is being loaded: a camera without recordings does not stop it.
+{
+  const h = harness({ a: [[0, 70, '/open/1', 65]], b: [] });
+  Object.assign(h.c.list[0], { in_progress: true, open_id: '1', open_duration_ms: 65000 });
+  h.c.openRecDefer = (video, session) => { session.deferred = true; return true; };
+  h.lengths['/open/1'] = 3; h.seek(50);
+  const session = h.run('playbackSessions.get(videoPlayers[0])');
+  assert.equal(session.deferred, true);
+  for (let i = 0; i < 20; i++) { h.c.continuePlaybackCells(); h.settle(); }
+  assert.equal(h.run('isPlaying'), true); assert.deepEqual(h.errors, []); assert.deepEqual(h.videos[0].loaded, ['/open/1']);
+  h.videos[0].duration = 65; h.videos[0].currentTime = 50; session.deferred = false; h.c.playSession(session); h.play(5);
+  near(h.position(), 55, 1, 'after the wait'); assert.deepEqual(h.errors, []);
+}
 // Nothing else to play while the closed file is not listed yet: playback waits, and then goes on.
 {
   const h = harness({ a: [[0, 60, '/open/1', 60]], b: [] });

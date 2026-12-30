@@ -128,7 +128,10 @@ function continuePlaybackCells() {
     idle.push({camera,index,video,retired:last && last.generation===generation?last:null});
   });
   if (!idle.length) return;
-  const playing=playbackClock(),loading=videoPlayers.some(video=>video && playbackLoads.get(video)===generation);
+  // A growing file that is not at its wanted position yet (openRecDefer) is still being loaded too: the cameras without
+  // footage must not end playback meanwhile.
+  const opening=session=>!!session && session.deferred && !session.lost && session.valid();
+  const playing=playbackClock(),loading=videoPlayers.some(video=>video && (playbackLoads.get(video)===generation || opening(playbackSessions.get(video))));
   let clock=playing;
   if (clock===null) {
     if (loading) return;

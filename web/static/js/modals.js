@@ -126,15 +126,7 @@ function updateRecordingMode() {
         return response.text();
     })
     .then(html => {
-        document.getElementById('camera-list').innerHTML = html;
-        // Also update modal camera list if modal is open
-        const modalList = document.getElementById('modal-camera-list');
-        if (modalList) {
-            modalList.innerHTML = html;
-        }
-        if (typeof updateSectionHeight === 'function') {
-            updateSectionHeight('cameras-content');
-        }
+        setCameraLists(html);
         closeModeModal();
         showSuccess('Recording mode updated');
     })
@@ -178,7 +170,7 @@ function openCameraSettings() {
     fetch('/api/cameras')
         .then(response => response.text())
         .then(html => {
-            document.getElementById('modal-camera-list').innerHTML = html;
+            drawCameraList(document.getElementById('modal-camera-list'), html);
         })
         .catch(error => {
             console.error('Failed to load cameras:', error);

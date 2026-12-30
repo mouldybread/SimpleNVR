@@ -41,6 +41,8 @@ const byText = (env, text, tag) => env.all(n => (!tag || n.tagName === tag) && n
     assert.equal(env.find('export-panel').hidden, true); assert.equal(env.find('timeline-range-overlay').hidden, true);
     assert.equal(env.find('download-btn').getAttribute('aria-expanded'), 'false');
     assert.equal(env.timers.size, 0, 'no polling timers when idle');
+    env.run('toggleExportPanel()'); await env.flush(); assert.equal(env.find('export-panel').hidden, false, 'the toolbar button opens the panel');
+    env.run('toggleExportPanel()'); assert.equal(env.find('export-panel').hidden, true, 'and closes it');
   }
 
   // 2. Every selected playback camera is queued in order, one direct create each, exact body.

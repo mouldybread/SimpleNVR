@@ -53,6 +53,21 @@ function assertWindowRequest(request,timestamp) {
     runTimers(100); assert.equal(seeks.length,before,'seek ran before data arrived');
     await complete(request); runTimers(100); assert.equal(seeks.at(-1),Date.parse(timestamp));
   }
+  // An event in the recording being written: that recording is in the list before the seek is made.
+  {
+    const target='2026-11-10T12:05:00.000Z', file={camera_id:'front',file_path:'/open/1',in_progress:true};
+    let answer, listed;
+    context.openRecLoadStates=()=>new Promise(resolve=>{answer=resolve;});
+    context.openRecUseList=states=>{listed=states;vm.runInContext('timelineSegments',context).push(file);};
+    context.performSeek=time=>{assert.ok(vm.runInContext('timelineSegments',context).includes(file));seeks.push(time.getTime());};
+    const before=seeks.length;
+    context.seekToEvent('Front Door',target); runTimers(200);
+    await complete(requests.at(-1)); runTimers(100); assert.equal(seeks.length,before,'it waits for the state');
+    answer([['front',{}]]); await settle(); runTimers(100);
+    assert.equal(seeks.at(-1),Date.parse(target)); assert.equal(seeks.length,before+1); assert.equal(listed.length,1);
+    delete context.openRecLoadStates; delete context.openRecUseList;
+    context.performSeek=time=>seeks.push(time.getTime());
+  }
   const oldCount=requests.length;
   for (const value of ['',null,'not-a-date']) assert.equal(context.seekToEvent('Front Door',value),false);
   assert.equal(context.seekToEvent('Missing','2026-11-10T12:00:00Z'),false);

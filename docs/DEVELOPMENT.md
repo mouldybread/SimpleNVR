@@ -97,8 +97,10 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 ## Playback
 
 - At the end of a file playback goes on with the next one (`playback-seek-session.js`). With one camera that is the only later file that starts within 5 seconds of the end.
-- With several cameras each one moves on alone (`continuePlaybackCells`). They share one clock, the position of the camera that is furthest on, and a camera takes that position when it loads its next file. A camera without a recording there shows the message and joins again at its next recording. Playback stops when no camera has a recording within 5 seconds.
-- Tests: `tests/frontend/multi-camera-continuation.cjs`, and the `multi` scenario of `tests/firefox/run.py` with two cameras in a real browser.
+- With several cameras each one moves on alone (`continuePlaybackCells`). They share one clock, the position of the camera that is furthest on, and a camera takes that position when it loads its next file. A camera without a recording there shows the message and joins again at its next recording. Playback stops when no camera has a recording within 5 seconds. A camera whose file is still opening counts as playing.
+- A file that is still being written is served as a finished MP4 of its complete fragments (`open_recording_snapshot.go`). Its header is given the full length (`mehd`) and an index (`sidx`). Firefox needs the first: without it, it knows only the length of what it has downloaded, and a seek beyond that starts at the beginning of the file.
+- Loading a day also asks for the files being written, so a seek made right after it (a click on an event) finds them.
+- Tests: `tests/frontend/multi-camera-continuation.cjs`, and the `seek`, `empty` and `multi` scenarios of `tests/firefox/run.py` in a real browser.
 
 ## Exports
 

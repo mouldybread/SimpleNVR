@@ -130,7 +130,8 @@ async def application_ready(page, origin):
 async def prepare_ui(page, start, end, mode="accurate"):
     # Export uses every camera selected for playback; the fixture selects only id_browser.
     assert await page.evaluate("JSON.stringify(selectedCameras)") == '["id_browser"]'
-    await page.locator("#download-btn").click()
+    if not await page.locator("#export-panel").is_visible():  # the button also closes the panel
+        await page.locator("#download-btn").click()
     assert await page.locator("#export-panel").is_visible()
     assert await page.locator("#timeline-range-overlay").is_visible()
     await page.evaluate("([start,end]) => {downloadStartTime=new Date(start);downloadEndTime=new Date(end);updateDownloadTimeDisplay();}", [start, end])
@@ -359,6 +360,10 @@ async def export_range_handles(page, report):
     assert await page.evaluate("downloadStartTime.getTime()") == await page.evaluate("downloadEndTime.getTime() - 1000")
     checks.append("real-range-handle-pointer-drag-and-clamp")
 
+    await page.locator("#download-btn").click()
+    assert not await page.locator("#export-panel").is_visible()
+    await page.locator("#download-btn").click()
+    assert await page.locator("#export-panel").is_visible()
     await page.get_by_role("button", name="Close export panel", exact=True).click()
     assert not await page.locator("#timeline-range-overlay").is_visible()
     assert not await page.locator("#export-panel").is_visible()

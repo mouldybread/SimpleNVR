@@ -1,6 +1,7 @@
 // Settings: help texts for this browser, and the sign-in timeouts. Saving the timeouts restarts SimpleNVR so they take effect.
 const SESSION_SETTINGS_URL = '/api/settings/session';
 const SESSION_RESTART_URL = '/api/settings/restart';
+const PROJECT_URL = 'https://github.com/mouldybread/SimpleNVR';
 const SESSION_SAVE_LABEL = 'Save and restart';
 let sessionSettingsArmed = false;
 let sessionSettingsArmTimer = null;
@@ -36,13 +37,16 @@ function createSessionSettingsModal() {
     session.appendChild(uiNode('p', 'Saving restarts SimpleNVR: recording pauses until it is back, exports stop and everyone is signed out.', 'dialog-text'));
     session.appendChild(uiStatus('session-settings-status'));
     body.appendChild(session);
-    footer(uiButton('session-settings-save', SESSION_SAVE_LABEL, 'btn btn-primary', saveSessionSettings));
+    const about = uiNode('a', 'SimpleNVR', 'field-note push');
+    about.id = 'settings-version'; about.href = PROJECT_URL; about.target = '_blank'; about.rel = 'noopener noreferrer';
+    footer(about, uiButton('session-settings-save', SESSION_SAVE_LABEL, 'btn btn-primary', saveSessionSettings));
     return modal;
 }
 
 function applySessionSettings(data) {
     const keys = ['idle_minutes', 'lifetime_minutes', 'active_idle_minutes', 'active_lifetime_minutes'];
     if (!data || keys.some(key => !Number.isInteger(data[key]))) throw new Error('Unexpected response from the server');
+    if (data.version) document.getElementById('settings-version').textContent = data.version === 'dev' ? 'SimpleNVR development build' : 'SimpleNVR ' + data.version;
     document.getElementById('session-idle-minutes').value = String(data.idle_minutes);
     document.getElementById('session-lifetime-minutes').value = String(data.lifetime_minutes);
     sessionSettingsStatus(data.restart_required

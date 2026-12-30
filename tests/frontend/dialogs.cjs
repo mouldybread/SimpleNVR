@@ -45,6 +45,22 @@ function eventLogKeepsItsControls() {
   assert.match(events, /getElementById\('clear-filters-btn'\)\.onclick = clearFilters/, 'Reset Filters only resets filters');
 }
 
+function settingsShowTheVersion() {
+  const nodes = {'settings-version': {textContent: ''}, 'session-idle-minutes': {}, 'session-lifetime-minutes': {}, 'session-settings-status': {}};
+  const context = vm.createContext({document: {getElementById: id => nodes[id] || null}});
+  vm.runInContext(js('session-settings.js'), context);
+  const data = {idle_minutes: 20, lifetime_minutes: 480, active_idle_minutes: 20, active_lifetime_minutes: 480};
+  for (const [version, text] of [['v1.2.3', 'SimpleNVR v1.2.3'], ['dev', 'SimpleNVR development build']]) {
+    context.applySessionSettings({...data, version});
+    assert.equal(nodes['settings-version'].textContent, text);
+  }
+  assert.match(js('session-settings.js'), /footer\(about, uiButton\('session-settings-save'/, 'left of Save and restart');
+  assert.match(js('session-settings.js'), /about\.href = PROJECT_URL;[^\n]*noopener/);
+  // The release build passes its tag to the program.
+  assert.match(read('Dockerfile'), /ARG VERSION=dev\nRUN .*-X main\.version=\$\{VERSION\}/);
+  assert.match(read('.github/workflows/docker-publish.yml'), /build-args: \|\n\s+VERSION=\$\{\{ github\.ref_name \}\}/);
+}
+
 function titlesAreOnlyOnIconButtons() {
   for (const match of indexHtml.matchAll(/<(\w+)[^>]*\stitle="([^"]*)"[^>]*>(.*?)<\/\1>/g)) {
     assert.equal(match[1], 'button', match[2]);
@@ -116,6 +132,7 @@ const tests = [
   ['dialogs.css and dialogs.js are loaded once, in order', filesAreLinkedOnceInOrder],
   ['every dialog has the same frame', everyDialogHasTheSameFrame],
   ['the Event Log keeps its filters and buttons', eventLogKeepsItsControls],
+  ['Settings shows the version', settingsShowTheVersion],
   ['only icon buttons have a title', titlesAreOnlyOnIconButtons],
   ['help can be turned off and on', helpCanBeTurnedOffAndOn],
   ['Escape closes what is on top', escapeClosesWhatIsOnTop]

@@ -108,6 +108,7 @@ type sessionSettingsView struct {
  ActiveIdleMinutes int `json:"active_idle_minutes"`
  ActiveLifetimeMinutes int `json:"active_lifetime_minutes"`
  RestartRequired bool `json:"restart_required"`
+ Version string `json:"version"`
 }
 
 const (
@@ -167,7 +168,7 @@ func writeSessionSettings(path string, settings sessionSettings) error {
 
 func (a *authManager) sessionSettingsView(saved sessionSettings) sessionSettingsView {
  active := sessionSettings{IdleMinutes: int(a.sessions.IdleTimeout/time.Minute), LifetimeMinutes: int(a.sessions.Lifetime/time.Minute)}
- return sessionSettingsView{IdleMinutes: saved.IdleMinutes, LifetimeMinutes: saved.LifetimeMinutes, ActiveIdleMinutes: active.IdleMinutes, ActiveLifetimeMinutes: active.LifetimeMinutes, RestartRequired: saved != active}
+ return sessionSettingsView{IdleMinutes: saved.IdleMinutes, LifetimeMinutes: saved.LifetimeMinutes, ActiveIdleMinutes: active.IdleMinutes, ActiveLifetimeMinutes: active.LifetimeMinutes, RestartRequired: saved != active, Version: version}
 }
 
 // sessionSettingsHandler runs only after the session check in Handler, so the

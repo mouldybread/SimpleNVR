@@ -14,6 +14,8 @@ Scenarios, each from something seen by hand in Firefox:
              a long stall, an error message, or the picture ending
   click      a real mouse click on the zoomed timeline, inside the block being written, lands where it was clicked
   failure    after a failed load, Play starts again from the selected time (not "select a recording time")
+  empty      with a camera selected that has no recordings, a click on an event in the file being written plays the
+             other camera from there
   multi      two cameras whose files end at different moments play on from file to file, together, in finished
              recordings and across the rotation of the files being written
   timeline   footage that was listed on the timeline stays listed while files open, close and are published
@@ -41,6 +43,8 @@ import analysis as A  # noqa: E402
 
 CAM_ID = 'id_firefox'
 SECOND_ID = 'id_second'
+EMPTY_ID = 'id_empty'  # never records
+CAM_NAME = 'Firefox camera'
 USER = 'ci-firefox'
 SEGMENT_SECONDS = 60
 FRESH_MIN_MS, FRESH_MAX_MS = 38000, 46000
@@ -93,7 +97,7 @@ def make_state(work, image, camera_url, password):
     state.mkdir()
     cameras = {}
     # The second camera is started later (start_second_camera), so that its files end at other moments.
-    for ident, name, recording in ((CAM_ID, 'Firefox camera', True), (SECOND_ID, 'Second camera', False)):
+    for ident, name, recording in ((CAM_ID, CAM_NAME, True), (SECOND_ID, 'Second camera', False), (EMPTY_ID, 'Empty camera', False)):
         (state / ident).mkdir()
         cameras[ident] = {'id': ident, 'name': name, 'rtsp_url': camera_url, 'record_dir': '/recordings/' + ident,
                           'is_recording': recording, 'retention_days': 7, 'recording_mode': 'continuous'}
@@ -223,6 +227,8 @@ async def scenario_seek(ctx):
         judge_run('seek', d, t0 + settled, t1, max_stall_ms=2500)
     meta = [e for e in d['events'] if e['kind'] == 'video:loadedmetadata' and '/open/' in (e.get('src') or '')]
     final = [s['video']['dur'] for s in d['samples'] if s.get('video') and s['video']['dur'] and '/open/' in s['video']['src']]
+    # The page may still ask for the snapshot of its last poll, a few seconds shorter than the file is by now.
+    check('seek: the whole length of the file was known at once', bool(meta) and meta[0]['dur'] * 1000 >= state['duration_ms'] - 5000, [round(e['dur'], 1) for e in meta])
     measurements['seek_metadata_durations_s'] = [round(e['dur'], 1) for e in meta]
     measurements['seek_final_duration_s'] = round(final[-1], 1) if final else None
     quality = await ctx.page.evaluate('() => { const v = [...document.querySelectorAll("video")].find(x => x.style.display !== "none"); const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null; return q ? {total: q.totalVideoFrames, dropped: q.droppedVideoFrames} : null; }')
@@ -336,6 +342,27 @@ async def scenario_click(ctx):
     t1 = await ctx.now()
     if settled is not None:
         judge_run('click', await ctx.data(t0), requested['t'] + settled, t1, max_stall_ms=2500)
+
+
+async def scenario_empty(ctx):
+    page = ctx.page
+    ready = 'n => videoPlayers.length === n && !isUpdatingGrid && loadDataTimeoutId === null && timelineAbort === null'
+    await page.evaluate('id => toggleCamera(id)', EMPTY_ID)
+    await page.wait_for_function(ready, arg=2)
+    state = await ctx.wait_fresh_file()
+    target = started_ms(state) + 20000
+    t0 = await ctx.now()
+    await page.evaluate('([name, ms]) => navigateToEvent(name, new Date(ms).toISOString())', [CAM_NAME, target])
+    settled = await ctx.settle(t0, target)
+    check('empty: playback started at the event (settled in %s ms)' % (None if settled is None else round(settled)), settled is not None and settled <= 6000)
+    await asyncio.sleep(6)
+    check('empty: the page is still playing', await ctx.page_value('isPlaying') is True)
+    moved = await ctx.page_value('currentTimePosition') - target
+    check('empty: the position moved on from the event (%.1f s)' % (moved / 1000), 3000 <= moved <= 15000)
+    texts = [m.get('text') for m in A.messages((await ctx.data(t0))['events'])]
+    check('empty: no error message shown', not texts, texts[:3])
+    await page.evaluate('id => toggleCamera(id)', EMPTY_ID)
+    await page.wait_for_function(ready, arg=1)
 
 
 async def start_second_camera(page):
@@ -492,7 +519,7 @@ async def run(args):
                 (evidence / 'probe-samples.json').write_text(json.dumps(dump['samples'][::2]))
                 (evidence / 'probe-frames.json').write_text(json.dumps(dump['frames']))
                 # These change which cameras and recordings are listed, so the timeline is judged before them.
-                for scenario in (scenario_multi, scenario_controls):
+                for scenario in (scenario_empty, scenario_multi, scenario_controls):
                     try:
                         await scenario(ctx)
                     except BaseException as error:

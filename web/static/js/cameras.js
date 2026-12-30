@@ -49,17 +49,6 @@ function loadCameraList() {
         });
 }
 
-// Write a camera-list fragment to the page's list and to the Cameras dialog's list, whichever exist.
-function setCameraLists(html) {
-    const mainList = document.getElementById('camera-list');
-    const modalList = document.getElementById('modal-camera-list');
-    if (mainList) mainList.innerHTML = html;
-    if (modalList) modalList.innerHTML = html;
-    if (typeof updateSectionHeight === 'function') {
-        updateSectionHeight('cameras-content');
-    }
-}
-
 // Setup form handlers
 function setupForms() {
     const addForm = document.getElementById('add-camera-form');
@@ -180,14 +169,8 @@ function requestRecordingControl(cameraId, action, pendingText, success) {
     })
     .then(html => {
         recordingControlPending.delete(cameraId);
-        for (const id of ['camera-list', 'modal-camera-list']) {
-            const list = document.getElementById(id);
-            if (list) list.innerHTML = html;
-        }
+        setCameraLists(html);
         showRecordingControlPending();
-        if (typeof updateSectionHeight === 'function') {
-            updateSectionHeight('cameras-content');
-        }
         showSuccess(success);
     })
     .catch(error => {

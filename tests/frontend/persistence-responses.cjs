@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const sources = ['cameras.js', 'modals.js', 'retention-days.js'].map(name => ({
+const sources = ['camera-sort.js', 'cameras.js', 'modals.js', 'retention-days.js'].map(name => ({
   name,
   text: fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'static', 'js', name), 'utf8')
 }));

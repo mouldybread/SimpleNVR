@@ -9,9 +9,24 @@ const OPERATIONS_DONE_MS = 10000; // how long a success stays; problems stay unt
 let operationsTimer = null;
 let operationsWatchUntil = 0;
 let operationsLoading = false;
-const operationsClosed = new Set();
+const OPERATIONS_SEEN_KEY = 'simplenvr-operations-seen';
+// The server lists finished operations for ten minutes. What this browser has already shown or closed is
+// remembered, so a reload shows only outcomes that are new.
+const operationsClosed = new Set(readSeenOperations());
 const operationsSeenDone = new Set();
 let operationsRunning = new Set();
+
+function readSeenOperations() {
+    try {
+        const ids = JSON.parse(localStorage.getItem(OPERATIONS_SEEN_KEY));
+        return Array.isArray(ids) ? ids : [];
+    } catch (_) { return []; }
+}
+
+function rememberOperation(id) {
+    try { localStorage.setItem(OPERATIONS_SEEN_KEY, JSON.stringify([...readSeenOperations().filter(seen => seen !== id), id].slice(-50))); }
+    catch (_) { /* without storage it only holds until the page is reloaded */ }
+}
 
 function watchOperations() {
     operationsWatchUntil = Date.now() + OPERATIONS_START_MS;
@@ -52,6 +67,7 @@ function reloadAfterOperations(list) {
 
 function closeOperation(id) {
     operationsClosed.add(id);
+    rememberOperation(id);
     const bar = document.getElementById('operations-bar');
     for (const row of [...bar.children]) if (row.dataset.id === id) row.remove();
     bar.hidden = bar.children.length === 0;
@@ -60,16 +76,16 @@ function closeOperation(id) {
 function renderOperations(list) {
     const bar = document.getElementById('operations-bar');
     if (!bar) return;
-    // A new operation takes the place of earlier successes. Problems stay until closed.
-    if (list.some(op => op.state === 'running')) {
-        for (const op of list) if (op.state === 'done') operationsClosed.add(op.id);
-    }
+    // A newer operation takes the place of earlier successes. Problems stay until closed.
+    for (const op of list.slice(0, -1)) if (op.state === 'done') operationsClosed.add(op.id);
     const shown = list.filter(op => !operationsClosed.has(op.id));
     bar.replaceChildren(...shown.map(operationRow));
     bar.hidden = shown.length === 0;
+    if (document.hidden) return; // nobody has seen it yet
     for (const op of shown) {
         if (op.state !== 'done' || operationsSeenDone.has(op.id)) continue;
         operationsSeenDone.add(op.id);
+        rememberOperation(op.id);
         setTimeout(() => closeOperation(op.id), OPERATIONS_DONE_MS);
     }
 }
