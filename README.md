@@ -65,11 +65,12 @@ If you lose your password, stop SimpleNVR and run `docker compose run --rm simpl
 
 - Click the Cameras button to open the Cameras dialog. Add an RTSP URL, or import streams from go2rtc.
 - The ? buttons open a short explanation. Turn them off under Settings, Show help, once they are not needed. The choice applies to the browser it was made in.
-- Pick a recording mode for each camera: continuous, event-based (with a short pre-recording buffer), or none. Adding a camera does not start recording.
+- Pick a recording mode for each camera: continuous, event-based (with a short pre-recording buffer), or none. Choosing continuous or event-based also starts recording. Adding a camera does not.
+- To change several cameras at once, select them with the checkboxes in the Cameras dialog, or use Select all. The bar above the table then sets the recording mode and the days to keep, and starts or stops recording. Keep the page open until it has finished: the cameras are changed one after the other.
 - Live view needs go2rtc running on the host in the camera's RTSP URL, with its API on port `1984`. The camera name must match the go2rtc stream name.
 - If a camera fails to record, its status shows "Recording failed". The "Recording enabled" setting only means you asked for recording.
 - Removing a camera also deletes its recordings. Files or folders that are already gone do not stop it. Files SimpleNVR did not create are kept, and the message says where they are.
-- Click a column heading in the Cameras dialog to sort by it, again to reverse it, and a third time to return to your own order. Sorting is only for viewing: drag a camera by its handle to change your own order.
+- Click a column heading in the Cameras dialog to sort by it, again to reverse it, and a third time to return to your own order. The rows are sorted by that click and when the dialog opens, so a camera does not move while it is being changed. Sorting is only for viewing: drag a camera by its handle to change your own order.
 - The bell in the header holds all notifications. New ones drop down for a few seconds. Warnings and errors stay in the list until you dismiss them, in that browser. Long-running work, such as removing cameras or deleting all recordings, shows its progress there and goes on if you close the page.
 
 Recordings are saved to `recordings/<camera>/<YYYYMMDD>/`. The day folder uses the UTC date, not your local date.

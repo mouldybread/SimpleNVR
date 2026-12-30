@@ -1,4 +1,6 @@
 // Draws the camera list and sorts the table in the Cameras dialog by the column that was clicked.
+// The rows are put in order by that click and when the dialog opens, not when a value changes later:
+// a row that jumps away while its camera is being changed is easy to lose.
 // Sorting changes only what this page shows. The saved order, which playback uses as well, changes
 // only when a camera is dragged, so the drag handles are hidden while the table is sorted.
 const CAMERA_STATUS_RANK = { 'status-failed': 0, 'status-recording': 1, 'status-idle': 2 };
@@ -11,6 +13,7 @@ const CAMERA_SORT_VALUES = {
     disk: row => cameraDiskBytes(row.querySelector('.number').textContent)
 };
 let cameraSort = null; // {key, down}, or null for the saved order
+let cameraSortedIds = null; // the order the last sort gave, or null to sort at the next drawing
 
 // "125.5 MB" as a number; null when the size is not known.
 function cameraDiskBytes(text) {
@@ -32,7 +35,11 @@ function sortCameraList(list) {
     // Rows just drawn are in the saved order. Remember it, to return to it and to order equal rows.
     if (rows.some(row => row.dataset.order === undefined)) rows.forEach((row, index) => { row.dataset.order = index; });
     const items = rows.map(row => ({ row, order: Number(row.dataset.order), value: cameraSort && CAMERA_SORT_VALUES[cameraSort.key](row) }));
-    items.sort((a, b) => (cameraSort && compareCameras(a.value, b.value, cameraSort.down)) || a.order - b.order);
+    if (cameraSort && cameraSortedIds) {
+        const place = item => { const at = cameraSortedIds.indexOf(item.row.dataset.cameraId); return at < 0 ? Infinity : at; }; // new cameras at the end
+        items.sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)) || a.order - b.order);
+    } else items.sort((a, b) => (cameraSort && compareCameras(a.value, b.value, cameraSort.down)) || a.order - b.order);
+    cameraSortedIds = items.map(item => item.row.dataset.cameraId);
     if (items.some((item, index) => item.row !== rows[index])) body.append(...items.map(item => item.row));
     table.classList.toggle('sorted', !!cameraSort);
     for (const button of table.querySelectorAll('button[data-sort]')) {
@@ -46,10 +53,13 @@ function sortCameraList(list) {
 function drawCameraList(list, html) {
     if (!list) return;
     if (list.id !== 'modal-camera-list') { list.innerHTML = html; return; }
-    const focused = document.activeElement?.dataset?.sort; // a column heading keeps the keyboard focus
+    const active = document.activeElement, focused = active?.dataset?.sort; // a column heading or a checkbox keeps the keyboard focus
+    const checkbox = active?.matches?.('#modal-camera-list .camera-select') ? active.closest('.camera-box').dataset.cameraId : null;
     list.innerHTML = html;
     sortCameraList(list);
+    if (typeof showCameraSelection === 'function') showCameraSelection();
     if (focused !== undefined) list.querySelector(`button[data-sort="${focused}"]`)?.focus();
+    if (checkbox !== null) [...list.querySelectorAll('.camera-box')].find(row => row.dataset.cameraId === checkbox)?.querySelector('.camera-select').focus();
 }
 
 // Write a camera-list fragment to the page's list and to the Cameras dialog's list, whichever exist.
@@ -70,6 +80,7 @@ document.addEventListener('click', e => {
     const button = e.target.closest?.('#modal-camera-list button[data-sort]');
     if (!button) return;
     cameraSort = nextCameraSort(cameraSort, button.dataset.sort);
+    cameraSortedIds = null;
     sortCameraList(document.getElementById('modal-camera-list'));
     // The button for the saved order is gone now; keep the keyboard in the table.
     if (!button.dataset.sort) document.querySelector('#modal-camera-list button[data-sort="name"]').focus();

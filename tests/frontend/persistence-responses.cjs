@@ -12,7 +12,7 @@ const intentMessage = 'Recording enabled; footage capture is not yet verified.';
 const actions = [
   {name: 'start', url: '/api/record/start'},
   {name: 'modal-add', url: '/api/cameras/add'},
-  {name: 'modal-retention', url: '/api/cameras/update-retention-all'}
+  {name: 'retention', url: '/api/cameras/update-retention'}
 ];
 const outcomes = [200, 500, 503, 507, 'network'];
 
@@ -26,7 +26,7 @@ async function check(action, outcome) {
     'camera-list': main,
     'modal-camera-list': modal,
     'modal-add-camera-form': form,
-    'modal-retention-all': {value: '14'}
+    'retention-camera-test': {value: '14'}
   };
   const context = vm.createContext({
     console: {error() {}, warn() {}, log() {}},
@@ -64,14 +64,14 @@ async function check(action, outcome) {
     context.setupModalCameraForms();
     assert.equal(typeof form.onsubmit, 'function');
     form.onsubmit({preventDefault() { prevented++; }});
-  } else context.window.setAllRetentionFromModal();
+  } else context.window.updateRetention('camera-test');
   for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(requests.length, 1, 'exactly one request; no retries');
   assert.equal(requests[0].url, action.url);
   assert.equal(requests[0].options.method, 'POST');
   if (action.name === 'start') assert.deepEqual(JSON.parse(requests[0].options.body), {id: 'camera-test'});
-  if (action.name === 'modal-retention') assert.deepEqual(JSON.parse(requests[0].options.body), {retention_days: 14});
+  if (action.name === 'retention') assert.deepEqual(JSON.parse(requests[0].options.body), {id: 'camera-test', retention_days: 14});
   if (action.name === 'modal-add') {
     assert.equal(requests[0].options.body.form, form);
     assert.equal(prevented, 1);
@@ -103,11 +103,11 @@ async function check(action, outcome) {
       assert.equal(timers.length, 0);
       assert.deepEqual(refreshes, ['cameras-content']);
     } else {
-      assert.equal(main.innerHTML, 'original-main', 'retain current modal-only success behavior');
-      assert.deepEqual(successes, ['Retention period updated for all cameras']);
+      assert.equal(main.innerHTML, html);
+      assert.deepEqual(successes, ['Days to keep changed']);
       assert.equal(resets, 0);
       assert.equal(timers.length, 0);
-      assert.equal(refreshes.length, 0);
+      assert.deepEqual(refreshes, ['cameras-content']);
     }
   }
 }

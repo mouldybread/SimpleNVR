@@ -186,13 +186,15 @@ async def main_phase(args, page, context, report):
         await box.locator(".btn-update").click()
     response = await expect_ok(pending, "saving retention 0 for one camera")
     assert json.loads(response.request.post_data) == {"id": "id_a", "retention_days": 0}
-    await page.locator("#modal-retention-all").fill("0")
-    async with page.expect_response(lambda r: urlsplit(r.url).path == "/api/cameras/update-retention-all") as pending:
-        await page.locator('#camera-settings-modal button:has-text("Set for All")').click()
-    response = await expect_ok(pending, "saving retention 0 for all cameras")
-    assert json.loads(response.request.post_data) == {"retention_days": 0}
-    cameras = (await asyncio.to_thread(volume.config))["cameras"]
-    assert {c: cameras[c]["retention_days"] for c in cameras} == {"id_a": 0, "id_b": 0, "id_live": 0}, cameras
+    await page.locator("#bulk-all").check()
+    await page.locator("#bulk-retention").fill("0")
+    await page.locator("#bulk-actions .btn-update").click()
+
+    def saved_days():
+        cameras = volume.config()["cameras"]
+        return {c: cameras[c]["retention_days"] for c in cameras}
+    await wait_for(lambda: saved_days() == {"id_a": 0, "id_b": 0, "id_live": 0}, "retention 0 for all selected cameras")
+    await page.locator("#notice-list .notice-success", has_text="Days to keep changed (3 cameras)").wait_for(state="attached")
     assert await page.locator("#modal-camera-list #retention-id_b").input_value() == "0"
     checks.append("retention-zero-saved-through-the-real-ui-and-persisted")
 

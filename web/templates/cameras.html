@@ -12,8 +12,8 @@
 <tbody>
 {{ range . }}
 {{ $failed := and .IsRecording .RecordingHealth.Code }}
-<tr class="camera-box" data-camera-id="{{ .ID }}">
-    <td><div class="drag-handle" draggable="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-grip-vertical"/></svg></div></td>
+<tr class="camera-box" data-camera-id="{{ .ID }}" data-mode="{{ .RecordingMode }}">
+    <td><input type="checkbox" class="camera-select" aria-label="Select {{ .Name }}"><div class="drag-handle" draggable="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-grip-vertical"/></svg></div></td>
     <td>
         <div class="camera-title">{{ .Name }}</div>
         <div class="camera-rtsp">{{ .RTSPUrl }}</div>
@@ -22,7 +22,10 @@
         {{ end }}
     </td>
     <td><span class="{{ if $failed }}status-failed recording{{ else if .IsRecording }}status-recording{{ else }}status-idle{{ end }}">{{ if $failed }}Recording failed{{ if .RecordingHealth.Retrying }} — retrying{{ end }}{{ else if .IsRecording }}Recording enabled{{ else }}Recording stopped{{ end }}</span></td>
-    <td><button type="button" onclick="showModeModal('{{ .ID }}', '{{ .RecordingMode }}')" class="btn-mode" aria-label="Recording mode: {{ .ModeDisplay }}. Change.">{{ .ModeDisplay }}<svg class="icon icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></button></td>
+    <td><details class="menu mode-menu">
+        <summary class="btn-mode" aria-label="Recording mode of {{ .Name }}: {{ .ModeDisplay }}"><span>{{ .ModeDisplay }}</span><svg class="icon icon-sm" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-chevron-down"/></svg></summary>
+        <div class="menu-panel"></div>
+    </details></td>
     <td><div class="camera-retention">
         <input type="number" id="retention-{{ .ID }}" value="{{ .RetentionDisplay }}" min="0" max="365" aria-label="Days to keep recordings of {{ .Name }} (0 = no age limit)">
         <span>days</span>

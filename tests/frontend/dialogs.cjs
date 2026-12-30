@@ -25,7 +25,7 @@ function filesAreLinkedOnceInOrder() {
 function everyDialogHasTheSameFrame() {
   const count = source => (source.match(CLOSE_THEN_TITLE) || []).length;
   assert.equal(count(indexHtml), 3, 'the three confirmation dialogs');
-  assert.equal(count(js('modals.js')), 3, 'live feed, recording mode and cameras');
+  assert.equal(count(js('modals.js')), 2, 'live feed and cameras');
   assert.equal(count(js('events.js')), 1, 'event log');
   for (const name of ['session-settings.js', 'mqtt-settings.js', 'esphome-settings.js']) assert.match(js(name), /buildDialog\(/, name + ' uses the shared frame');
   for (const name of ['modals.js', 'events.js', 'session-settings.js', 'mqtt-settings.js', 'esphome-settings.js', 'filesystem-ceiling.js']) {

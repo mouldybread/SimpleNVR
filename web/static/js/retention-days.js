@@ -5,11 +5,6 @@
     const MAX_DAYS = 365;
     const INVALID = 'Please enter a whole number of days from 0 to 365 (0 = no age limit)';
 
-    function notify(kind, message) {
-        const fn = kind === 'error' ? window.showError : window.showSuccess;
-        if (typeof fn === 'function') fn(message);
-    }
-
     function parseDays(raw) {
         const text = String(raw === undefined || raw === null ? '' : raw).trim();
         if (!/^[0-9]{1,3}$/.test(text)) return NaN;
@@ -28,53 +23,25 @@
         return scoped || document.getElementById('retention-' + cameraId);
     }
 
-    function showLists(html, both) {
-        if (both) setCameraLists(html);
-        else drawCameraList(document.getElementById('modal-camera-list'), html);
-    }
-
-    function send(url, payload, success, failure, both) {
-        return fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        })
-            .then(function (response) {
-                if (!response.ok) throw new Error('Failed to update retention');
-                return response.text();
-            })
-            .then(function (html) {
-                showLists(html, both);
-                notify('success', success);
-            })
-            .catch(function (error) {
-                console.error('Error updating retention:', error);
-                notify('error', failure + ': ' + error.message);
-            });
+    // Reads the number, says so when it is not one that can be saved, and returns null then.
+    function readDays(input) {
+        const days = input ? parseDays(input.value) : NaN;
+        if (!Number.isNaN(days)) return days;
+        showError(INVALID);
+        return null;
     }
 
     window.updateRetention = function (cameraId) {
-        const input = retentionInput(cameraId);
-        const days = input ? parseDays(input.value) : NaN;
-        if (Number.isNaN(days)) { notify('error', INVALID); return; }
-        send('/api/cameras/update-retention', { id: cameraId, retention_days: days },
-            'Retention period updated', 'Failed to update retention period', true);
+        const days = readDays(retentionInput(cameraId));
+        if (days !== null) changeRetention(days, cameraId);
     };
 
-    window.setAllRetention = function () {
-        const input = document.getElementById('retention-all');
-        const days = input ? parseDays(input.value) : NaN;
-        if (Number.isNaN(days)) { notify('error', INVALID); return; }
-        send('/api/cameras/update-retention-all', { retention_days: days },
-            'Retention period updated for all cameras', 'Failed to update retention for all cameras', true);
-    };
-
-    window.setAllRetentionFromModal = function () {
-        const input = document.getElementById('modal-retention-all');
-        const days = input ? parseDays(input.value) : NaN;
-        if (Number.isNaN(days)) { notify('error', INVALID); return; }
-        send('/api/cameras/update-retention-all', { retention_days: days },
-            'Retention period updated for all cameras', 'Failed to update retention', false);
+    window.updateSelectedRetention = function () {
+        const input = document.getElementById('bulk-retention'), days = readDays(input);
+        if (days === null) return;
+        input.value = '';
+        input.closest('.camera-retention').classList.remove('changed');
+        changeRetention(days, ...selectedCameraIds());
     };
 
     // Save shows once the number differs from the saved one, which is the input's default value.
