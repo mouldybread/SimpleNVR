@@ -51,7 +51,7 @@ for (const [name, level, ms] of [['showSuccess', 'success', 4000], ['showInfo', 
         const h = harness(), message = '<img src=x onerror="bad()"> & "quotes"'; assert.equal(h.open(), false);
         h.c[name](message);
         assert.equal(h.open(), true); assert.equal(h.onlyNew(), true); assert.deepEqual(h.dropped(), [message]);
-        assert.equal(h.rows()[0].className, `notice ${level} new`); assert.equal(h.part(h.rows()[0], 'notice-detail').textContent, '12:30');
+        assert.equal(h.rows()[0].className, `notice notice-${level} new`, 'a plain "hint" class would be hidden together with the help buttons'); assert.equal(h.part(h.rows()[0], 'notice-detail').textContent, '12:30');
         assert.equal(h.ids['notice-live'].textContent, message); assert.deepEqual(h.delays(), [ms]);
         const problem = level === 'warning' || level === 'error';
         assert.equal(h.part(h.rows()[0], 'notice-dismiss').hidden, !problem);

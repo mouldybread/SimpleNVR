@@ -649,9 +649,9 @@ a.btn:hover { background: var(--bg-disabled); }
 
 #notice-btn, #notice-panel, .notice { --glow: var(--glow-ok); }
 
-#notice-btn[data-level="warning"], #notice-panel[data-level="warning"], #notice-panel[data-level="hint"], .notice.warning, .notice.hint { --glow: var(--glow-warn); }
+#notice-btn[data-level="warning"], #notice-panel[data-level="warning"], #notice-panel[data-level="hint"], .notice-warning, .notice-hint { --glow: var(--glow-warn); }
 
-#notice-btn[data-level="error"], #notice-panel[data-level="error"], .notice.error { --glow: var(--glow-error); }
+#notice-btn[data-level="error"], #notice-panel[data-level="error"], .notice-error { --glow: var(--glow-error); }
 
 #notice-count {
     position: absolute;
@@ -723,7 +723,7 @@ body:has(.modal.active) #notice-panel { top: 10px; left: max(12px, calc(50vw - 2
 
 .notice + .notice { border-top: 1px solid var(--border); }
 
-.notice.error { background: color-mix(in srgb, var(--glow) 9%, transparent); }
+.notice-error { background: color-mix(in srgb, var(--glow) 9%, transparent); }
 
 .notice::before {
     content: "";

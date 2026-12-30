@@ -137,7 +137,7 @@ function renderNotices() {
     notices.forEach((notice, index) => {
         if (!noticeRows.has(notice.id)) noticeRows.set(notice.id, noticeRow(notice.id));
         const { row, title, detail, dismiss, progress } = noticeRows.get(notice.id);
-        row.className = `notice ${notice.level}` + (noticeNew.has(notice.id) ? ' new' : '');
+        row.className = `notice notice-${notice.level}` + (noticeNew.has(notice.id) ? ' new' : '');
         const texts = [[title, notice.title], [detail, [notice.detail, notice.level === 'running' ? '' : noticeTime(notice)].filter(Boolean).join(' · ')]];
         for (const [node, text] of texts) if (node.textContent !== text) node.textContent = text;
         dismiss.hidden = !noticeIsProblem(notice);
