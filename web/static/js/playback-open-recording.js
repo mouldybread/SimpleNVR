@@ -311,6 +311,17 @@ function openRecEndedHold(segment, giveUp) {
   }, OPEN_REC_ENDED_GRACE_MS);
   return true;
 }
+// The snapshot that is playing could not be read any further. When the file was closed at that moment, the server no longer
+// has the snapshot, and the published recording continues playback from the same position. This can happen before the page
+// has seen the video playing or knows that the file was closed, so both are made sure of here. The message is only shown
+// if the file turns out not to have been closed.
+function openRecFailedHold(session, giveUp) {
+  const segment = session.segment;
+  if (!isPlaying || !segment || !segment.in_progress) return false;
+  openRecWasPlaying.set(session.video, true);
+  if (segment.closing && !openRecResume) openRecRotated(segment);
+  return openRecEndedHold(segment, giveUp);
+}
 seekToTime = function (time) {
   openRecVerifyToken++;
   if (openRecHoldClosing(time)) return true;

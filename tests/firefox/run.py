@@ -12,6 +12,8 @@ Scenarios, each from something seen by hand in Firefox:
   seek       a seek into the open file lands where it was asked, soon, and keeps playing (the partial duration bug)
   sustained  playback across the swap to a newer snapshot and the rotation to the next file, without a jump,
              a long stall, an error message, or the picture ending
+  closed     the file is closed just after the swap to a newer snapshot, so the rest of that snapshot is refused: playback
+             goes on in the published recording, without an error message
   click      a real mouse click on the zoomed timeline, inside the block being written, lands where it was clicked
   failure    after a failed load, Play starts again from the selected time (not "select a recording time")
   empty      with a camera selected that has no recordings, a click on an event in the file being written plays the
@@ -269,6 +271,59 @@ async def scenario_sustained(ctx):
     measurements['sustained'] = {'stalls_ms': [s['ms'] for s in result['stalls']], 'jumps': [(j['seconds'], j['causes']) for j in result['jumps']], 'ratio': result['ratio']}
 
 
+async def scenario_closed(ctx):
+    state = await ctx.wait_fresh_file()
+    start = started_ms(state)
+    target = start + 15000
+    if not check('closed: playback started where asked', await ctx.settle(await ctx.seek(target), target) is not None):
+        return
+    swapped, refused = [], []
+
+    # Every piece of the newer snapshot is slowed down a little, so some are still missing when it takes over.
+    async def snapshot(route):
+        if swapped:
+            refused.append(route.request.url)
+            await route.fulfill(status=404, body='')
+            return
+        await asyncio.sleep(0.3)
+        await route.continue_()
+
+    async def answer(route):
+        if refused:
+            await route.fulfill(status=200, content_type='application/json', body='{"available": false, "generation": 0}')
+        else:
+            await route.continue_()
+    for _ in range(40):
+        current = await ctx.open_state()
+        if not current or current['id'] != state['id'] or current['duration_ms'] >= 50000:
+            break
+        await asyncio.sleep(0.5)
+    await ctx.page.route('**/api/recordings/open/*/snapshot.mp4*', snapshot)
+    await ctx.page.route('**/api/recordings/open/state*', answer)
+    t0 = await ctx.now()
+    took_over = await ctx.page.evaluate('async () => { const old = videoPlayers[0]; await openRecSwap(old, 0, openRecSourceOf(old)); return videoPlayers[0] !== old; }')
+    swapped.append(True)
+    check('closed: the newer snapshot took over', took_over)
+    for _ in range(80):
+        await asyncio.sleep(0.5)
+        if await ctx.page_value('!!videoPlayers[0] && videoPlayers[0].currentSrc.includes("/recordings/%s/") && videoPlayers[0].currentTime > 0 && !videoPlayers[0].seeking' % CAM_ID):
+            break
+    await ctx.page.unroute('**/api/recordings/open/*/snapshot.mp4*', snapshot)
+    await ctx.page.unroute('**/api/recordings/open/state*', answer)
+    t1 = await ctx.now()
+    await asyncio.sleep(4)
+    d = await ctx.data(t0)
+    failed = [e for e in d['events'] if e['kind'] == 'video:error']
+    check('closed: Firefox reported the refused snapshot (%d refused)' % len(refused), bool(refused) and bool(failed), failed[:1])
+    check('closed: no error message shown', not A.messages(d['events']), [m.get('text') for m in A.messages(d['events'])][:3])
+    media, clock = A.advanced(d['samples'], t1, t1 + 4000)
+    check('closed: playback goes on in the published recording (%d ms of picture in %d ms)' % (media, clock), clock > 0 and media >= 0.7 * clock)
+    places = [s['video']['abs'] for s in d['samples'] if s.get('video') and s['video'].get('abs')]
+    jumps = [round((b - a) / 1000, 1) for a, b in zip(places, places[1:]) if abs(b - a) > 2000]
+    check('closed: it goes on from the same position', bool(places) and not jumps, jumps[:3])
+    check('closed: the page is still playing', await ctx.page_value('isPlaying') is True)
+
+
 async def scenario_failure(ctx):
     state = await ctx.wait_fresh_file()
     start = started_ms(state)
@@ -506,7 +561,7 @@ async def run(args):
             await page.evaluate('__probe.install()')
             ctx = Ctx(page, context.request, origin, evidence)
             if await scenario_codec(ctx):
-                for scenario in (scenario_seek, scenario_sustained, scenario_failure, scenario_click):
+                for scenario in (scenario_seek, scenario_sustained, scenario_closed, scenario_failure, scenario_click):
                     try:
                         await scenario(ctx)
                     except BaseException as error:  # a scenario that breaks is a failure, and the others still run

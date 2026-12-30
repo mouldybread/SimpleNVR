@@ -35,7 +35,12 @@ function stopMediaPlayback(message,video) {
 function attachPlaybackSession(video,index,generation) {
   const session={video,index,generation,playToken:0,resumeEnded:null};
   session.valid=()=>generation===seekGeneration && videoPlayers[index]===video && playbackSessions.get(video)===session;
-  const failed=()=>{if(session.valid() && !retireOpenCell(session))stopMediaPlayback('Playback media failed; select a time to retry',video);};
+  const stop=()=>{if(session.valid())stopMediaPlayback('Playback media failed; select a time to retry',video);};
+  const failed=()=>{
+    if (!session.valid() || retireOpenCell(session)) return;
+    if (typeof openRecFailedHold==='function' && openRecFailedHold(session,stop)) return;
+    stop();
+  };
   const cleanup=()=>{
     video.removeEventListener('error',failed);
     if (playbackSessions.get(video)===session) playbackSessions.delete(video);
