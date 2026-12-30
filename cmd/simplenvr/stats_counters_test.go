@@ -40,7 +40,8 @@ func TestResStatHooksAreNoOpsWhenOff(t *testing.T) {
 	if resStatCounters.Load() != nil {
 		t.Fatal("a hook turned the counters on")
 	}
-	if got := runtime.NumGoroutine(); got != goroutines {
+	// Fewer is fine: one left over from an earlier test can end meanwhile.
+	if got := runtime.NumGoroutine(); got > goroutines {
 		t.Fatalf("goroutines went from %d to %d", goroutines, got)
 	}
 }
