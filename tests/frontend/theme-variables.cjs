@@ -22,6 +22,8 @@ const EXPECTED_DARK = {
   '--shadow': 'rgba(0, 0, 0, 0.3)', '--shadow-modal': 'rgba(0,0,0,0.5)',
   '--accent-ring': 'rgba(76, 175, 80, 0.2)', '--accent-shadow': 'rgba(76, 175, 80, 0.3)', '--info-tint': 'rgba(33, 150, 243, 0.18)',
   '--tl-bg': '#1a1a1a', '--tl-tick-major': '#555', '--tl-tick-minor': '#333', '--tl-label': '#888', '--tl-playhead': '#fff',
+  '--neon-1': '#22d3ee', '--neon-2': '#c06bff', '--neon-3': '#ff4fd8', '--neon-4': '#39ff9c',
+  '--glow-ok': '#39e58c', '--glow-warn': '#ffb300', '--glow-error': '#ff4d4d', '--on-glow': '#111',
 };
 // Surfaces that stay dark in both themes (video tiles and the messages on them).
 const KEEP = [
@@ -47,9 +49,12 @@ const sources = [...list('web/static', '.css'), ...list('web/templates', '.html'
 const used = new Set();
 // Sizes that a script measures and sets, not colours.
 const measured = new Set(sources.flatMap(file => [...read(file).matchAll(/setProperty\('(--[a-z0-9-]+)'/g)].map(m => m[1])));
+// Set by a rule for its own element (which glow colour, how far it follows the pointer), always from the variables above.
+const own = new Set(['--glow', '--follow']);
 for (const file of sources) {
+  for (const m of read(file).matchAll(/(--glow|--follow):\s*([^;}]+)/g)) assert.match(m[2], /^var\(--(glow|neon)-[a-z0-9]+\)$|^[\d.]+$/, `${file}: ${m[0]}`);
   for (const m of read(file).matchAll(/var\(\s*(--[a-z0-9-]+)/g)) {
-    if (measured.has(m[1])) continue;
+    if (measured.has(m[1]) || own.has(m[1])) continue;
     used.add(m[1]);
     assert.ok(m[1] in defined, `${file} uses ${m[1]}, which is not defined`);
   }
@@ -79,7 +84,7 @@ for (const r of rules(style)) {
 assert.deepEqual(left.sort(), KEEP.slice().sort(), 'style.css keeps colour literals only on video surfaces');
 
 // 4. The light set (CP4): two identical blocks, the same variables as the dark set, and every contrast pair reaches its ratio.
-const EXPECTED_LIGHT = {"--bg-page": "#f3f4f6", "--bg-surface": "#ffffff", "--bg-panel": "#e8ebef", "--bg-control": "#ffffff", "--bg-hover": "#e3e6ea", "--bg-disabled": "#d5d9de", "--border": "#c9ced4", "--border-subtle": "#b8bec6", "--border-control": "#7a818a", "--text": "#14181c", "--text-1": "#2a2f35", "--text-2": "#30363d", "--text-3": "#3a4048", "--text-4": "#434a52", "--text-5": "#4a525a", "--text-6": "#545c65", "--text-7": "#5a626c", "--text-8": "#575f69", "--accent": "#256b29", "--accent-fill": "#256b29", "--accent-fill-hover": "#1b5e20", "--danger-fill": "#bd2222", "--danger-fill-hover": "#a51d1d", "--danger-text": "#bd2222", "--danger": "#bd2222", "--info": "#1565c0", "--warn": "#8f4e00", "--warn-text": "#8a5a00", "--neutral": "#596069", "--neutral-hover": "#434950", "--on-fill": "#ffffff", "--icon-color": "#14181c", "--backdrop": "rgba(0,0,0,0.5)", "--tint-hover": "rgba(0,0,0,0.05)", "--tint-hover-strong": "rgba(0,0,0,0.1)", "--shadow": "rgba(0,0,0,0.18)", "--shadow-modal": "rgba(0,0,0,0.25)", "--accent-ring": "rgba(37,107,41,0.25)", "--accent-shadow": "rgba(37,107,41,0.3)", "--info-tint": "rgba(21,101,192,0.15)", "--tl-bg": "#ffffff", "--tl-tick-major": "#7a818a", "--tl-tick-minor": "#d0d5db", "--tl-label": "#545c65", "--tl-playhead": "#14181c"};
+const EXPECTED_LIGHT = {"--bg-page": "#f3f4f6", "--bg-surface": "#ffffff", "--bg-panel": "#e8ebef", "--bg-control": "#ffffff", "--bg-hover": "#e3e6ea", "--bg-disabled": "#d5d9de", "--border": "#c9ced4", "--border-subtle": "#b8bec6", "--border-control": "#7a818a", "--text": "#14181c", "--text-1": "#2a2f35", "--text-2": "#30363d", "--text-3": "#3a4048", "--text-4": "#434a52", "--text-5": "#4a525a", "--text-6": "#545c65", "--text-7": "#5a626c", "--text-8": "#575f69", "--accent": "#256b29", "--accent-fill": "#256b29", "--accent-fill-hover": "#1b5e20", "--danger-fill": "#bd2222", "--danger-fill-hover": "#a51d1d", "--danger-text": "#bd2222", "--danger": "#bd2222", "--info": "#1565c0", "--warn": "#8f4e00", "--warn-text": "#8a5a00", "--neutral": "#596069", "--neutral-hover": "#434950", "--on-fill": "#ffffff", "--icon-color": "#14181c", "--backdrop": "rgba(0,0,0,0.5)", "--tint-hover": "rgba(0,0,0,0.05)", "--tint-hover-strong": "rgba(0,0,0,0.1)", "--shadow": "rgba(0,0,0,0.18)", "--shadow-modal": "rgba(0,0,0,0.25)", "--accent-ring": "rgba(37,107,41,0.25)", "--accent-shadow": "rgba(37,107,41,0.3)", "--info-tint": "rgba(21,101,192,0.15)", "--tl-bg": "#ffffff", "--tl-tick-major": "#7a818a", "--tl-tick-minor": "#d0d5db", "--tl-label": "#545c65", "--tl-playhead": "#14181c","--neon-1":"#0797b8","--neon-2":"#8b3dff","--neon-3":"#e0249f","--neon-4":"#0ea968","--glow-ok":"#14914f","--glow-warn":"#a85f00","--glow-error":"#d32f2f","--on-glow":"#ffffff"};
 const blockBody = (re, label) => { const m = style.match(re); assert.ok(m, label + ' is present'); return m[1]; };
 const mediaBody = blockBody(/@media \(prefers-color-scheme: light\)\s*\{\s*:root:not\(\[data-theme="dark"\]\)\s*\{([^}]*)\}\s*\}/, 'the light media block');
 const attrBody = blockBody(/:root\[data-theme="light"\]\s*\{([^}]*)\}/, 'the light attribute block');
@@ -114,6 +119,7 @@ const PAIRS = [
   ...['--bg-panel', '--bg-hover', '--bg-surface'].map(s => ['--icon-color', s, 3]),
   ['--tl-tick-major', '--tl-bg', 3], ['--tl-playhead', '--tl-bg', 3], ['--accent', '--tl-bg', 3], ['--tl-label', '--tl-bg', 4.5],
   ['--accent', '--bg-hover', 3], ['--on-fill', '--accent', 3],
+  ...['--glow-ok', '--glow-warn', '--glow-error'].flatMap(g => [[g, '--bg-surface', 3], ['--on-glow', g, g === '--glow-ok' ? 3 : 4.5]]), // green carries no number
 ];
 for (const [fg, bg, need] of PAIRS) assert.ok(ratio(fg, bg) >= need, `${fg} on ${bg} is ${ratio(fg, bg).toFixed(2)}, needs ${need}`);
 

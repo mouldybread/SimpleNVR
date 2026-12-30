@@ -46,6 +46,14 @@
     --tl-tick-minor: #333;
     --tl-label: #888;
     --tl-playhead: #fff;
+    --neon-1: #22d3ee;
+    --neon-2: #c06bff;
+    --neon-3: #ff4fd8;
+    --neon-4: #39ff9c;
+    --glow-ok: #39e58c;
+    --glow-warn: #ffb300;
+    --glow-error: #ff4d4d;
+    --on-glow: #111;
     color-scheme: dark;
 }
 
@@ -99,6 +107,14 @@
         --tl-tick-minor: #d0d5db;
         --tl-label: #545c65;
         --tl-playhead: #14181c;
+        --neon-1: #0797b8;
+        --neon-2: #8b3dff;
+        --neon-3: #e0249f;
+        --neon-4: #0ea968;
+        --glow-ok: #14914f;
+        --glow-warn: #a85f00;
+        --glow-error: #d32f2f;
+        --on-glow: #ffffff;
     }
 }
 
@@ -149,6 +165,14 @@
     --tl-tick-minor: #d0d5db;
     --tl-label: #545c65;
     --tl-playhead: #14181c;
+    --neon-1: #0797b8;
+    --neon-2: #8b3dff;
+    --neon-3: #e0249f;
+    --neon-4: #0ea968;
+    --glow-ok: #14914f;
+    --glow-warn: #a85f00;
+    --glow-error: #d32f2f;
+    --on-glow: #ffffff;
 }
 
 /* ===== VIEWPORT CONSTRAINTS - CRITICAL FOR NO-SCROLL LAYOUT ===== */
@@ -263,16 +287,9 @@ a.btn:hover { background: var(--bg-disabled); }
     display: flex;
     justify-content: space-between;
     align-items: center;
-    cursor: pointer;
-    user-select: none;
     margin: -20px -20px 0 -20px;
     padding: 20px;
     border-radius: 8px 8px 0 0;
-    transition: background-color 0.2s;
-}
-
-.section-header:hover {
-    background: var(--tint-hover);
 }
 
 .section-header h2 {
@@ -626,169 +643,118 @@ a.btn:hover { background: var(--bg-disabled); }
     margin: 0;
     user-select: none;
 }
-/* Toast Notification System */
-/* The bar for running operations, with the toasts below it. Above every dialog (10001),
-   so a message is never hidden behind the dialog that caused it. Without a dialog they start
-   below the header (toast.js measures it), so they never cover its buttons. */
-#notices {
-    position: fixed;
-    top: var(--header-bottom, 0);
-    left: 0;
-    right: 0;
-    z-index: 10002;
-    display: flex;
-    flex-direction: column;
-    pointer-events: none;
-}
+/* Notifications (notifications.js): the bell in the header and the list that drops down below it. Above every dialog
+   (10001), so a message is never hidden behind the dialog that caused it. Over a dialog it is at the top. */
+#notice-btn { position: relative; }
 
-body:has(.modal.active) #notices {
-    top: 0;
-}
+#notice-btn, #notice-panel, .notice { --glow: var(--glow-ok); }
 
-#toast-container {
-    align-self: flex-end;
-    margin: 20px 20px 0 0;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
+#notice-btn[data-level="warning"], #notice-panel[data-level="warning"], #notice-panel[data-level="hint"], .notice.warning, .notice.hint { --glow: var(--glow-warn); }
 
-#operations-bar {
-    align-self: center;
-    width: min(900px, calc(100% - 20px));
-    margin-top: 10px;
-    background: var(--bg-surface);
-    color: var(--text);
-    border-radius: 8px;
-    box-shadow: 0 4px 12px var(--shadow);
-    overflow: hidden;
-    pointer-events: auto;
-}
+#notice-btn[data-level="error"], #notice-panel[data-level="error"], .notice.error { --glow: var(--glow-error); }
 
-#operations-bar[hidden] {
-    display: none;
-}
-
-.operation {
-    padding: 10px 15px;
-    border-left: 4px solid var(--info);
-}
-
-.operation + .operation {
-    border-top: 1px solid var(--border);
-}
-
-.operation.done { border-left-color: var(--accent); }
-
-.operation.warning { border-left-color: var(--warn); }
-
-.operation.error { border-left-color: var(--danger); }
-
-.operation-text {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 10px;
-    padding-right: 25px;
-    position: relative;
-    font-size: 14px;
-    line-height: 1.4;
-}
-
-.operation-title {
-    font-weight: 600;
-    flex-shrink: 0;
-}
-
-.operation-detail {
-    flex: 1 1 220px;
-    overflow-wrap: anywhere;
-}
-
-.operation-close {
+#notice-count {
     position: absolute;
-    top: 0;
-    right: 0;
-    margin: 0;
-    padding: 0;
-    background: none;
-    border: none;
-    color: var(--text-5);
-    font-size: 20px;
-    line-height: 1;
-    cursor: pointer;
+    top: -2px;
+    right: -3px;
+    box-sizing: border-box;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--glow);
+    box-shadow: 0 0 6px var(--glow), 0 0 16px var(--glow);
+    color: var(--on-glow);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    animation: glow-pulse 3.4s ease-in-out infinite;
 }
 
-.operation-close:hover { color: var(--text); }
+/* Running work and nothing to read: a dot without a number. */
+#notice-count:empty { top: 2px; right: 2px; min-width: 10px; width: 10px; height: 10px; padding: 0; }
 
-.operation progress {
-    display: block;
-    width: 100%;
-    height: 4px;
-    margin-top: 8px;
-    accent-color: var(--info);
-}
-
-.toast {
+#notice-panel {
+    position: fixed;
+    top: var(--notice-top, 10px);
+    left: var(--notice-left, 12px);
+    z-index: 10002;
+    box-sizing: border-box;
+    width: min(400px, calc(100vw - 24px));
     background: var(--bg-surface);
     color: var(--text);
-    padding: 15px 20px;
-    border-radius: 8px;
-    border-left: 4px solid var(--accent);
-    box-shadow: 0 4px 12px var(--shadow);
-    min-width: 300px;
-    max-width: 400px;
-    opacity: 0;
-    transform: translateX(400px);
-    transition: all 0.3s ease-in-out;
-    pointer-events: auto;
+    border: 1px solid color-mix(in srgb, var(--glow) 55%, var(--border-control));
+    border-radius: 10px;
+    box-shadow: 0 12px 32px var(--shadow-modal), 0 0 22px color-mix(in srgb, var(--glow) 35%, transparent);
+    overflow: hidden;
+    outline: none;
+    animation: notice-drop 0.25s ease-out;
+}
+
+body:has(.modal.active) #notice-panel { top: 10px; left: max(12px, calc(50vw - 200px)); }
+
+.notice-header {
     display: flex;
     align-items: center;
-    gap: 12px;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 15px;
 }
 
-.toast.show {
-    opacity: 1;
-    transform: translateX(0);
-}
+#notice-dismiss-all { padding: 2px; border: none; background: none; color: var(--text-4); font-size: 13px; }
 
-.toast.error {
-    border-left-color: var(--danger);
-}
+#notice-dismiss-all:hover { color: var(--text); }
 
-.toast.success {
-    border-left-color: var(--accent);
-}
+#notice-list { margin: 0; padding: 0; max-height: min(330px, 50vh); overflow-y: auto; list-style: none; }
 
-.toast.warning {
-    border-left-color: var(--warn);
-}
+#notice-empty { margin: 0; padding: 16px; color: var(--text-5); font-size: 14px; }
 
-.toast.info {
-    border-left-color: var(--info);
-}
+#notice-panel.only-new .notice-header, #notice-panel.only-new .notice:not(.new) { display: none; }
 
-.toast-icon {
-    font-size: 24px;
-    flex-shrink: 0;
-}
-
-.toast-message {
-    flex: 1;
+.notice {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 11px 16px;
     font-size: 14px;
     line-height: 1.4;
 }
 
-.toast-close {
-    cursor: pointer;
-    font-size: 20px;
-    color: var(--text-5);
-    flex-shrink: 0;
-    transition: color 0.2s;
+.notice + .notice { border-top: 1px solid var(--border); }
+
+.notice.error { background: color-mix(in srgb, var(--glow) 9%, transparent); }
+
+.notice::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    margin-top: 6px;
+    border-radius: 50%;
+    background: var(--glow);
+    box-shadow: 0 0 6px var(--glow), 0 0 14px var(--glow);
+    animation: glow-pulse 3.4s ease-in-out infinite;
 }
 
-.toast-close:hover {
-    color: var(--text);
+.notice-title, .notice-detail { grid-column: 2; overflow-wrap: anywhere; }
+
+.notice-detail { color: var(--text-5); font-size: 12.5px; }
+
+.notice-dismiss { grid-column: 3; grid-row: 1 / span 2; align-self: start; padding: 0 4px; border: none; background: none; color: var(--text-4); font-size: 20px; line-height: 1; }
+
+.notice-dismiss:hover { background: none; color: var(--text); }
+
+.notice progress { grid-column: 2; display: block; width: 100%; height: 5px; margin-top: 5px; accent-color: var(--glow); }
+
+@keyframes glow-pulse { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+
+@keyframes notice-drop { from { opacity: 0; transform: translateY(-10px); } }
+
+/* For screen readers only. */
+#notice-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+    #notice-count, #notice-panel, .notice::before { animation: none; }
 }
 
 /* Export range: floating range bar over the timeline and the export queue panel */

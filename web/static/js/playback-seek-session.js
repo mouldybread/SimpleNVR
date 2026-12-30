@@ -83,7 +83,7 @@ function stopPlaybackAt(time,message) {
   cancelPlaybackTasks();isPlaying=false;videoPlayers.forEach(player=>{if(player)player.pause();});
   currentTimePosition=Math.min(time,dayEnd-1);
   setPlaybackButton();
-  renderTimeline();playbackError(message);
+  renderTimeline();playbackHint(message);
 }
 // The snapshot of a file that was closed meanwhile can no longer be read. With several cameras only that one waits, for
 // the published recording; the others play on.

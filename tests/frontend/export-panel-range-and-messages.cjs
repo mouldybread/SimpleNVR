@@ -20,11 +20,11 @@ const range = env => JSON.parse(env.run('JSON.stringify([downloadStartTime?.getT
 const seek = (env, ms) => env.run(`seekToTime(new Date(${ms}))`);
 
 (async () => {
-  // 1. Opened with no time selected: toast kept, no box; the next selected point creates the default range.
+  // 1. Opened with no time selected: a hint, no box; the next selected point creates the default range.
   {
     const env = withSeek();
     env.run('openExportPanel()'); await env.flush();
-    assert.deepEqual(env.notices, [['error', 'Select a time on the timeline first']]);
+    assert.deepEqual(env.notices, [['hint', 'Select a time on the timeline first']]);
     assert.equal(env.find('timeline-range-overlay').hidden, true); assert.deepEqual(range(env), [null, null]);
     seek(env, T);
     assert.deepEqual(range(env), [T - 600000, T + 600000], 'a selected point creates the default range');
@@ -38,7 +38,7 @@ const seek = (env, ms) => env.run(`seekToTime(new Date(${ms}))`);
     env.run('adjustDownloadBoundary("end",1)'); const moved = range(env);
     seek(env, T2); assert.deepEqual(range(env), moved, 'an existing range is untouched by a later seek');
 
-    // Close and reopen still re-centres on the playhead, with no new toast.
+    // Close and reopen still re-centres on the playhead, with no new message.
     env.run('closeExportPanel()'); assert.equal(env.find('timeline-range-overlay').hidden, true);
     env.run('openExportPanel()'); await env.flush();
     assert.deepEqual(range(env), [T2 - 600000, T2 + 600000], 'reopen still centres on the playhead'); assert.equal(env.notices.length, 1);

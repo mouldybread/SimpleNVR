@@ -242,7 +242,7 @@ function openExportPanel() {
     if (Number.isFinite(currentTimePosition)) {
       exportInitialRange = {start: currentTimePosition - 600000, end: currentTimePosition + 600000};
       downloadStartTime = new Date(exportInitialRange.start); downloadEndTime = new Date(exportInitialRange.end);
-    } else if (typeof showError === 'function') showError('Select a time on the timeline first');
+    } else if (typeof showHint === 'function') showHint('Select a time on the timeline first');
   }
   exportPanelOpen = true; panel.hidden = false;
   document.getElementById('download-btn')?.setAttribute('aria-expanded', 'true');

@@ -5,7 +5,7 @@ function togglePlayPause() {
   }
   const sessions=videoPlayers.filter(Boolean).map(video=>playbackSessions.get(video)).filter(session=>session && session.valid());
   if (!sessions.length && !mediaCleanups.length && !pendingVideoTimeouts.length && seekTimeoutId===null) {
-    setPlaybackButton();playbackError('Select a recording time before starting playback');return;
+    setPlaybackButton();playbackHint('Select a recording time before starting playback');return;
   }
   isPlaying=true;setPlaybackButton();
   if (getOrderedSelectedCameras().length>1) {

@@ -1,0 +1,50 @@
+/* The logo: a ring that glows in slowly changing neon colours. Used by the header and, inside the page, by the sign-in page
+   (login_page.go). Each colour is one layer that fades in and out at its own pace, with a slightly uneven halo that turns,
+   so the pattern hardly ever repeats. Only opacity and transforms change, which the browser can do without drawing the
+   page again. logo.js pulls the glow towards the pointer: every layer follows by a different amount (--follow). */
+.logo { position: relative; display: inline-block; box-sizing: border-box; width: 0.9em; height: 0.9em; margin-right: 0.35em; vertical-align: -0.1em; }
+
+.logo::before { content: ""; position: absolute; inset: 0; border: 0.08em solid var(--text); border-radius: 50%; opacity: 0.45; }
+
+.logo::after { content: ""; position: absolute; inset: calc(50% - 0.08em); border-radius: 50%; background: var(--text); }
+
+.logo i { position: absolute; inset: 0; border: 0.08em solid var(--glow); border-radius: 50%; opacity: 0.03; animation: logo-breathe 14.3s ease-in-out -2.1s infinite; }
+
+.logo i::before, .logo i::after {
+    content: "";
+    position: absolute;
+    translate: calc(var(--pull-x, 0em) * var(--follow)) calc(var(--pull-y, 0em) * var(--follow));
+    transition: translate 0.5s cubic-bezier(0.2, 1.5, 0.4, 1), scale 0.5s ease-out;
+}
+
+.logo i::before {
+    inset: -0.09em;
+    border-radius: 47% 53% 55% 45% / 52% 46% 54% 48%;
+    box-shadow: 0 0 0.19em var(--glow), 0 0 0.53em 0.03em var(--glow), inset 0 0 0.19em var(--glow);
+    animation: logo-drift 19s linear infinite;
+}
+
+/* The part of the glow that reaches out. At rest it has no size. */
+.logo i::after { inset: 0; border-radius: 50%; background: radial-gradient(circle, var(--glow), transparent 68%); scale: var(--pull, 0); }
+
+.logo i:nth-child(1) { --glow: var(--neon-1); --follow: 0.5; }
+
+.logo i:nth-child(2) { --glow: var(--neon-2); --follow: 0.65; animation-duration: 16.1s; animation-delay: -15.4s; }
+
+.logo i:nth-child(3) { --glow: var(--neon-3); --follow: 0.8; animation-duration: 17.9s; animation-delay: -12.6s; }
+
+.logo i:nth-child(4) { --glow: var(--neon-4); --follow: 0.95; animation-duration: 19.7s; animation-delay: -9.4s; }
+
+.logo i:nth-child(even)::before { animation-duration: 26s; animation-direction: reverse; }
+
+/* The area around the ring that feels the pointer. */
+.logo b { position: absolute; inset: -45%; border-radius: 50%; }
+
+@keyframes logo-breathe { 0%, 46%, 100% { opacity: 0.03; } 20% { opacity: 0.8; } 30% { opacity: 0.62; } 72% { opacity: 0.2; } }
+
+@keyframes logo-drift { 0% { transform: rotate(0) scale(1); } 30% { transform: rotate(110deg) scale(1.13); } 62% { transform: rotate(225deg) scale(0.98); } 100% { transform: rotate(360deg) scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .logo i, .logo i::before { animation: none; }
+    .logo i:nth-child(1) { opacity: 0.6; }
+}

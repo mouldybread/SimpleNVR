@@ -33,7 +33,7 @@
   P.install = () => {
     if (P.installed) return; P.installed = true;
     if (typeof window.seekToTime === 'function') { const f = window.seekToTime; window.seekToTime = function (time) { ev('seekToTime', { ms: time && time.getTime ? time.getTime() : null, by: caller() }); return f.apply(this, arguments); }; }
-    ['showError', 'showWarning', 'showInfo', 'playbackError'].forEach(n => { const f = window[n]; if (typeof f !== 'function') return;
+    ['showError', 'showWarning', 'showHint', 'showInfo', 'playbackError'].forEach(n => { const f = window[n]; if (typeof f !== 'function') return;
       window[n] = function () { ev('MESSAGE ' + n, { text: arguments[0] }); return f.apply(this, arguments); }; });
   };
   // The test camera burns the number of each frame into the top left corner: 24 blocks of 16 px, black or white, least

@@ -21,7 +21,7 @@ The web interface and the login page follow the browser or system setting (`pref
 - Header icon buttons: the inline `color: #4CAF50` on the six header buttons has no effect on the icons today, because `.icon` sets its own `color: var(--icon-color)`. The decision from #63 is settled this way: the inline colour is removed, icons use `--icon-color`, and the hover and focus rule in `icons.css` uses `--accent` instead of the literal `#4CAF50`.
 - Canvas icons stay white in both themes. They are drawn on the filled event marker disc (accent colour), not on the canvas background, and white on the light accent is 6.53:1. The canvas background, ticks, labels, playhead, marker and badge read the theme.
 - Canvas reads the theme with `getComputedStyle(document.documentElement)` and redraws when the theme changes (a `themechange` event fired by the switch and by a `matchMedia` listener).
-- Login page: it is served before sign-in under `default-src 'none'; style-src 'sha256-...'`, so it has no script and cannot read a saved choice. It follows the system setting only (CSS in `@media (prefers-color-scheme: light)`). The CSP hash is computed from the CSS constant at start, so a longer CSS stays covered. The login page keeps its own inline CSS (no stylesheet is allowed) and uses `currentColor` for its icon. Decision to confirm: a saved Light or Dark choice does not apply to the login page.
+- Login page: it is served before sign-in under `default-src 'none'` with the hashes of its one style sheet and its one script (the logo, `logo.css` and `logo.js`). It does not read a saved choice. It follows the system setting only (CSS in `@media (prefers-color-scheme: light)`). The CSP hash is computed from the CSS constant at start, so a longer CSS stays covered. The login page keeps its own inline CSS (no stylesheet is allowed) and uses `currentColor` for its icon. Decision to confirm: a saved Light or Dark choice does not apply to the login page.
 - Light accent colours are darker than the dark ones, because #4CAF50 with white text is 2.78:1. In light, fills for buttons use darker values so white text reaches 4.5:1. Dark buttons keep their current colours (white on #4CAF50 is 2.78:1 today; not changed, because dark must look as it does now).
 - No emoji or symbols. The switch button uses Lucide icons through the sprite (`sun`, `moon`, `monitor`), added in CP5. `tests/frontend/no-emoji.cjs` stays green.
 - The saved choice is stored in `localStorage` under `simplenvr-theme` with the values `system`, `light`, `dark`. Reads and writes are wrapped in try/catch, like `selectedCameras`.
@@ -47,7 +47,7 @@ Names are by role. In the dark set each variable started with the value used bef
 | Variable | Dark | Light | Used for |
 |---|---|---|---|
 | --bg-page | #1a1a1a | #f3f4f6 | body, modal content, timeline area |
-| --bg-surface | #2a2a2a | #ffffff | sections, toasts, list items, dropdown |
+| --bg-surface | #2a2a2a | #ffffff | sections, notifications, list items, dropdown |
 | --bg-panel | #1f1f1f | #e8ebef | header boxes, sidebar, export panel, sub-sections |
 | --bg-control | #333 | #ffffff | inputs, selects, small buttons, camera card |
 | --bg-hover | #333 | #e3e6ea | hover on list items, dropdown options |
@@ -65,7 +65,7 @@ Names are by role. In the dark set each variable started with the value used bef
 | --danger-fill | #b3261e | #bd2222 | a delete button that waits for its confirming click |
 | --danger-fill-hover | #8c1d18 | #a51d1d | hover |
 | --info | #2196F3 | #1565c0 | blue fills, borders |
-| --warn | #ff9800 | #8f4e00 | warning toast |
+| --warn | #ff9800 | #8f4e00 | warnings |
 | --warn-text | #ffb300 | #8a5a00 | amber status text (cleanup panel) |
 | --accent-ring | rgba(76,175,80,0.2) | rgba(37,107,41,0.25) | focus ring |
 | --accent-shadow | rgba(76,175,80,0.3) | rgba(37,107,41,0.3) | event hover shadow |
@@ -76,14 +76,17 @@ Names are by role. In the dark set each variable started with the value used bef
 | --on-fill | #fff | #fff | text on filled buttons |
 | --icon-color | #fff | #14181c | all icons |
 | --backdrop | rgba(0,0,0,0.65) | rgba(0,0,0,0.5) | modal backdrop |
-| --tint-hover | rgba(255,255,255,0.05) | rgba(0,0,0,0.05) | section header hover |
-| --shadow | rgba(0, 0, 0, 0.3) | rgba(0,0,0,0.18) | dropdown and toast shadows |
+| --tint-hover | rgba(255,255,255,0.05) | rgba(0,0,0,0.05) | hover on table rows and choices |
+| --shadow | rgba(0, 0, 0, 0.3) | rgba(0,0,0,0.18) | dropdown shadows |
 | --shadow-modal | rgba(0,0,0,0.5) | rgba(0,0,0,0.25) | modal shadow |
 | --tl-bg | #1a1a1a | #ffffff | timeline canvas |
 | --tl-tick-major | #555 | #7a818a | canvas |
 | --tl-tick-minor | #333 | #d0d5db | canvas |
 | --tl-label | #888 | #545c65 | canvas |
 | --tl-playhead | #fff | #14181c | canvas |
+| --neon-1 to --neon-4 | #22d3ee, #c06bff, #ff4fd8, #39ff9c | #0797b8, #8b3dff, #e0249f, #0ea968 | glow of the logo |
+| --glow-ok, --glow-warn, --glow-error | #39e58c, #ffb300, #ff4d4d | #14914f, #a85f00, #d32f2f | notifications |
+| --on-glow | #111 | #ffffff | number on the bell |
 
 The dark `--text-1` to `--text-8` values are the greys in use: #ddd, #ccc, #bbb, #aaa, #999, #888, #777, #666. The light values are listed in `theme-contrast.md`. Final names and any merging of near-equal greys are a CP0 review point, but only after the dark set has been proven identical.
 

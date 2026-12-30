@@ -12,7 +12,7 @@ function oneBoxWithTheIconButtonsInOrder(){
  assert.equal(boxes.length,1);
  const inner=boxes[0][1];
  const clicks=[...inner.matchAll(/<button\b[^>]*>/g)].map(m=>attr(m[0],'onclick'));
- assert.deepEqual(clicks,['openEventsModal()','toggleExportPanel()','openCameraSettings();','openSessionSettings();','openMQTTSettings();','openESPHomeSettings();','cycleTheme()']);
+ assert.deepEqual(clicks,['openEventsModal()','toggleExportPanel()','openCameraSettings();','openSessionSettings();','openMQTTSettings();','openESPHomeSettings();','cycleTheme()','toggleNotices()','signOut()']);
  assert.match(inner.replace(/<button\b[^>]*>[\s\S]*?<\/button>/g,''),/^\s*$/,'only the icon buttons are inside');
 }
 
@@ -39,4 +39,4 @@ function headerWrapsWhenNarrow(){
 }
 
 for(const t of [oneBoxWithTheIconButtonsInOrder,boxSitsAfterTheCameraControlBox,boxLooksLikeTheCameraControlBox,headerWrapsWhenNarrow])t();
-console.log('PASS header icon box: one box with the six icon buttons and the theme switch in order, styled like the camera control box, header wraps when narrow');
+console.log('PASS header icon box: one box with the icon buttons in order, styled like the camera control box, header wraps when narrow');

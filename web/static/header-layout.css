@@ -1,7 +1,10 @@
 /* Header layout fixes. Loaded after style.css. The header uses inline styles, so the gap needs !important. */
 @media (max-width: 768px) {
     .timeline-controls { gap: 6px !important; }
-    .header-icon-box { gap: 4px !important; padding: 0 8px !important; }
+    .header-icon-box { gap: 0 !important; padding: 0 4px !important; }
+    .header-icon-box button { padding: 4px !important; }
+    /* Over a dialog the drop-down leaves the close button free. */
+    body:has(.modal.active) #notice-panel { left: 12px; width: calc(100vw - 84px); }
     .camera-dropdown, #timeline-camera-selector { min-width: 0 !important; flex: 1; }
     .timeline-controls .control-group input,
     .timeline-controls .control-group select,

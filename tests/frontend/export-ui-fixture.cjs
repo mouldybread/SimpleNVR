@@ -59,7 +59,7 @@ function environment(fetcher, ids = ['front'], options = {}) {
     setTimeout(fn, ms) { const id = ++serial; timers.set(id, {fn, ms}); return id; },
     clearTimeout(id) { timers.delete(id); },
     fetch(url, options) { requests.push({url, options}); return fetcher(url, options); },
-    showSuccess(m) { notices.push(['success', m]); }, showError(m) { notices.push(['error', m]); },
+    showSuccess(m) { notices.push(['success', m]); }, showError(m) { notices.push(['error', m]); }, showHint(m) { notices.push(['hint', m]); },
   });
   for (const [file, text] of [['icons.js', iconsSource], ['dialogs.js', dialogsSource]]) vm.runInContext(text, context, {filename: file});
   vm.runInContext(geometrySource, context, {filename: 'web/static/js/timeline-geometry.js'});

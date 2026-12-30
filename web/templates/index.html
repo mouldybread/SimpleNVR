@@ -10,12 +10,13 @@
     <link rel="stylesheet" href="/static/dialogs.css">
     <link rel="stylesheet" href="/static/header-layout.css">
     <link rel="stylesheet" href="/static/icons.css">
+    <link rel="stylesheet" href="/static/logo.css">
 </head>
 <body>
     <div class="container">
         <section class="section" id="playback-section">
             <div class="section-header" style="padding: 15px 20px 5px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap;">
-                <h1 style="margin: 0 auto 0 0; line-height: 1; flex-shrink: 0;"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-circle-dot"/></svg>SimpleNVR</h1>
+                <h1 style="margin: 0 auto 0 0; line-height: 1; flex-shrink: 0;"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></span>SimpleNVR</h1>
                 <div class="timeline-controls" style="margin: 0; padding: 8px 15px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
                     <div class="control-group" style="display: flex; align-items: center; gap: 8px;"><label>Cameras:</label><div id="timeline-camera-selector" style="min-width: 200px;"></div></div>
                     <div class="control-group" style="display: flex; align-items: center; gap: 8px;"><label>Date:</label><input type="date" id="timeline-date-picker"></div>
@@ -39,6 +40,8 @@
                     <button type="button" onclick="openMQTTSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="MQTT Settings" aria-label="MQTT Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-radio"/></svg></button>
                     <button type="button" onclick="openESPHomeSettings();" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="ESPHome Settings" aria-label="ESPHome Settings"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-house"/></svg></button>
                     <button id="theme-btn" type="button" onclick="cycleTheme()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Theme: System. Switch to Light." aria-label="Theme: System. Switch to Light."><svg class="icon icon-lg icon-theme-system" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-monitor"/></svg><svg class="icon icon-lg icon-theme-light" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-sun"/></svg><svg class="icon icon-lg icon-theme-dark" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-moon"/></svg></button>
+                    <button id="notice-btn" type="button" onclick="toggleNotices()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Notifications" aria-label="Notifications" aria-controls="notice-panel" aria-expanded="false"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-bell"/></svg><span id="notice-count" aria-hidden="true" hidden></span></button>
+                    <button type="button" onclick="signOut()" style="background: none; border: none; cursor: pointer; font-size: 24px; padding: 5px; flex-shrink: 0;" title="Sign out" aria-label="Sign out"><svg class="icon icon-lg" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-log-out"/></svg></button>
                 </div>
             </div>
             <div class="section-content" id="playback-content"><div id="fullscreen-wrapper"><div id="video-grid" class="video-grid"></div><div class="timeline-container"><canvas id="timeline-canvas"></canvas><div id="timeline-range-overlay" class="timeline-range-overlay" hidden></div>
@@ -129,7 +132,13 @@
             </div>
         </div>
     </div>
-    <div id="notices"><div id="operations-bar" role="status" aria-live="polite" hidden></div><div id="toast-container"></div></div>
+    <div id="notice-panel" role="region" aria-label="Notifications" tabindex="-1" hidden>
+        <div class="notice-header"><span>Notifications</span><button id="notice-dismiss-all" type="button" onclick="dismissAllNotices()">Dismiss all</button></div>
+        <ul id="notice-list"></ul><p id="notice-empty">No notifications.</p>
+    </div>
+    <div id="notice-live" role="status" aria-live="polite"></div>
+    <form id="logout-form" method="post" action="/auth/logout" hidden></form>
+    <script src="/static/js/logo.js"></script>
     <script src="/static/js/icons.js"></script>
     <script src="/static/js/core.js"></script>
     <script src="/static/js/dialogs.js"></script>
@@ -152,7 +161,7 @@
     <script src="/static/js/timeline-camera-filter.js"></script>
     <script src="/static/js/export-ui.js"></script>
     <script src="/static/js/recordings.js"></script>
-    <script src="/static/js/toast.js"></script>
+    <script src="/static/js/notifications.js"></script>
     <script src="/static/js/operations.js"></script>
     <script src="/static/js/session-settings.js"></script>
     <script src="/static/js/mqtt-settings.js"></script>

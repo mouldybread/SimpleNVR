@@ -4,7 +4,10 @@ import (
  "crypto/sha256"
  "encoding/base64"
  "io"
+ "log"
  "net/http"
+ "os"
+ "strings"
 )
 
 const themedLoginCSS = `
@@ -33,17 +36,24 @@ input:focus-visible, button:focus-visible { outline: 2px solid #4CAF50; outline-
 @media (max-width: 420px) { body { padding: 24px 16px; } .login-card { padding: 24px; } }
 `
 
+// The variables of logo.css, with the values of style.css.
+const loginLogoCSS = `
+:root { --text: #fff; --neon-1: #22d3ee; --neon-2: #c06bff; --neon-3: #ff4fd8; --neon-4: #39ff9c; }
+@media (prefers-color-scheme: light) { :root { --text: #14181c; --neon-1: #0797b8; --neon-2: #8b3dff; --neon-3: #e0249f; --neon-4: #0ea968; } }
+h1 .logo { display: block; margin: 0 auto .22em; font-size: clamp(90px, 18vh, 150px); }
+`
+
 const themedLoginHTML = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SimpleNVR login</title>
-<style>` + themedLoginCSS + `</style>
+<style>STYLE</style>
 </head>
 <body>
 <main>
-<h1><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0"/></svg>SimpleNVR</h1>
+<h1><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></span>SimpleNVR</h1>
 <section class="login-card" aria-labelledby="login-title">
 <h2 id="login-title">Sign in</h2>
 <form method="post" action="/auth/login">
@@ -55,14 +65,32 @@ const themedLoginHTML = `<!doctype html>
 </form>
 </section>
 </main>
+<script>SCRIPT</script>
 </body>
 </html>`
+
+// loginPage puts the logo's files into the page, because nothing else is served before the sign-in, and returns the page
+// with its policy. The policy allows exactly this style sheet and this script, by their hashes.
+func loginPage(logoCSS, logoJS string) (page, policy string) {
+ css := themedLoginCSS + loginLogoCSS + logoCSS
+ hash := func(text string) string {
+  digest := sha256.Sum256([]byte(text))
+  return "'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) + "'"
+ }
+ page = strings.NewReplacer("STYLE",css,"SCRIPT",logoJS).Replace(themedLoginHTML)
+ return page, "default-src 'none'; style-src " + hash(css) + "; script-src " + hash(logoJS) + "; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+}
 
 // Only replace the public login document. Credential submission and every
 // other request continue through the existing authentication middleware.
 func themedLoginPage(next http.Handler) http.Handler {
- digest := sha256.Sum256([]byte(themedLoginCSS))
- policy := "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) + "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+ files := make([]string,2)
+ for i, name := range []string{"web/static/logo.css","web/static/js/logo.js"} {
+  raw, err := os.ReadFile(name)
+  if err != nil { log.Printf("Sign-in page without the logo: %v",err) } // signing in still works
+  files[i] = string(raw)
+ }
+ page, policy := loginPage(files[0],files[1])
  return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
   if r.Method != http.MethodGet || r.URL.Path != "/auth/login" { next.ServeHTTP(w,r); return }
   w.Header().Set("Content-Type","text/html; charset=utf-8")
@@ -70,6 +98,6 @@ func themedLoginPage(next http.Handler) http.Handler {
   w.Header().Set("Cache-Control","no-store")
   w.Header().Set("X-Content-Type-Options","nosniff")
   w.Header().Set("Referrer-Policy","same-origin")
-  io.WriteString(w,themedLoginHTML)
+  io.WriteString(w,page)
  })
 }

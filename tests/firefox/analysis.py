@@ -181,7 +181,7 @@ def content_offset_spread(frames, fps=15):
     return (max(offsets) - min(offsets)) if offsets else None
 
 
-def messages(events, kinds=('MESSAGE playbackError', 'MESSAGE showError')):
+def messages(events, kinds=('MESSAGE playbackError', 'MESSAGE showError', 'MESSAGE showHint')):
     return [e for e in events if e['kind'] in kinds]
 
 

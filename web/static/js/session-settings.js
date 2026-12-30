@@ -128,3 +128,14 @@ function closeSessionSettings() {
     if (!modal) return;
     modal.classList.remove('active'); modal.style.display = 'none';
 }
+
+// Exports belong to the session, so signing out loses the ones that are still being made. The first click says so.
+let signOutWarnedAt = 0;
+function signOut() {
+    if (typeof exportUiBusy === 'function' && exportUiBusy() && Date.now() - signOutWarnedAt > 10000) {
+        signOutWarnedAt = Date.now();
+        showHint('Signing out loses the exports that are still running. Click Sign out again to continue.');
+        return;
+    }
+    document.getElementById('logout-form').submit();
+}

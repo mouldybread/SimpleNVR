@@ -37,6 +37,7 @@ function harness(segments) {
     var TIMELINE_JOIN_GAP_MS=5000;
     function cancelPlaybackTasks(){seekGeneration++;pendingVideoTimeouts.forEach(clearTimeout);pendingVideoTimeouts=[];}
     function playbackError(message){errors.push(message);}
+    function playbackHint(message){errors.push(message);}
     function renderTimeline(){}
     function getOrderedSelectedCameras(){return selectedCameras;}
     function localDateKey(date){return date.toISOString().slice(0,10);}

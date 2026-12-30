@@ -6,6 +6,8 @@ import (
  "math"
  "net/http"
  "net/http/httptest"
+ "os"
+ "regexp"
  "strconv"
  "strings"
  "testing"
@@ -17,20 +19,36 @@ func TestThemedLoginDocumentAndPolicy(t *testing.T) {
  handler.ServeHTTP(w,httptest.NewRequest("GET","https://nvr.test/auth/login",nil))
  if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "text/html; charset=utf-8" { t.Fatalf("unexpected response: %d %v",w.Code,w.Header()) }
  body := w.Body.String()
- for _, fragment := range []string{"SimpleNVR", `class="login-card"`, `method="post" action="/auth/login"`, `for="username"`, `for="password"`, `name="username"`, `name="password"`, `autocomplete="username"`, `autocomplete="current-password"`, `type="password"`, `type="submit"`, "#1a1a1a", "#2a2a2a", "#4CAF50", `<svg class="icon" aria-hidden="true"`} {
+ for _, fragment := range []string{"SimpleNVR", `class="login-card"`, `method="post" action="/auth/login"`, `for="username"`, `for="password"`, `name="username"`, `name="password"`, `autocomplete="username"`, `autocomplete="current-password"`, `type="password"`, `type="submit"`, "#1a1a1a", "#2a2a2a", "#4CAF50", `<span class="logo" aria-hidden="true">`, ".logo i::before", "pullLogoGlow"} {
   if !strings.Contains(body,fragment) { t.Errorf("missing %q",fragment) }
  }
- if strings.Contains(body,"<script") || strings.Contains(body,"/static/") { t.Fatal("login requires external assets or scripts") }
- digest := sha256.Sum256([]byte(themedLoginCSS))
- policy := w.Header().Get("Content-Security-Policy")
- for _, rule := range []string{"default-src 'none'", "style-src 'sha256-"+base64.StdEncoding.EncodeToString(digest[:])+"'", "form-action 'self'", "base-uri 'none'", "frame-ancestors 'none'"} {
-  if !strings.Contains(policy,rule) { t.Errorf("missing policy rule %q",rule) }
+ // Nothing is loaded, and the only style sheet and the only script are the ones the policy names by their hashes.
+ if strings.Count(body,"<style") != 1 || strings.Count(body,"<script") != 1 || strings.Contains(body,"/static/") || strings.Contains(body," src=") || strings.Contains(body,"style=") { t.Fatal("login needs something its policy does not allow") }
+ hash := func(tag string) string {
+  _, rest, _ := strings.Cut(body,"<"+tag+">")
+  text, _, ok := strings.Cut(rest,"</"+tag+">")
+  if !ok || text == "" { t.Fatalf("no %s in the page",tag) }
+  digest := sha256.Sum256([]byte(text))
+  return "'sha256-"+base64.StdEncoding.EncodeToString(digest[:])+"'"
  }
- if strings.Contains(policy,"unsafe-inline") { t.Fatal("inline styles must use a hash") }
+ policy := w.Header().Get("Content-Security-Policy")
+ want := "default-src 'none'; style-src "+hash("style")+"; script-src "+hash("script")+"; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+ if policy != want { t.Errorf("policy %q, want %q",policy,want) }
+ if strings.Contains(policy,"unsafe-inline") { t.Fatal("inline content must use a hash") }
+}
+
+// The sign-in page has its own copy of the logo's colours, because style.css is not served before the sign-in.
+func TestLoginLogoColoursMatchTheInterface(t *testing.T) {
+ raw, err := os.ReadFile("web/static/style.css")
+ if err != nil { t.Fatal(err) }
+ found := regexp.MustCompile(`--neon-\d: #[0-9a-f]{6};`).FindAllString(loginLogoCSS,-1)
+ if len(found) != 8 { t.Fatalf("%d colours, want 4 dark and 4 light",len(found)) }
+ for _, rule := range found { if !strings.Contains(string(raw),rule) { t.Errorf("style.css has no %q",rule) } }
 }
 
 func TestThemedLoginFollowsSystemSetting(t *testing.T) {
  css := themedLoginCSS
+ page, _ := loginPage("","")
  if !strings.Contains(css,"html { color-scheme: dark light; }") { t.Error("the login page must declare both colour schemes") }
  marker := "@media (prefers-color-scheme: light) {"
  start := strings.Index(css,marker)
@@ -39,7 +57,7 @@ func TestThemedLoginFollowsSystemSetting(t *testing.T) {
  for _, rule := range []string{"background: #1a1a1a; color: #fff;", "background: #2a2a2a; border: 1px solid #444;", "background: #333; color: #fff; border: 1px solid #555;", "background: #4CAF50; color: #fff;", "button:hover { background: #45a049; }", "outline: 2px solid #4CAF50;"} {
   if !strings.Contains(dark,rule) { t.Errorf("dark rule changed or moved: %q",rule) }
  }
- for name, page := range map[string]string{"login": themedLoginHTML, "setup": firstRunHTML} {
+ for name, page := range map[string]string{"login": page, "setup": firstRunHTML} {
   if !strings.Contains(page,marker) { t.Errorf("%s page has no light colour scheme block",name) }
  }
  for _, pair := range []struct{name, foreground, background string; need float64}{

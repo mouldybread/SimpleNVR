@@ -15,9 +15,6 @@ function scriptIconNamesExist() {
   for (const file of ['modals.js', 'events.js', 'playback-camera-date.js']) {
     for (const name of names(read('web', 'static', 'js', file), /iconSvgMarkup\('([a-z0-9-]+)'/g)) assert.ok(known(name), file + ' uses an unknown icon: ' + name);
   }
-  const toast = names(read('web', 'static', 'js', 'toast.js'), /(?:success|error|warning|info): '([a-z0-9-]+)'/g);
-  assert.deepEqual(toast, ['check', 'circle-x', 'triangle-alert', 'info']);
-  for (const name of toast) assert.ok(known(name), 'toast.js uses an unknown icon: ' + name);
 }
 
 function templateIconNamesExist() {
@@ -50,7 +47,7 @@ function legacyAppScriptIsGone() {
 }
 
 const tests = [
-  ['dialog and toast icon names exist in the sprite', scriptIconNamesExist],
+  ['dialog icon names exist in the sprite', scriptIconNamesExist],
   ['template icon names exist in the sprite', templateIconNamesExist],
   ['the camera drag handle is an icon', dragHandleIsAnIcon],
   ['the camera dropdown caret is an icon', dropdownCaretIsAnIcon],
