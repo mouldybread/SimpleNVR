@@ -30,32 +30,24 @@ function viewLiveStream(cameraName) {
     modal.classList.add('active');
     modal.style.display = 'block';
     
-    container.innerHTML = '<video id="liveVideo" controls autoplay muted style="width: 100%; max-height: 70vh;"></video>';
+    container.innerHTML = '<video id="liveVideo" controls autoplay muted></video>';
     
     currentVideo = document.getElementById('liveVideo');
     currentVideo.src = streamPath;
 }
 
 function createLiveModal() {
-    const modalHtml = `
+    document.body.insertAdjacentHTML('beforeend', `
         <div id="liveModal" class="modal">
-            <div class="modal-content" style="width: fit-content !important; max-width: 1280px !important; height: auto !important; max-height: 90vh !important; padding: 20px;">
-                <span class="close" onclick="closeLiveModal()">&times;</span>
+            <div class="modal-content dialog-wide" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+                <button type="button" class="close" aria-label="Close" onclick="closeLiveModal()">&times;</button>
                 <h2 id="modalTitle">Live Feed</h2>
-                <div id="streamContainer"></div>
+                <div id="streamContainer" class="dialog-body flush"></div>
             </div>
         </div>
-    `;
-    
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
-    
-    // Close modal when clicking outside
+    `);
     const modal = document.getElementById('liveModal');
-    modal.onclick = (e) => {
-        if (e.target === modal) {
-            closeLiveModal();
-        }
-    };
+    modal.onclick = (e) => { if (e.target === modal) closeLiveModal(); };
 }
 
 function closeLiveModal() {
@@ -72,60 +64,6 @@ function closeLiveModal() {
     }
 }
 
-// Retention Modal (now per-camera)
-function showRetentionModal(cameraId, currentRetention) {
-    const modal = document.getElementById('retention-modal');
-    if (!modal) return;
-    
-    document.getElementById('retention-camera-id').value = cameraId;
-    document.getElementById('retention-days-input').value = currentRetention;
-    modal.classList.add('active');
-    modal.style.display = 'block';
-}
-
-function closeRetentionModal() {
-    const modal = document.getElementById('retention-modal');
-    if (!modal) return;
-    
-    modal.classList.remove('active');
-    modal.style.display = 'none';
-}
-
-function updateRetentionModal() {
-    const cameraId = document.getElementById('retention-camera-id').value;
-    const days = parseInt(document.getElementById('retention-days-input').value);
-    
-    if (isNaN(days) || days < 1) {
-        showError('Please enter a valid number of days (minimum 1)');
-        return;
-    }
-    
-    fetch('/api/cameras/update-retention', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            id: cameraId,
-            retention_days: days
-        })
-    })
-    .then(response => {
-        if (!response.ok) throw new Error('Failed to update retention');
-        return response.text();
-    })
-    .then(html => {
-        document.getElementById('camera-list').innerHTML = html;
-        if (typeof updateSectionHeight === 'function') {
-            updateSectionHeight('cameras-content');
-        }
-        closeRetentionModal();
-        showSuccess('Retention period updated');
-    })
-    .catch(error => {
-        console.error('Error updating retention:', error);
-        showError('Failed to update retention period: ' + error.message);
-    });
-}
-
 // Recording Mode Modal
 function showModeModal(cameraId, currentMode) {
     const modal = document.getElementById('mode-modal');
@@ -136,6 +74,9 @@ function showModeModal(cameraId, currentMode) {
     }
 
     document.getElementById('mode-camera-id').value = cameraId;
+    const row = [...document.querySelectorAll('#modal-camera-list .camera-box')].find(item => item.dataset.cameraId === cameraId);
+    const name = row && row.querySelector('.camera-title');
+    document.getElementById('mode-title').textContent = name ? 'Recording Mode: ' + name.textContent : 'Recording Mode';
     
     // Set radio button selection
     const radios = document.getElementsByName('recording-mode');
@@ -204,43 +145,25 @@ function updateRecordingMode() {
 }
 
 function createModeModal() {
-    const modalHtml = `
+    const choice = (value, title, text) => `
+                    <label class="choice"><input type="radio" name="recording-mode" value="${value}"><strong>${title}</strong><span>${text}</span></label>`;
+    document.body.insertAdjacentHTML('beforeend', `
         <div id="mode-modal" class="modal">
-            <div class="modal-content" style="width: fit-content !important; max-width: 600px !important; height: auto !important; padding: 20px;">
-                <span class="close" onclick="closeModeModal()">&times;</span>
-                <h2>Change Recording Mode</h2>
-                <input type="hidden" id="mode-camera-id">
-                <div style="margin: 20px 0;">
-                    <label style="display: block; margin: 10px 0; cursor: pointer;">
-                        <input type="radio" name="recording-mode" value="continuous">
-                        <strong>Continuous Recording</strong> - Records 10-minute segments continuously
-                    </label>
-                    <label style="display: block; margin: 10px 0; cursor: pointer;">
-                        <input type="radio" name="recording-mode" value="event_based">
-                        <strong>Event Based Recording</strong> - Maintains 30-second buffer, records on external event trigger
-                    </label>
-                    <label style="display: block; margin: 10px 0; cursor: pointer;">
-                        <input type="radio" name="recording-mode" value="no_recording">
-                        <strong>No Recording</strong> - Camera does not record
-                    </label>
+            <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="mode-title">
+                <button type="button" class="close" aria-label="Close" onclick="closeModeModal()">&times;</button>
+                <h2 id="mode-title">Recording Mode</h2>
+                <div class="dialog-body">
+                    <input type="hidden" id="mode-camera-id">${choice('continuous', 'Continuous', 'Always recording, in 10-minute files.')}${choice('event_based', 'Event Based', 'Records when an event arrives, including the 30 seconds before it.')}${choice('no_recording', 'No Recording', 'Live view only.')}
                 </div>
-                <div style="margin-top: 20px;">
-                    <button onclick="updateRecordingMode()" class="btn btn-primary">Update Mode</button>
-                    <button onclick="closeModeModal()" class="btn btn-secondary">Cancel</button>
+                <div class="dialog-footer">
+                    <button type="button" onclick="closeModeModal()" class="btn">Cancel</button>
+                    <button type="button" onclick="updateRecordingMode()" class="btn btn-primary">Save</button>
                 </div>
             </div>
         </div>
-    `;
-    
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
-    
-    // Close modal when clicking outside
+    `);
     const modal = document.getElementById('mode-modal');
-    modal.onclick = (e) => {
-        if (e.target === modal) {
-            closeModeModal();
-        }
-    };
+    modal.onclick = (e) => { if (e.target === modal) closeModeModal(); };
 }
 
 // Camera Settings Modal
@@ -256,15 +179,6 @@ function openCameraSettings() {
         .then(response => response.text())
         .then(html => {
             document.getElementById('modal-camera-list').innerHTML = html;
-            
-            // CRITICAL: Initialize drag and drop after cameras are loaded
-            setTimeout(() => {
-                if (typeof initializeDragAndDrop === 'function') {
-                    initializeDragAndDrop();
-                } else {
-                    console.error('initializeDragAndDrop function not found!');
-                }
-            }, 100);
         })
         .catch(error => {
             console.error('Failed to load cameras:', error);
@@ -284,75 +198,55 @@ function closeCameraSettings() {
 }
 
 function createCameraSettingsModal() {
-    const modalHtml = `
+    document.body.insertAdjacentHTML('beforeend', `
         <div id="camera-settings-modal" class="modal">
-            <div class="modal-content" style="width: 90vw !important; max-width: 1200px !important; height: 90vh !important; max-height: 90vh !important; padding: 20px; overflow-y: auto;">
-                <span class="close" onclick="closeCameraSettings()">&times;</span>
-                <h2>${iconSvgMarkup('video', 'icon-lg')} Cameras</h2>
-                
-                <div class="config-subsection">
-                    <h3>${iconSvgMarkup('link')} Go2RTC Integration</h3>
-                    <form id="modal-go2rtc-form" class="form" style="display: flex; align-items: center; gap: 10px;">
-                        <label for="modal-go2rtc-url" style="margin: 0; white-space: nowrap;">Go2RTC URL:</label>
-                        <input type="text" id="modal-go2rtc-url" name="go2rtc-url" value="http://go2rtc:1984" style="flex: 1;">
-                        <button type="submit" class="btn btn-primary">Scan & Import Streams</button>
-                    </form>
-                </div>
+            <div class="modal-content dialog-wide" role="dialog" aria-modal="true" aria-label="Cameras">
+                <button type="button" class="close" aria-label="Close" onclick="closeCameraSettings()">&times;</button>
+                <h2>Cameras</h2>
+                <div class="dialog-body">
+                    <div class="dialog-section"><div id="modal-camera-list"></div></div>
 
-                <div class="config-subsection">
-                    <h3>${iconSvgMarkup('plus')} Add Camera Manually</h3>
-                    <form id="modal-add-camera-form" class="form" style="display: flex; align-items: center; gap: 10px;">
-                        <label for="modal-camera-name" style="margin: 0; white-space: nowrap;">Camera Name:</label>
-                        <input type="text" id="modal-camera-name" name="camera-name" required style="width: 200px;">
-                        <label for="modal-rtsp-url" style="margin: 0; white-space: nowrap;">RTSP URL:</label>
-                        <input type="text" id="modal-rtsp-url" name="rtsp-url" placeholder="rtsp://..." required style="flex: 1;">
-                        <button type="submit" class="btn btn-primary">Add Camera</button>
-                    </form>
-                </div>
-
-                <div class="config-subsection">
-                    <h3>Bulk Operations</h3>
-                    <div class="bulk-ops" style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-                        <div class="form-group" style="display: flex; align-items: center; gap: 10px; margin: 0;">
-                            <label for="modal-retention-all" style="margin: 0; white-space: nowrap;">Retention period (days):</label>
-                            <input type="number" id="modal-retention-all" min="1" max="365" value="7" style="width: 80px;">
-                            <button onclick="setAllRetentionFromModal()" class="btn">Set Retention</button>
+                    <div class="dialog-section dialog-columns">
+                        <div>
+                            <h3>Add cameras</h3>
+                            <form id="modal-add-camera-form">
+                                <div class="field-row">
+                                    <div class="field"><div class="field-head"><label for="modal-camera-name">Name</label></div><input type="text" id="modal-camera-name" name="camera-name" required></div>
+                                    <div class="field"><div class="field-head"><label for="modal-rtsp-url">RTSP address</label></div>
+                                        <div class="field-control"><input type="text" id="modal-rtsp-url" name="rtsp-url" placeholder="rtsp://..." required><button type="submit" class="btn btn-primary">Add</button></div></div>
+                                </div>
+                            </form>
+                            <form id="modal-go2rtc-form" class="field">
+                                <div class="field-head"><label for="modal-go2rtc-url">Import from go2rtc</label>${hintMarkup('Adds a camera for every stream that go2rtc offers at this address.', 'Import from go2rtc')}</div>
+                                <div class="field-control"><input type="text" id="modal-go2rtc-url" name="go2rtc-url" value="http://go2rtc:1984"><button type="submit" class="btn">Import</button></div>
+                            </form>
                         </div>
-                        <div style="display: flex; gap: 10px;">
-                            <button onclick="openDeleteAllCamerasModal()" class="btn btn-danger">Remove All Cameras</button>
-                            <button onclick="openDeleteAllRecordingsModal()" class="btn btn-danger">Delete All Recordings</button>
-                            <button onclick="openClearEventsModal()" class="btn btn-danger">Clear All Events</button>
-                            <button onclick="cleanupOrphanedRecordings()" class="btn btn-danger">Cleanup Orphaned Recordings</button>
+                        <div id="camera-storage">
+                            <h3>Storage</h3>
+                            <div class="field">
+                                <div class="field-head"><label for="modal-retention-all">Keep recordings of all cameras for</label>${hintMarkup('Older recordings are deleted. 0 = no age limit. This replaces the number of every camera in the list.', 'Keep recordings of all cameras')}</div>
+                                <div class="field-control"><input type="number" id="modal-retention-all" min="0" max="365" value="7"><span class="field-note">days</span><button type="button" onclick="setAllRetentionFromModal()" class="btn">Set for All</button></div>
+                            </div>
                         </div>
                     </div>
-                </div>
-                
-                <!-- Cleanup Results Display -->
-                <div id="modal-cleanup-results" style="display: none; background: var(--bg-panel); padding: 15px; margin: 15px 0; border-radius: 8px; border-left: 4px solid var(--accent);">
-                    <h4 style="margin: 0 0 10px 0; color: var(--accent);">${iconSvgMarkup('check')} Cleanup Complete</h4>
-                    <p id="modal-cleanup-results-text" style="margin: 0; color: var(--text-2);"></p>
-                </div>
 
-                <div class="config-subsection">
-                    <h3>${iconSvgMarkup('video')} Your Cameras</h3>
-                    <div id="modal-camera-list"></div>
+                    <div class="dialog-section">
+                        <h3>Delete data</h3>
+                        <div class="dialog-actions">
+                            <button type="button" onclick="cleanupOrphanedRecordings()" class="btn btn-danger">Cleanup Orphaned Recordings</button>
+                            <button type="button" onclick="openClearEventsModal()" class="btn btn-danger">Clear All Events</button>
+                            <button type="button" onclick="openDeleteAllRecordingsModal()" class="btn btn-danger">Delete All Recordings</button>
+                            <button type="button" onclick="openDeleteAllCamerasModal()" class="btn btn-danger">Remove All Cameras</button>
+                        </div>
+                        <div id="modal-cleanup-results" style="display: none;"><h4>Cleanup Complete</h4><p id="modal-cleanup-results-text"></p></div>
+                    </div>
                 </div>
             </div>
         </div>
-    `;
-    
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
-    
-    // Setup form handlers
+    `);
     setupModalCameraForms();
-    
-    // Close modal when clicking outside
     const modal = document.getElementById('camera-settings-modal');
-    modal.onclick = (e) => {
-        if (e.target === modal) {
-            closeCameraSettings();
-        }
-    };
+    modal.onclick = (e) => { if (e.target === modal) closeCameraSettings(); };
 }
 
 function setupModalCameraForms() {
@@ -371,21 +265,9 @@ function setupModalCameraForms() {
                 return response.text();
             })
             .then(html => {
-                // Update BOTH lists
-                document.getElementById('modal-camera-list').innerHTML = html;
-                const mainList = document.getElementById('camera-list');
-                if (mainList) {
-                    mainList.innerHTML = html;
-                }
+                setCameraLists(html);
                 addForm.reset();
                 showSuccess('Camera added successfully');
-                
-                // Re-initialize drag and drop
-                setTimeout(() => {
-                    if (typeof initializeDragAndDrop === 'function') {
-                        initializeDragAndDrop();
-                    }
-                }, 50);
             })
             .catch(error => {
                 console.error('Error adding camera:', error);
@@ -412,20 +294,8 @@ function setupModalCameraForms() {
                 return response.text();
             })
             .then(html => {
-                // Update BOTH lists
-                document.getElementById('modal-camera-list').innerHTML = html;
-                const mainList = document.getElementById('camera-list');
-                if (mainList) {
-                    mainList.innerHTML = html;
-                }
+                setCameraLists(html);
                 showSuccess('Go2RTC streams imported successfully');
-                
-                // Re-initialize drag and drop
-                setTimeout(() => {
-                    if (typeof initializeDragAndDrop === 'function') {
-                        initializeDragAndDrop();
-                    }
-                }, 50);
             })
             .catch(error => {
                 console.error('Error scanning go2rtc:', error);
@@ -433,32 +303,6 @@ function setupModalCameraForms() {
             });
         };
     }
-}
-
-function setAllRetentionFromModal() {
-    const days = parseInt(document.getElementById('modal-retention-all').value);
-    if (isNaN(days) || days < 1) {
-        showError('Please enter a valid number of days (minimum 1)');
-        return;
-    }
-    
-    fetch('/api/cameras/update-retention-all', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ retention_days: days })
-    })
-    .then(response => {
-        if (!response.ok) throw new Error('Failed to update retention');
-        return response.text();
-    })
-    .then(html => {
-        document.getElementById('modal-camera-list').innerHTML = html;
-        showSuccess('Retention period updated for all cameras');
-    })
-    .catch(error => {
-        console.error('Error updating retention:', error);
-        showError('Failed to update retention');
-    });
 }
 
 // Clear All Events: per-attempt UI confirmation, not server authorization.

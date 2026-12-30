@@ -1,11 +1,8 @@
 // Retention days as an optional maximum age (issue #14, CP5): 0 means no age limit.
-// Replaces the retention update functions from cameras.js so 0 can be sent. Loaded
-// after cameras.js and modals.js.
 (function () {
     'use strict';
 
     const MAX_DAYS = 365;
-    const HELP = '0 = no age limit';
     const INVALID = 'Please enter a whole number of days from 0 to 365 (0 = no age limit)';
 
     function notify(kind, message) {
@@ -85,17 +82,17 @@
             'Retention period updated for all cameras', 'Failed to update retention', false);
     };
 
-    const baseOpen = window.openCameraSettings;
-    if (typeof baseOpen === 'function') {
-        window.openCameraSettings = function () {
-            const result = baseOpen.apply(this, arguments);
-            const input = document.getElementById('modal-retention-all');
-            if (input) {
-                input.min = '0';
-                input.max = String(MAX_DAYS);
-                input.title = HELP;
-            }
-            return result;
-        };
+    // Save shows once the number differs from the saved one, which is the input's default value.
+    // It is not saved by itself, because a shorter time deletes recordings.
+    function retentionEditor(target) {
+        return target && typeof target.closest === 'function' && target.matches('input') ? target.closest('.camera-retention') : null;
     }
+    document.addEventListener('input', function (event) {
+        const editor = retentionEditor(event.target);
+        if (editor) editor.classList.toggle('changed', event.target.value !== event.target.defaultValue);
+    });
+    document.addEventListener('keydown', function (event) {
+        const editor = event.key === 'Enter' ? retentionEditor(event.target) : null;
+        if (editor && editor.classList.contains('changed')) editor.querySelector('.btn-update').click();
+    });
 })();

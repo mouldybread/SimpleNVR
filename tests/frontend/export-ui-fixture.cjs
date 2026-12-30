@@ -6,6 +6,7 @@ const fs = require('node:fs'), vm = require('node:vm'), path = require('node:pat
 const root = path.join(__dirname, '..', '..');
 const source = fs.readFileSync(path.join(root, 'web/static/js/export-ui.js'), 'utf8');
 const geometrySource = fs.readFileSync(path.join(root, 'web/static/js/timeline-geometry.js'), 'utf8');
+const [iconsSource, dialogsSource] = ['icons.js', 'dialogs.js'].map(file => fs.readFileSync(path.join(root, 'web/static/js', file), 'utf8'));
 const VIEW_START = Date.parse('2026-11-21T00:00:00Z'), VIEW_END = Date.parse('2026-11-22T00:00:00Z');
 
 function environment(fetcher, ids = ['front'], options = {}) {
@@ -47,19 +48,20 @@ function environment(fetcher, ids = ['front'], options = {}) {
   const button = make('download-btn', body, 'button'); button.setAttribute('aria-expanded', 'false');
   const timeline = make('timeline-container'); make('timeline-canvas', timeline, 'canvas'); make('timeline-range-overlay', timeline);
   const panel = make('export-panel'); panel.hidden = true;
-  make('export-camera-guidance', panel); make('export-range-controls', panel); make('export-start-btn', panel, 'button');
+  make('export-camera-guidance', panel); make('export-range-controls', panel); make('export-start-btn', panel, 'button'); make('download-range-reset', panel, 'button');
   const status = make('download-status', panel); make('download-progress-list', status);
   make('export-refresh-btn', panel, 'button'); make('export-clear-btn', panel, 'button'); make('export-queue-list', panel);
   function find(id, node = body) { if (node.id === id) return node; for (const c of node.children) { const x = find(id, c); if (x) return x; } return null; }
   function all(predicate, node = body, out = []) { if (predicate(node)) out.push(node); for (const c of node.children) all(predicate, c, out); return out; }
   const context = vm.createContext({
     console, AbortController, TextDecoder, Uint8Array, Date, Map, Set, Promise, Number, Math, JSON, Array, String, Object, Error, RangeError, Response,
-    document: {readyState: 'loading', addEventListener(e, fn) { if (e === 'DOMContentLoaded') ready.push(fn); }, body, createElement: t => new Element(t), getElementById: id => find(id)},
+    document: {readyState: 'loading', addEventListener(e, fn) { if (e === 'DOMContentLoaded') ready.push(fn); }, body, createElement: t => new Element(t), createElementNS: (_, t) => new Element(t), getElementById: id => find(id)},
     setTimeout(fn, ms) { const id = ++serial; timers.set(id, {fn, ms}); return id; },
     clearTimeout(id) { timers.delete(id); },
     fetch(url, options) { requests.push({url, options}); return fetcher(url, options); },
     showSuccess(m) { notices.push(['success', m]); }, showError(m) { notices.push(['error', m]); },
   });
+  for (const [file, text] of [['icons.js', iconsSource], ['dialogs.js', dialogsSource]]) vm.runInContext(text, context, {filename: file});
   vm.runInContext(geometrySource, context, {filename: 'web/static/js/timeline-geometry.js'});
   const cameras = options.cameras || ids.map((id, i) => ({id, name: `Camera ${i + 1}`}));
   vm.runInContext(`let downloadStartTime=new Date('2026-11-21T00:00:00Z'),downloadEndTime=new Date('2026-11-21T00:01:00Z'),currentTimePosition=Date.parse('2026-11-21T12:00:00Z'),selectedCameras=${JSON.stringify(ids)},allCameras=${JSON.stringify(cameras)};

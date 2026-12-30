@@ -12,9 +12,9 @@ const known = name => vm.runInContext('iconKnown(' + JSON.stringify(name) + ')',
 const names = (source, pattern) => Array.from(source.matchAll(pattern), match => match[1]);
 
 function scriptIconNamesExist() {
-  const used = names(read('web', 'static', 'js', 'modals.js'), /iconSvgMarkup\('([a-z0-9-]+)'/g);
-  assert.ok(used.length >= 5, 'the Cameras dialog uses icons');
-  for (const name of used) assert.ok(known(name), 'modals.js uses an unknown icon: ' + name);
+  for (const file of ['modals.js', 'events.js', 'playback-camera-date.js']) {
+    for (const name of names(read('web', 'static', 'js', file), /iconSvgMarkup\('([a-z0-9-]+)'/g)) assert.ok(known(name), file + ' uses an unknown icon: ' + name);
+  }
   const toast = names(read('web', 'static', 'js', 'toast.js'), /(?:success|error|warning|info): '([a-z0-9-]+)'/g);
   assert.deepEqual(toast, ['check', 'circle-x', 'triangle-alert', 'info']);
   for (const name of toast) assert.ok(known(name), 'toast.js uses an unknown icon: ' + name);

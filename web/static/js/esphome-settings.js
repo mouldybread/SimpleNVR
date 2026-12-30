@@ -27,13 +27,6 @@ let esphomeKeyTimer = null;
 let esphomeArmed = false;
 let esphomeArmTimer = null;
 
-function esphomeNode(tag, text = '', css = '') {
-    const node = document.createElement(tag);
-    node.textContent = String(text);
-    if (css) node.style.cssText = css;
-    return node;
-}
-
 function esphomeById(id) { return document.getElementById(id); }
 
 function esphomeSetText(id, text) {
@@ -41,17 +34,10 @@ function esphomeSetText(id, text) {
     if (node) node.textContent = text;
 }
 
-function esphomeButton(id, label, className, handler) {
-    const button = esphomeNode('button', label, 'margin: 0; padding: 8px 14px; font-size: 14px; line-height: 1.2; box-sizing: border-box; border: 1px solid var(--border-control);');
-    button.id = id; button.type = 'button'; button.className = className;
-    button.addEventListener('click', handler);
-    return button;
-}
-
 function esphomeDetail(id, label) {
-    const row = esphomeNode('div', '', 'display: flex; gap: 8px; margin: 2px 0; font-size: 13px;');
-    row.appendChild(esphomeNode('span', label, 'flex: 0 0 110px; color: var(--text-4);'));
-    const value = esphomeNode('span', '', 'flex: 1; min-width: 0; color: var(--text-1); overflow-wrap: anywhere;');
+    const row = uiNode('div', '', 'fact');
+    row.appendChild(uiNode('span', label));
+    const value = uiNode('span');
     value.id = id;
     row.appendChild(value);
     return row;
@@ -114,66 +100,45 @@ function esphomeResetView() {
         .forEach(id => esphomeSetText(id, ''));
     const box = esphomeById('esphome-settings-enabled');
     if (box) box.checked = false;
+    esphomeById('esphome-settings-details').hidden = true;
 }
 
 function createESPHomeSettingsModal() {
-    const modal = document.createElement('div');
-    modal.id = 'esphome-settings-modal'; modal.className = 'modal';
-    const content = document.createElement('div');
-    content.className = 'modal-content';
-    content.style.cssText = 'display: flex; flex-direction: column; box-sizing: border-box; width: 94vw !important; max-width: 560px !important; height: auto !important; max-height: 96vh; margin: 2vh auto !important; padding: 16px 20px;';
-
-    const header = esphomeNode('div', '', 'display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto;');
-    header.appendChild(esphomeNode('h2', 'ESPHome Settings', 'margin: 0 0 6px 0;'));
-    const close = esphomeNode('span', '\u00d7', 'cursor: pointer; font-size: 26px; line-height: 1; padding: 0 4px;');
-    close.className = 'close'; close.addEventListener('click', closeESPHomeSettings);
-    header.appendChild(close);
-    content.appendChild(header);
-
-    const body = esphomeNode('div', '', 'flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px;');
+    const { modal, body, footer } = buildDialog('esphome-settings-modal', 'Home Assistant (ESPHome)', closeESPHomeSettings);
     body.id = 'esphome-settings-body';
-    body.appendChild(esphomeNode('p', 'Lets the ESPHome integration in Home Assistant connect to SimpleNVR and control recording. Live video is not included; use go2rtc in Home Assistant for that.', 'color: var(--text-2); margin: 4px 0 8px 0; font-size: 13px;'));
-    const toggle = esphomeNode('div', '', 'margin: 6px 0;');
-    const box = document.createElement('input');
-    box.type = 'checkbox'; box.id = 'esphome-settings-enabled'; box.disabled = true;
-    box.style.cssText = 'accent-color: var(--accent); cursor: pointer;';
+    const toggle = uiSwitch('esphome-settings-enabled', 'Let Home Assistant control recording',
+        'Works through the ESPHome integration and applies at once. Live video is not included; use go2rtc in Home Assistant for that.');
+    const box = toggle.children[0];
+    box.disabled = true;
     box.addEventListener('change', () => { setESPHomeEnabled(box.checked); });
-    const boxLabel = esphomeNode('label', 'Enabled (applies at once)', 'margin-left: 8px;');
-    boxLabel.htmlFor = 'esphome-settings-enabled';
-    toggle.appendChild(box); toggle.appendChild(boxLabel);
     body.appendChild(toggle);
+    body.appendChild(uiStatus('esphome-settings-state'));
 
-    const state = esphomeNode('p', '', 'color: var(--text-2); margin: 8px 0 4px 0; font-weight: bold;');
-    state.id = 'esphome-settings-state'; state.setAttribute('aria-live', 'polite');
-    body.appendChild(state);
-    body.appendChild(esphomeDetail('esphome-settings-name', 'Device name'));
-    body.appendChild(esphomeDetail('esphome-settings-port', 'Port'));
-    body.appendChild(esphomeDetail('esphome-settings-clients', 'Connected clients'));
-    body.appendChild(esphomeDetail('esphome-settings-discovery', 'Discovery'));
-
-    body.appendChild(esphomeNode('div', 'Encryption key', 'font-size: 13px; color: var(--text-2); margin-top: 14px;'));
-    body.appendChild(esphomeNode('p', "In Home Assistant: Settings, Devices & services, Add integration, ESPHome. Enter this computer's address and the port above, then the key.", 'color: var(--text-6); font-size: 12px; margin: 2px 0 4px 0;'));
-    const key = esphomeNode('div', '', 'display: none; margin: 6px 0; padding: 8px; background: var(--bg-panel); border-radius: 4px; font-family: monospace; font-size: 13px; user-select: all; overflow-wrap: anywhere; color: var(--text-1);');
-    key.id = 'esphome-settings-key';
-    body.appendChild(key);
-    const keyRow = esphomeNode('div', '', 'display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0;');
-    keyRow.appendChild(esphomeButton('esphome-settings-show-key', 'Show key', 'btn btn-small', toggleESPHomeKey));
-    keyRow.appendChild(esphomeButton('esphome-settings-copy-key', 'Copy key', 'btn btn-small', copyESPHomeKey));
-    keyRow.appendChild(esphomeButton('esphome-settings-replace-key', 'Replace key', 'btn btn-danger', replaceESPHomeKey));
-    body.appendChild(keyRow);
-    const status = esphomeNode('p', '', 'color: var(--text-2); margin: 6px 0 4px 0; min-height: 1.4em; font-size: 13px;');
-    status.id = 'esphome-settings-status'; status.setAttribute('aria-live', 'polite');
-    body.appendChild(status);
-    content.appendChild(body);
-
-    const footer = esphomeNode('div', '', 'display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--border);');
-    footer.id = 'esphome-settings-footer';
-    footer.appendChild(esphomeButton('esphome-settings-refresh', 'Refresh status', 'btn btn-small', () => { readESPHomeStatus(false, 'Status refreshed.'); }));
-    content.appendChild(footer);
-
-    modal.appendChild(content);
-    modal.addEventListener('click', event => { if (event.target === modal) closeESPHomeSettings(); });
-    document.body.appendChild(modal);
+    const details = uiNode('div');
+    details.id = 'esphome-settings-details';
+    const facts = uiNode('div', '', 'fact-list');
+    facts.appendChild(esphomeDetail('esphome-settings-name', 'Device name'));
+    facts.appendChild(esphomeDetail('esphome-settings-port', 'Port'));
+    facts.appendChild(esphomeDetail('esphome-settings-clients', 'Connected clients'));
+    facts.appendChild(esphomeDetail('esphome-settings-discovery', 'Discovery'));
+    details.appendChild(facts);
+    const section = uiNode('div', '', 'field');
+    const head = uiNode('div', '', 'field-head');
+    head.appendChild(uiNode('span', 'Encryption key'));
+    head.appendChild(hintNode("In Home Assistant: Settings, Devices & services, Add integration, ESPHome. Enter this computer's address and the port above, then the key.", 'Encryption key'));
+    section.appendChild(head);
+    const key = uiNode('div', '', 'secret');
+    key.id = 'esphome-settings-key'; key.style.display = 'none';
+    section.appendChild(key);
+    const actions = uiNode('div', '', 'dialog-actions');
+    actions.appendChild(uiButton('esphome-settings-show-key', 'Show key', 'btn btn-small', toggleESPHomeKey));
+    actions.appendChild(uiButton('esphome-settings-copy-key', 'Copy key', 'btn btn-small', copyESPHomeKey));
+    actions.appendChild(uiButton('esphome-settings-replace-key', 'Replace key', 'btn btn-small btn-danger', replaceESPHomeKey));
+    section.appendChild(actions);
+    details.appendChild(section);
+    body.appendChild(details);
+    body.appendChild(uiStatus('esphome-settings-status'));
+    footer(uiButton('esphome-settings-refresh', 'Refresh status', 'btn push', () => { readESPHomeStatus(false, 'Status refreshed.'); })).id = 'esphome-settings-footer';
     return modal;
 }
 
@@ -196,8 +161,9 @@ function showESPHomeStatus(data, starting) {
     esphomeStatus = data;
     const box = esphomeById('esphome-settings-enabled');
     if (box) box.checked = data.enabled;
+    esphomeById('esphome-settings-details').hidden = !data.enabled;
     let line;
-    if (!data.enabled) line = 'ESPHome is off.';
+    if (!data.enabled) line = '';
     else if (data.running) line = 'ESPHome is on and listening.';
     else if (starting) line = 'Starting...';
     else line = 'ESPHome is on, but the server is not listening. Port 6053 may be in use; check the server log.';

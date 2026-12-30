@@ -24,6 +24,16 @@ function exportUiSize(bytes) {
 function exportBoundaryLabel(date) {
   return date.toLocaleString(undefined, {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short', hour12: false});
 }
+// Two times as one range: the date is said once when both are on the same day.
+function exportRangeText(start, end) {
+  const a = new Date(start), b = new Date(end), sameDay = a.toDateString() === b.toDateString();
+  const time = {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false}, day = {year: 'numeric', month: 'short', day: 'numeric'};
+  return `${a.toLocaleString(undefined, {...day, ...time})} to ${b.toLocaleString(undefined, {...(sameDay ? {} : day), ...time, timeZoneName: 'short'})}`;
+}
+function exportDurationText(ms) {
+  const total = Math.round(ms / 1000), parts = [[Math.floor(total / 3600), 'h'], [Math.floor(total / 60) % 60, 'min'], [total % 60, 's']];
+  return parts.filter(([n]) => n > 0).map(([n, unit]) => `${n} ${unit}`).join(' ') || '0 s';
+}
 function exportUiBusy() { return !!exportUiBatch?.running; }
 
 // ---- Range selection -------------------------------------------------------------
@@ -68,50 +78,47 @@ function installExportRangeControls() {
   if (document.getElementById('download-range-step')) return;
   const host = document.getElementById('export-range-controls'); if (!host) return;
   const group = exportUiNode('div'); group.className = 'export-range-controls';
-  const boundaries = exportUiNode('div'); boundaries.className = 'export-range-boundaries';
+  const addRow = (label, control, hint = null) => {
+    const row = exportUiNode('div'); row.className = 'export-row';
+    const name = exportUiNode('span', label); name.className = 'export-row-label';
+    if (hint) name.appendChild(hint);
+    row.appendChild(name); row.appendChild(control); group.appendChild(row);
+  };
   for (const which of ['start', 'end']) {
-    const row = exportUiNode('div'); row.className = 'export-range-boundary';
-    row.appendChild(exportUiNode('span', which === 'start' ? 'Start' : 'End'));
+    const control = exportUiNode('div'); control.className = 'export-range-boundary';
     for (const direction of [-1, 1]) {
-      const button = exportUiNode('button', direction < 0 ? 'Earlier' : 'Later');
+      const button = exportUiNode('button');
       button.type = 'button'; button.className = 'btn btn-small';
       button.id = `download-${which}-${direction < 0 ? 'earlier' : 'later'}`;
+      button.appendChild(iconElement(direction < 0 ? 'chevron-left' : 'chevron-right'));
       button.setAttribute('aria-label', `Move ${which} ${direction < 0 ? 'earlier' : 'later'}`);
       button.addEventListener('click', () => adjustDownloadBoundary(which, direction));
-      row.appendChild(button);
-      if (direction < 0) { const out = exportUiNode('output'); out.id = `download-${which}-display`; row.appendChild(out); }
+      control.appendChild(button);
+      if (direction < 0) { const out = exportUiNode('output'); out.id = `download-${which}-display`; control.appendChild(out); }
     }
-    boundaries.appendChild(row);
+    addRow(which === 'start' ? 'Start' : 'End', control);
   }
-  group.appendChild(boundaries);
 
   const settings = exportUiNode('div'); settings.className = 'export-range-settings';
-  const stepLabel = exportUiNode('label', 'Step '), step = exportUiNode('select');
-  step.id = 'download-range-step';
+  const step = exportUiNode('select');
+  step.id = 'download-range-step'; step.setAttribute('aria-label', 'Step of the arrow buttons');
   ['1 second', '10 seconds', '1 minute', '10 minutes'].forEach((text, i) => { const o = exportUiNode('option', text); o.value = String(EXPORT_RANGE_STEPS[i]); step.appendChild(o); });
   step.value = '60000'; step.addEventListener('change', updateDownloadTimeDisplay);
-  stepLabel.appendChild(step); settings.appendChild(stepLabel);
+  const duration = exportUiNode('p'); duration.id = 'download-duration-display'; duration.setAttribute('aria-live', 'polite');
+  settings.appendChild(step); settings.appendChild(duration);
+  addRow('Step', settings, hintNode('How far the arrows move the start and the end. You can also drag the blue bar on the timeline.', 'Step'));
 
   const toggle = exportUiNode('div'); toggle.id = 'export-mode-toggle'; toggle.className = 'export-mode-toggle';
   toggle.setAttribute('role', 'group'); toggle.setAttribute('aria-label', 'Export mode');
-  for (const [mode, text] of [['copy', 'Copy (original quality)'], ['accurate', 'Accurate (re-encode)']]) {
+  for (const [mode, text] of [['copy', 'Copy'], ['accurate', 'Accurate']]) {
     const button = exportUiNode('button', text);
     button.type = 'button'; button.id = `export-mode-${mode}`; button.className = 'export-mode-option';
     button.setAttribute('aria-pressed', String(mode === exportMode));
     button.addEventListener('click', () => exportSetMode(mode));
     toggle.appendChild(button);
   }
-  settings.appendChild(toggle);
-  const reset = exportUiNode('button', 'Reset range'); reset.id = 'download-range-reset'; reset.type = 'button'; reset.className = 'btn btn-small';
-  reset.addEventListener('click', resetDownloadTimeRange);
-  settings.appendChild(reset);
-  group.appendChild(settings);
-
-  const duration = exportUiNode('p'); duration.id = 'download-duration-display'; duration.setAttribute('aria-live', 'polite');
-  group.appendChild(duration);
-  const help = exportUiNode('p', 'Copy keeps the original encoded video and audio. If a cut is not at a safe keyframe, the server extends the range outward to the nearest one (30 seconds per end by default) and reports the saved range. Accurate cuts exactly but re-encodes, which is slower and may change colour range. The end time is exclusive.');
-  help.id = 'export-mode-help'; help.className = 'export-help';
-  group.appendChild(help);
+  const modes = exportUiNode('div'); modes.appendChild(toggle);
+  addRow('Mode', modes, hintNode('Copy keeps the original quality and is fast. The video may start a little earlier and end a little later than chosen. Accurate cuts exactly, but encodes the video again: that takes longer and can change the colours slightly.', 'Mode'));
   host.replaceChildren(group);
 }
 
@@ -119,9 +126,9 @@ function refreshExportCameraGuidance() {
   const guidance = document.getElementById('export-camera-guidance'); if (!guidance) return;
   const ids = [...new Set(typeof selectedCameras === 'undefined' ? [] : selectedCameras)];
   const names = ids.map(id => allCameras.find(camera => camera.id === id)?.name ?? id).map(name => exportUiText(name).slice(0, 80));
-  if (!ids.length) guidance.textContent = 'No cameras are selected for playback. Select the cameras to export in the Cameras selector above.';
-  else if (ids.length > EXPORT_MAX_CAMERAS) guidance.textContent = `${ids.length} cameras are selected for playback; exports allow at most ${EXPORT_MAX_CAMERAS}. Deselect some in the Cameras selector above.`;
-  else guidance.textContent = `Exports every camera selected for playback (${ids.length}): ${names.join(', ')}. Deselect a camera in the Cameras selector above to leave it out.`;
+  if (!ids.length) guidance.textContent = 'None selected. Choose them under Cameras at the top.';
+  else if (ids.length > EXPORT_MAX_CAMERAS) guidance.textContent = `${ids.length} selected, but at most ${EXPORT_MAX_CAMERAS} can be exported at once. Deselect some under Cameras at the top.`;
+  else guidance.textContent = names.join(', ');
 }
 
 function updateDownloadTimeDisplay() {
@@ -135,7 +142,7 @@ function updateDownloadTimeDisplay() {
     }
   }
   const duration = document.getElementById('download-duration-display');
-  if (duration) duration.textContent = valid ? `Duration: ${(b - a) / 1000} seconds (end is exclusive).` : 'Select a time on the timeline to set the export range.';
+  if (duration) duration.textContent = valid ? `Length: ${exportDurationText(b - a)}` : 'Click the timeline to choose a time.';
   for (const id of ['download-range-step', 'download-range-reset', 'export-mode-copy', 'export-mode-accurate']) {
     const element = document.getElementById(id); if (element) element.disabled = busy;
   }
@@ -294,7 +301,7 @@ async function exportUiRead(response, signal, limit) {
 function exportUiHTTPMessage(response) {
   if (response.status === 401 || response.status === 403) return 'Authentication expired or access denied; sign in again.';
   if (response.status === 503) return 'Prepared exports are unavailable; check NVR_EXPORT_SCRATCH_DIR, recording metadata, or a server restart.';
-  if (response.status === 429) return 'Every retained export is ready or still preparing. Download and release one, or wait for one to expire.';
+  if (response.status === 429) return 'Every retained export is ready or still preparing. Download one and remove it, or wait for one to expire.';
   if (response.headers.get('X-Export-Plan-Status') === 'gap') return 'The start or end of the range has no recording; choose a range that begins and ends inside recorded footage.';
   if (response.status === 422 && response.headers.get('X-Export-Plan-Status') === 'profile') return 'These recordings differ in resolution or audio settings, so they cannot be joined in either mode. Choose a range within one set of settings.';
   if (response.status === 422) return 'Copy cannot cut this range safely: the nearest keyframe is too far away. Accurate can export this range.';
@@ -356,7 +363,17 @@ function exportUiSaved(requested, v) {
 function exportUiSavedText(requested, saved) {
   if (!saved) return '';
   const extended = !!requested && (Date.parse(saved.start) !== Date.parse(requested.start) || Date.parse(saved.end) !== Date.parse(requested.end));
-  return `Saved range: ${exportBoundaryLabel(new Date(saved.start))} to ${exportBoundaryLabel(new Date(saved.end))}${extended ? ' (extended to the nearest safe copy cut)' : ''}.`;
+  return `saved ${exportRangeText(saved.start, saved.end)}${extended ? ' (widened to a safe cut)' : ''}`;
+}
+// One line about the range: what was saved once that is known, what was asked for until then.
+function exportUiRangeText(requested, saved) {
+  return exportUiSavedText(requested, saved) || (requested ? exportRangeText(requested.start, requested.end) : '');
+}
+function exportUiRow(className, name, mode) {
+  const row = exportUiNode('div'), title = exportUiNode('h4', name), status = exportUiNode('p'), detail = exportUiNode('p'), actions = exportUiNode('div');
+  row.className = className; status.className = 'export-status'; detail.className = 'export-detail'; actions.className = 'export-row-actions';
+  row.appendChild(title); row.appendChild(status); row.appendChild(detail); row.appendChild(actions);
+  return {row, status, detail, actions, describe(range, m = mode) { detail.textContent = [m ? exportUiModeLabel(m) : '', range].filter(Boolean).join(', '); }};
 }
 
 // ---- Monitored batch (one job per selected camera) ---------------------------------------
@@ -381,48 +398,52 @@ async function exportUiCancel(j) {
   try {
     const result = await exportUiRequest('/api/exports/cancel', {id: j.serverId});
     if (result.status !== 204) throw Error('Unexpected release response');
-    exportUiFinish(j, j.handed ? 'released' : 'canceled', j.handed ? 'Released on the server. A transfer already in progress may continue; disk saving is not verified.' : 'Canceled on the server.');
+    exportUiFinish(j, j.handed ? 'released' : 'canceled', j.handed ? 'Removed from the server.' : 'Canceled.');
     j.cancel.disabled = true;
   } catch (error) {
-    exportUiFinish(j, 'release-failed', `Cancellation could not be confirmed. ${error.message} The job may remain until it expires.`);
-    j.cancel.textContent = 'Retry cancellation/release'; j.cancel.disabled = false;
+    exportUiFinish(j, 'release-failed', `Could not be removed. ${error.message} It is deleted when it expires.`);
+    j.cancel.textContent = 'Try again'; j.cancel.disabled = false;
   } finally { j.canceling = false; }
 }
 function cancelExportDownloads() { return exportUiBatch ? Promise.all(exportUiBatch.jobs.map(exportUiCancel)) : Promise.resolve(); }
-function exportUiModeLabel(mode) { return mode === 'copy' ? 'Original quality / copy' : 'Accurate cut / re-encoded'; }
+function exportUiModeLabel(mode) { return mode === 'copy' ? 'Copy' : 'Accurate'; }
 function exportUiOffer(j, v) {
   j.url = exportUiDownloadURL(j.serverId);
   const expires = Date.parse(v.expires_at), remaining = expires - Date.now();
   if (remaining <= 0) { exportUiFinish(j, 'expired', exportUiReason('expired')); return; }
-  j.save = exportUiNode('button', 'Download prepared video'); j.save.type = 'button'; j.save.className = 'btn btn-primary';
+  j.save = exportUiNode('button', 'Download'); j.save.type = 'button'; j.save.className = 'btn btn-small btn-primary';
   j.save.addEventListener('click', () => {
     if (j.state !== 'ready' || j.canceling || j.handed) return;
     if (Date.now() >= expires) { exportUiFinish(j, 'expired', exportUiReason('expired')); return; }
     const link = exportUiNode('a'); link.href = j.url; link.download = `export-${j.serverId}.mp4`;
     try { document.body.appendChild(link); link.click(); }
-    catch (_) { exportUiState(j, 'ready', 'The browser download request failed; try again before the file expires.'); return; }
+    catch (_) { exportUiState(j, 'ready', 'The download could not be started. Try again.'); return; }
     finally { link.remove(); }
     j.handed = true; j.save.disabled = true;
-    exportUiState(j, 'handed', 'Browser download requested; disk saving is not verified. Release the prepared file after the browser has saved it.');
+    exportUiState(j, 'handed', 'Download started. Remove it here once your browser has saved the file.');
   });
-  j.row.appendChild(j.save);
-  j.cancel.textContent = 'Release prepared file / continue'; j.cancel.disabled = false;
-  const span = exportUiSavedText(j, j.saved);
-  exportUiState(j, 'ready', `${exportUiModeLabel(j.mode)}: ready on the server, ${exportUiSize(v.bytes)}. ${span ? span + ' ' : ''}Download before ${new Date(expires).toLocaleString()}. This page saves nothing itself; disk saving is not verified.`);
+  j.actions.appendChild(j.save);
+  j.cancel.textContent = 'Remove'; j.cancel.disabled = false;
+  j.describe(exportUiRangeText(j, j.saved), j.mode);
+  exportUiState(j, 'ready', exportUiReadyText(v));
   j.finished = true;
-  j.expiryTimer = setTimeout(() => { exportUiFinish(j, 'expired', `${exportUiReason('expired')} A transfer already in progress may continue.`); j.cancel.disabled = true; }, Math.min(remaining, 2147483647));
+  j.expiryTimer = setTimeout(() => { exportUiFinish(j, 'expired', exportUiReason('expired')); j.cancel.disabled = true; }, Math.min(remaining, 2147483647));
   exportUiScheduleQueueRefresh();
 }
+function exportUiReadyText(v) {
+  return `Ready, ${exportUiSize(v.bytes)}. Available until ${new Date(v.expires_at).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit', hour12: false})}.`;
+}
 function exportUiProgressText(v) {
-  if (v.state === 'queued') return `Queued on the server${Number.isSafeInteger(v.queue_position) && v.queue_position > 0 ? `, position ${v.queue_position}` : ''}${Number.isSafeInteger(v.estimated_bytes) && v.estimated_bytes > 0 ? `; estimated ${exportUiSize(v.estimated_bytes)}` : ''}.`;
-  return `Preparing on the server${Number.isSafeInteger(v.estimated_bytes) && v.estimated_bytes > 0 ? `; reserved ${exportUiSize(v.estimated_bytes)}` : ''}.`;
+  const size = Number.isSafeInteger(v.estimated_bytes) && v.estimated_bytes > 0 ? `, about ${exportUiSize(v.estimated_bytes)}` : '';
+  if (v.state === 'queued') return `Waiting${Number.isSafeInteger(v.queue_position) && v.queue_position > 0 ? `, position ${v.queue_position}` : ''}${size}`;
+  return `Preparing${size}`;
 }
 // Creates the job. Returns the first view, or null when the job is already settled.
 async function exportUiCreate(j) {
   if (j.reason === 'canceled') return null;
   try {
     let result;
-    j.creating = true; exportUiState(j, 'preparing', 'Requesting server preparation');
+    j.creating = true; exportUiState(j, 'preparing', 'Starting');
     try { result = await exportUiRequest('/api/exports/create', {camera_id: j.id, start_time: j.start, end_time: j.end, mode: j.mode}); }
     finally { j.creating = false; }
     if (result.status !== 202) throw Error('Expected job acceptance');
@@ -437,14 +458,14 @@ async function exportUiCreate(j) {
 function exportUiFailed(j, error) {
   if (j.reason === 'canceled' && j.serverId) { void exportUiCancel(j); return; }
   // Only a lost, timed-out or unreadable response leaves creation unknown; an HTTP refusal created nothing.
-  const note = j.serverId ? 'Use the button below to cancel the server job, or wait for it to expire.' : Number.isInteger(error?.httpStatus) ? '' : 'Creation may be unknown if the response was lost; there is no automatic retry.';
+  const note = j.serverId ? 'Cancel it, or wait for it to expire.' : Number.isInteger(error?.httpStatus) ? '' : 'It may have been created all the same; Refresh shows it.';
   exportUiFinish(j, 'failed', note ? `${error.message} ${note}` : error.message);
   j.cancel.disabled = !j.serverId;
-  if (j.serverId) j.cancel.textContent = 'Cancel server job';
+  if (j.serverId) j.cancel.textContent = 'Cancel';
   if (!j.serverId && !j.detached && j.mode === 'copy' && error?.httpStatus === 422 && error?.planStatus === 'unsafe-cut') {
     const retry = exportUiNode('button', 'Retry as Accurate'); retry.type = 'button'; retry.className = 'btn btn-small btn-primary';
     retry.addEventListener('click', () => exportUiRetryAccurate(j));
-    j.retryButton = retry; j.row.appendChild(retry);
+    j.retryButton = retry; j.actions.appendChild(retry);
   }
 }
 // Re-queues one refused Copy job in Accurate mode: same camera, same range, same row.
@@ -453,7 +474,7 @@ function exportUiRetryAccurate(j) {
   if (j.detached || j.mode !== 'copy' || j.retrying || j.serverId) return;
   j.retrying = true;
   if (j.retryButton) { j.retryButton.remove(); j.retryButton = null; }
-  j.mode = 'accurate'; j.reason = null; j.finished = false; j.saved = null;
+  j.mode = 'accurate'; j.describe(exportUiRangeText(j, null), j.mode); j.reason = null; j.finished = false; j.saved = null;
   j.cancel.textContent = 'Cancel'; j.cancel.disabled = false;
   void (async () => {
     try { const v = await exportUiCreate(j); if (v) await exportUiMonitor(j, v); }
@@ -490,21 +511,21 @@ function startExportDownloads() {
   const a = downloadStartTime?.getTime(), b = downloadEndTime?.getTime();
   const ids = [...new Set(typeof selectedCameras === 'undefined' ? [] : selectedCameras)], mode = exportMode;
   if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a || ids.length < 1 || ids.length > EXPORT_MAX_CAMERAS || !['copy', 'accurate'].includes(mode)) {
-    list.replaceChildren(exportUiNode('p', `Choose a valid range and select one to ${EXPORT_MAX_CAMERAS} playback cameras.`));
+    list.replaceChildren(exportUiNode('p', `Choose a valid range and select one to ${EXPORT_MAX_CAMERAS} cameras.`));
     return Promise.resolve();
   }
   const cameras = ids.map(id => allCameras.find(c => c.id === id));
-  if (cameras.some(c => !c || typeof c.id !== 'string' || c.id.length > 256)) { list.replaceChildren(exportUiNode('p', 'A selected playback camera is unavailable.')); return Promise.resolve(); }
+  if (cameras.some(c => !c || typeof c.id !== 'string' || c.id.length > 256)) { list.replaceChildren(exportUiNode('p', 'A selected camera is not available.')); return Promise.resolve(); }
   exportUiDetach(exportUiBatch);
   list.replaceChildren();
   const jobs = cameras.map(c => {
-    const row = exportUiNode('div'); row.className = 'export-job'; row.dataset.cameraId = c.id;
-    const name = exportUiText(c.name ?? c.id).slice(0, 256);
-    const status = exportUiNode('p', 'Waiting to be queued'), cancel = exportUiNode('button', 'Cancel');
-    cancel.type = 'button'; cancel.className = 'btn btn-small'; status.setAttribute('aria-live', 'polite');
-    row.appendChild(exportUiNode('h4', name)); row.appendChild(status); row.appendChild(cancel); list.appendChild(row);
-    const j = {id: c.id, name, start: new Date(a).toISOString(), end: new Date(b).toISOString(), mode, row, status, cancel, state: 'queued', reason: null, serverId: null, creating: false, canceling: false, finished: false, handed: false, detached: false, url: null, save: null, wake: null, saved: null};
-    row.dataset.state = 'queued';
+    const name = exportUiText(c.name ?? c.id).slice(0, 256), {row, status, actions, describe} = exportUiRow('export-job', name, mode);
+    const cancel = exportUiNode('button', 'Cancel');
+    row.dataset.cameraId = c.id; status.textContent = 'Waiting'; status.setAttribute('aria-live', 'polite');
+    cancel.type = 'button'; cancel.className = 'btn btn-small';
+    actions.appendChild(cancel); list.appendChild(row);
+    const j = {id: c.id, name, start: new Date(a).toISOString(), end: new Date(b).toISOString(), mode, row, status, actions, describe, cancel, state: 'queued', reason: null, serverId: null, creating: false, canceling: false, finished: false, handed: false, detached: false, url: null, save: null, wake: null, saved: null};
+    row.dataset.state = 'queued'; describe(exportUiRangeText(j, null));
     cancel.addEventListener('click', () => { void exportUiCancel(j); });
     return j;
   });
@@ -541,32 +562,28 @@ function exportUiRequestedRange(v, known) {
   if (typeof v.requested_start === 'string' && typeof v.requested_end === 'string' && Number.isFinite(a) && Number.isFinite(b) && b > a) return {start: v.requested_start, end: v.requested_end};
   return known ? {start: known.start, end: known.end} : null;
 }
-function exportUiQueueText(v, requested) {
-  const parts = [];
-  if (v.state === 'queued' || v.state === 'preparing') parts.push(exportUiProgressText(v));
-  else if (v.state === 'ready') parts.push(`Ready, ${exportUiSize(v.bytes)}. Download before ${new Date(v.expires_at).toLocaleString()}.`);
-  else parts.push(`${v.state === 'failed' ? 'Failed' : v.state === 'canceled' ? 'Canceled' : 'Expired'}: ${exportUiReason(v.reason || (v.state === 'failed' ? '' : v.state))}`);
-  if (requested) parts.push(`Requested: ${exportBoundaryLabel(new Date(requested.start))} to ${exportBoundaryLabel(new Date(requested.end))}.`);
-  try { const span = exportUiSavedText(requested, exportUiSaved(requested, v)); if (span) parts.push(span); }
-  catch (_) { parts.push('The server reported an invalid saved range for this job.'); }
-  return parts.join(' ');
+function exportUiQueueText(v) {
+  if (v.state === 'queued' || v.state === 'preparing') return exportUiProgressText(v);
+  if (v.state === 'ready') return exportUiReadyText(v);
+  return `${v.state === 'failed' ? 'Failed' : v.state === 'canceled' ? 'Canceled' : 'Expired'}: ${exportUiReason(v.reason || (v.state === 'failed' ? '' : v.state))}`;
 }
 function exportUiQueueItem(v) {
   const known = exportUiKnownJobs.get(v.id), requested = exportUiRequestedRange(v, known);
-  const row = exportUiNode('div'); row.className = 'export-queue-item'; row.dataset.state = v.state; row.dataset.jobId = v.id;
   const name = exportUiText(typeof v.camera_name === 'string' ? v.camera_name : (known?.name ?? '')).slice(0, 80);
   const mode = ['copy', 'accurate'].includes(v.mode) ? v.mode : known?.mode;
-  const title = name ? (mode ? `${name} — ${exportUiModeLabel(mode)}` : name) : `Export ${v.id.slice(0, 8)}`;
-  row.appendChild(exportUiNode('h4', title));
-  const status = exportUiNode('p', exportUiQueueText(v, requested)); row.appendChild(status);
+  const {row, status, actions, describe} = exportUiRow('export-queue-item', name || `Export ${v.id.slice(0, 8)}`, mode);
+  row.dataset.state = v.state; row.dataset.jobId = v.id;
+  status.textContent = exportUiQueueText(v);
+  try { describe(exportUiRangeText(requested, exportUiSaved(requested, v))); }
+  catch (_) { describe('The server reported an invalid saved range.'); }
   if (v.state === 'ready') {
     if (v.bytes > 0 && v.download_url === exportUiDownloadURL(v.id)) {
       const link = exportUiNode('a', 'Download'); link.href = exportUiDownloadURL(v.id); link.download = `export-${v.id}.mp4`; link.className = 'btn btn-small btn-primary';
-      row.appendChild(link);
-    } else row.appendChild(exportUiNode('p', 'Download unavailable: the server returned an unexpected download address.'));
+      actions.appendChild(link);
+    } else status.textContent = 'Download unavailable: the server returned an unexpected download address.';
   }
   if (['queued', 'preparing', 'ready'].includes(v.state)) {
-    const cancel = exportUiNode('button', v.state === 'ready' ? 'Release' : 'Cancel job'); cancel.type = 'button'; cancel.className = 'btn btn-small';
+    const cancel = exportUiNode('button', v.state === 'ready' ? 'Remove' : 'Cancel'); cancel.type = 'button'; cancel.className = 'btn btn-small';
     cancel.addEventListener('click', async () => {
       cancel.disabled = true;
       const j = exportUiBatchJob(v.id);
@@ -576,7 +593,7 @@ function exportUiQueueItem(v) {
         await refreshExportQueue();
       } catch (error) { cancel.disabled = false; status.textContent = `Could not cancel: ${error.message}`; }
     });
-    row.appendChild(cancel);
+    actions.appendChild(cancel);
   }
   return row;
 }
@@ -584,9 +601,10 @@ function exportUiRenderQueue(jobs) {
   const list = document.getElementById('export-queue-list'); if (!list) return;
   const rows = [];
   let invalid = 0;
-  for (const raw of jobs.slice(0, EXPORT_LIST_MAX_JOBS)) { if (exportUiValidBase(raw)) rows.push(exportUiQueueItem(raw)); else invalid++; }
-  if (!rows.length && !invalid) rows.push(exportUiNode('p', 'No exports in this session.'));
-  if (invalid) rows.push(exportUiNode('p', `${invalid} invalid queue ${invalid === 1 ? 'entry was' : 'entries were'} hidden.`));
+  // The jobs of the current request have their own live rows above this list.
+  for (const raw of jobs.slice(0, EXPORT_LIST_MAX_JOBS)) { if (!exportUiValidBase(raw)) invalid++; else if (!exportUiBatchJob(raw.id)) rows.push(exportUiQueueItem(raw)); }
+  if (!rows.length && !invalid && !exportUiBatch?.jobs.length) rows.push(exportUiNode('p', 'No exports in this session.'));
+  if (invalid) rows.push(exportUiNode('p', `${invalid} invalid ${invalid === 1 ? 'entry was' : 'entries were'} hidden.`));
   list.replaceChildren(...rows);
 }
 function exportUiSetUnavailable(value) { if (exportUiUnavailable !== value) { exportUiUnavailable = value; updateDownloadTimeDisplay(); } }
@@ -604,8 +622,8 @@ function refreshExportQueue() {
           exportUiSetUnavailable(false);
         } catch (error) {
           // The queue read answers 503 when prepared exports are disabled or stopping.
-          const unavailable = error?.httpStatus === 503, rows = [exportUiNode('p', `Queue unavailable: ${error.message}`)];
-          if (unavailable) rows.push(exportUiNode('p', 'Queueing is disabled because the server reports prepared exports are unavailable. Press Refresh after fixing it.'));
+          const unavailable = error?.httpStatus === 503, rows = [exportUiNode('p', `The exports could not be loaded. ${error.message}`)];
+          if (unavailable) rows.push(exportUiNode('p', 'Exporting is off until this is fixed. Press Refresh to check again.'));
           document.getElementById('export-queue-list')?.replaceChildren(...rows);
           exportUiSetUnavailable(unavailable);
         }
@@ -630,7 +648,12 @@ async function clearExportQueue() {
         } else if (!j.serverId && !j.finished) { j.reason = 'canceled'; j.wake?.(); }
       }
     } finally { exportUiQueueHold = false; }
-    if (typeof showSuccess === 'function') showSuccess(`Cleared ${result.value.cleared} export job(s).`);
+    // Settled rows go with the queue; a job whose creation is still running keeps its row until it is canceled.
+    if (exportUiBatch) {
+      for (const j of exportUiBatch.jobs) if (j.finished) j.row.remove();
+      exportUiBatch.jobs = exportUiBatch.jobs.filter(j => !j.finished);
+    }
+    if (typeof showSuccess === 'function') showSuccess(`Removed ${result.value.cleared} export${result.value.cleared === 1 ? '' : 's'}.`);
     await refreshExportQueue();
   } catch (error) {
     if (typeof showError === 'function') showError(`Could not clear exports: ${error.message}`);

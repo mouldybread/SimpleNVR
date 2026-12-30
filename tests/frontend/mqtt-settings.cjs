@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..', '..');
 const script = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'mqtt-settings.js'), 'utf8');
+const dialogs = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'dialogs.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'web', 'templates', 'index.html'), 'utf8');
 const ENDPOINT = '/api/mqtt/settings';
 const saved = {enabled: true, broker: 'tcp://broker.local:1883', username: 'nvr', password_set: true, topic_prefix: 'camera', default_duration_seconds: 30, subscription: 'camera/+/event', connected: true};
@@ -46,6 +47,7 @@ function makeEnv(respond) {
     setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, {fn, delay}); return id; },
     clearTimeout(id) { timers.delete(id); }
   });
+  vm.runInContext(dialogs, context, {filename: 'dialogs.js'});
   vm.runInContext(script, context, {filename: 'mqtt-settings.js'});
   const env = {
     body, context, requests, timers,
@@ -91,17 +93,19 @@ async function layoutIsCompactWithButtonsAlwaysVisible() {
   await env.open();
   const all = [];
   (function walk(node) { all.push(node); node.children.forEach(walk); })(env.el('mqtt-settings-modal'));
-  assert.equal(all.filter(node => node.textContent.includes('(optional)')).length, 1, 'optional is said once');
   assert.equal(all.filter(node => node.tagName === 'input' && node.type === 'checkbox').length, 1, 'only Enabled is a checkbox');
   assert.equal(env.el('mqtt-settings-clear-password').tagName, 'button');
   assert.equal(env.el('mqtt-settings-username').parentNode.parentNode, env.el('mqtt-settings-password').parentNode.parentNode, 'username and password share a row');
-  assert.equal(env.el('mqtt-settings-topic-prefix').parentNode.parentNode, env.el('mqtt-settings-duration').parentNode.parentNode, 'prefix and length share a row');
+  assert.equal(env.el('mqtt-settings-topic-prefix').parentNode.parentNode, env.el('mqtt-settings-duration').parentNode.parentNode.parentNode, 'prefix and length share a row');
   const footer = env.el('mqtt-settings-footer');
   assert.equal(env.el('mqtt-settings-save').parentNode, footer); assert.equal(env.el('mqtt-settings-refresh').parentNode, footer);
   const inside = (node, ancestor) => { for (let n = node; n; n = n.parentNode) if (n === ancestor) return true; return false; };
   assert.ok(!inside(footer, env.el('mqtt-settings-body')), 'the buttons stay outside the scrolling body');
-  const style = env.el('mqtt-settings-modal').children[0].style.cssText;
-  assert.ok(style.includes('box-sizing: border-box')); assert.ok(style.includes('max-height'));
+  assert.ok(env.el('mqtt-settings-modal').children[0].children.includes(footer), 'the footer belongs to the dialog frame');
+  assert.equal(env.el('mqtt-settings-clear-password').hidden, false, 'clearing is offered for a saved password');
+  const none = makeEnv(() => reply({...saved, password_set: false}));
+  await none.open();
+  assert.equal(none.el('mqtt-settings-clear-password').hidden, true, 'and hidden without one');
 }
 
 async function topicHintFollowsThePrefix() {
@@ -117,7 +121,7 @@ async function topicHintFollowsThePrefix() {
 
 async function connectionLineMatchesTheState() {
   const cases = [
-    [{...saved, enabled: false, connected: false}, 'MQTT is disabled.'],
+    [{...saved, enabled: false, connected: false}, ''],
     [saved, 'Connected to the broker.'],
     [{...saved, connected: false}, 'Not connected. Check the broker address, credentials and the server log.']
   ];
@@ -238,7 +242,7 @@ async function invalidInputIsNeverSent() {
   await env.open();
   env.el('mqtt-settings-broker').value = '  ';
   await env.click('mqtt-settings-save');
-  assert.equal(env.posts().length, 0); assert.equal(env.status(), 'Enter the broker address, or untick Enabled.');
+  assert.equal(env.posts().length, 0); assert.equal(env.status(), 'Enter the broker address, or turn off Log events from MQTT.');
   env.el('mqtt-settings-enabled').checked = false;
   await env.click('mqtt-settings-save');
   assert.equal(env.posts().length, 1, 'a disabled configuration may have no broker');

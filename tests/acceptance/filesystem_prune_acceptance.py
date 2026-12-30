@@ -131,7 +131,7 @@ async def login(page, origin):
 
 async def open_settings(page):
     await page.evaluate("openCameraSettings()")
-    await page.wait_for_function("(() => { const t = document.getElementById('filesystem-usage-text'); return !!t && t.textContent.startsWith('Filesystem used:'); })()")
+    await page.wait_for_function("(() => { const t = document.getElementById('filesystem-usage-text'); return !!t && t.textContent.startsWith('Now '); })()")
 
 
 def log_count(container, pattern):
@@ -159,7 +159,7 @@ async def main_phase(args, page, context, report):
     assert api["max_filesystem_used_percent"] == 80 and api["filesystem_prune_trigger_percent"] == 78, api
     used = api["filesystem_used_percent"]
     assert used is not None and 40 < used < 75, api
-    shown = re.fullmatch(r"Filesystem used: ([0-9.]+)%\.", await page.locator("#filesystem-usage-text").inner_text())
+    shown = re.fullmatch(r"Now ([0-9.]+)%", await page.locator("#filesystem-usage-text").inner_text())
     assert shown and abs(float(shown.group(1)) - used) < 1.5, shown
     checks.append("settings-row-shows-server-usage")
 
@@ -188,7 +188,7 @@ async def main_phase(args, page, context, report):
     assert json.loads(response.request.post_data) == {"id": "id_a", "retention_days": 0}
     await page.locator("#modal-retention-all").fill("0")
     async with page.expect_response(lambda r: urlsplit(r.url).path == "/api/cameras/update-retention-all") as pending:
-        await page.locator('#camera-settings-modal button:has-text("Set Retention")').click()
+        await page.locator('#camera-settings-modal button:has-text("Set for All")').click()
     response = await expect_ok(pending, "saving retention 0 for all cameras")
     assert json.loads(response.request.post_data) == {"retention_days": 0}
     cameras = (await asyncio.to_thread(volume.config))["cameras"]

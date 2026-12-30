@@ -2,7 +2,7 @@
 let allEvents = [];
 let filteredEvents = [];
 let currentPage = 1;
-let eventsPerPage = 10;
+let eventsPerPage = 25;
 const COMMON_EVENT_TYPES = ['Motion Detected','Person Detected','Vehicle Detected','Intrusion','Loitering','Object Removed','Object Left Behind','Sound Alert','Line Crossing','Tamper Alert'];
 
 function preloadEventsForTimeline() {
@@ -27,29 +27,31 @@ function closeEventsModal() {
 function createEventsModal() {
   const modalHtml = `
     <div id="events-modal" class="modal">
-      <div class="modal-content" style="width: 90vw !important; max-width: 1200px !important; height: 85vh !important; max-height: 85vh !important; padding: 20px; display: flex; flex-direction: column;">
-        <span class="close" id="close-events-modal">&times;</span>
-        <h2>${iconSvgMarkup('clipboard-list', 'icon-lg')} Event Log</h2>
-        <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid var(--border);">
-          <select id="events-filter-camera" style="width: 150px; background: var(--bg-control); border: 1px solid var(--border-control); color: var(--text); padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Cameras</option></select>
-          <select id="events-filter-type" style="width: 150px; background: var(--bg-control); border: 1px solid var(--border-control); color: var(--text); padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;"><option value="">All Types</option></select>
-          <input type="date" id="events-filter-date" style="width: 155px; background: var(--bg-control); border: 1px solid var(--border-control); color: var(--text); padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
-          <select id="events-per-page" style="width: 110px; height: 29px; background: var(--bg-control); border: 1px solid var(--border-control); color: var(--text); padding: 6px 10px; border-radius: 4px; font-size: 13px; flex-shrink: 0; box-sizing: border-box;">
-            <option value="10" selected>10 events</option><option value="25">25 events</option><option value="50">50 events</option><option value="100">100 events</option><option value="all">All events</option>
+      <div class="modal-content dialog-wide" role="dialog" aria-modal="true" aria-label="Event Log">
+        <button type="button" class="close" aria-label="Close" id="close-events-modal">&times;</button>
+        <h2>Event Log</h2>
+        <div class="dialog-body">
+          <div class="event-filters">
+            <select id="events-filter-camera" aria-label="Camera"><option value="">All Cameras</option></select>
+            <select id="events-filter-type" aria-label="Event type"><option value="">All Types</option></select>
+            <input type="date" id="events-filter-date" aria-label="Date">
+            <button id="clear-filters-btn" type="button" class="btn">Reset Filters</button>
+            <div class="spacer"></div>
+            <button id="refresh-events-btn" type="button" class="btn">Refresh</button>
+          </div>
+          <div id="events-list"><p class="empty-note">Loading events...</p></div>
+        </div>
+        <div class="dialog-footer">
+          <button id="clear-all-events-btn" type="button" class="btn btn-danger push">Clear All Events</button>
+          <span id="events-count" class="field-note"></span>
+          <select id="events-per-page" aria-label="Events per page">
+            <option value="10">10 per page</option><option value="25" selected>25 per page</option><option value="50">50 per page</option><option value="100">100 per page</option><option value="all">All events</option>
           </select>
-          <div style="flex: 1;"></div>
-          <button id="clear-all-events-btn" type="button" class="btn btn-danger" title="Permanently delete event records (recordings are kept)" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">${iconSvgMarkup('trash-2')} Clear All Events</button>
-          <button id="clear-filters-btn" type="button" class="btn btn-small" title="Reset the filters above; does not delete events" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">Reset Filters</button>
-          <button id="refresh-events-btn" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; box-sizing: border-box;">${iconSvgMarkup('refresh-cw')} Refresh</button>
-        </div>
-        <div id="events-info" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 10px; background: var(--bg-page); border-radius: 4px;">
-          <div id="events-count" style="color: var(--text-6); font-size: 14px;"></div><div id="events-pagination-info" style="color: var(--text-6); font-size: 14px;"></div>
-        </div>
-        <div style="flex: 1; overflow-y: auto; margin-bottom: 15px;"><div id="events-list"><p style="text-align: center; color: var(--text-6);">Loading events...</p></div></div>
-        <div id="events-pagination" style="display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border);">
-          <button id="first-page-btn" class="btn btn-small">${iconSvgMarkup('skip-back')} First</button><button id="prev-page-btn" class="btn btn-small">${iconSvgMarkup('chevron-left')} Previous</button>
-          <span id="page-indicator" style="color: var(--text-6); min-width: 120px; text-align: center;">Page 1 of 1</span>
-          <button id="next-page-btn" class="btn btn-small">Next ${iconSvgMarkup('chevron-right')}</button><button id="last-page-btn" class="btn btn-small">Last ${iconSvgMarkup('skip-forward')}</button>
+          <div id="events-pagination" class="event-pages">
+            <button id="first-page-btn" type="button" class="btn" aria-label="First page">${iconSvgMarkup('skip-back')}</button><button id="prev-page-btn" type="button" class="btn" aria-label="Previous page">${iconSvgMarkup('chevron-left')}</button>
+            <span id="page-indicator">Page 1 of 1</span>
+            <button id="next-page-btn" type="button" class="btn" aria-label="Next page">${iconSvgMarkup('chevron-right')}</button><button id="last-page-btn" type="button" class="btn" aria-label="Last page">${iconSvgMarkup('skip-forward')}</button>
+          </div>
         </div>
       </div>
     </div>`;
@@ -74,7 +76,7 @@ function loadEventsList() {
     allEvents = events || []; window.allEvents = allEvents; populateFilterDropdowns(); applyFilters();
   }).catch(error => {
     console.error('Failed to load events:', error);
-    document.getElementById('events-list').innerHTML = '<p style="text-align: center; color: var(--danger);">Failed to load events</p>';
+    document.getElementById('events-list').innerHTML = '<p class="empty-note">Failed to load events</p>';
   });
 }
 function refreshEventsList() {
@@ -133,9 +135,7 @@ function renderPaginatedEvents() {
   const startIndex = (currentPage - 1) * eventsPerPage;
   const endIndex = Math.min(startIndex + eventsPerPage, totalEvents);
   const countDiv = document.getElementById('events-count');
-  if (countDiv) countDiv.textContent = totalEvents === 0 ? 'No events found' : `Total: ${totalEvents} event${totalEvents !== 1 ? 's' : ''}`;
-  const paginationInfo = document.getElementById('events-pagination-info');
-  if (paginationInfo) paginationInfo.textContent = totalEvents > 0 ? `Showing ${startIndex + 1}-${endIndex} of ${totalEvents}` : '';
+  if (countDiv) countDiv.textContent = totalEvents === 0 ? 'No events' : `${startIndex + 1} to ${endIndex} of ${totalEvents}`;
   renderEventsList(filteredEvents.slice(startIndex, endIndex)); updatePaginationControls(totalPages);
 }
 function updatePaginationControls(totalPages) {
@@ -200,32 +200,32 @@ function renderEventsList(events) {
   if (!listDiv) return;
   listDiv.replaceChildren();
   if (!events || events.length === 0) {
-    listDiv.appendChild(eventTextElement('p', 'No events to display', 'text-align:center;color:var(--text-6);padding:40px 0;')); return;
+    const empty = eventTextElement('p', 'No events to display'); empty.className = 'empty-note';
+    listDiv.appendChild(empty); return;
   }
-  const list = document.createElement('div'); list.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
+  const table = document.createElement('table'); table.className = 'data-table event-table';
+  const head = document.createElement('thead'), headRow = document.createElement('tr'), rows = document.createElement('tbody');
+  ['Event', 'Camera', 'Time', 'Length', ''].forEach(text => headRow.appendChild(eventTextElement('th', text)));
+  head.appendChild(headRow); table.appendChild(head); table.appendChild(rows);
+  const cell = (row, content, className = '') => {
+    const td = document.createElement('td'); td.className = className;
+    if (typeof content === 'string') td.textContent = content; else td.appendChild(content);
+    row.appendChild(td);
+  };
   events.forEach(event => {
+    const cameraName = String(event.camera_name ?? ''), startTimeStr = String(event.start_time ?? '');
+    const row = document.createElement('tr');
+    const type = eventIconLine('div', eventIconName(event.label), event.label || 'Event'); type.className = 'event-type';
+    cell(row, type); cell(row, cameraName);
     const startTime = new Date(event.start_time);
-    const cameraName = String(event.camera_name ?? ''); const startTimeStr = String(event.start_time ?? '');
-    const item = document.createElement('div'); item.className = 'event-item';
-    item.style.cssText = 'background:var(--bg-surface);padding:15px;border-radius:6px;border-left:4px solid var(--accent);transition:transform 0.2s,box-shadow 0.2s;';
-    const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:space-between;align-items:start;gap:15px;';
-    const details = document.createElement('div'); details.style.flex = '1';
-    const heading = document.createElement('div'); heading.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:8px;';
-    const marker = document.createElement('div'); marker.style.cssText = 'font-size:20px;line-height:1;'; marker.appendChild(iconElement(eventIconName(event.label), 'icon-lg')); heading.appendChild(marker);
-    heading.appendChild(eventTextElement('div', event.label || 'Event', 'font-size:16px;font-weight:bold;color:var(--accent);'));
-    heading.appendChild(eventTextElement('div', event.id, 'font-size:11px;color:var(--text-8);background:var(--bg-page);padding:3px 8px;border-radius:3px;'));
-    details.appendChild(heading);
-    const camera = eventIconLine('div', 'video', 'Camera: ', 'font-size:14px;color:var(--text-2);margin-bottom:3px;');
-    camera.appendChild(eventTextElement('strong', cameraName)); details.appendChild(camera);
-    details.appendChild(eventIconLine('div', 'clock', `${startTime.toLocaleDateString()} at ${startTime.toLocaleTimeString()}`, 'font-size:13px;color:var(--text-6);'));
-    details.appendChild(eventIconLine('div', 'timer', `Duration: ${event.duration_seconds || event.duration || 0} seconds`, 'font-size:13px;color:var(--text-6);margin-top:3px;'));
-    const actions = document.createElement('div'); actions.style.flexShrink = '0';
-    const button = eventIconLine('button', 'monitor-play', 'View Recording', 'white-space:nowrap;');
+    cell(row, Number.isFinite(startTime.getTime()) ? startTime.toLocaleString() : 'Unknown time', 'number');
+    cell(row, `${event.duration_seconds || event.duration || 0} s`, 'number');
+    const button = eventIconLine('button', 'monitor-play', 'View');
     button.type = 'button'; button.className = 'btn btn-small';
     button.addEventListener('click', () => seekToEvent(cameraName, startTimeStr));
-    actions.appendChild(button); row.appendChild(details); row.appendChild(actions); item.appendChild(row); list.appendChild(item);
+    cell(row, button, 'event-action'); rows.appendChild(row);
   });
-  listDiv.appendChild(list);
+  listDiv.appendChild(table);
 }
 function seekToEvent(cameraName, startTimeStr) {
   return navigateToEvent(cameraName, startTimeStr);

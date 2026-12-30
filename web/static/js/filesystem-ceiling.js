@@ -1,5 +1,5 @@
 // Filesystem usage ceiling row for the Cameras dialog (issue #14, CP3).
-// Adds a section to the camera settings modal without changing modals.js.
+// Adds its field to the Storage part of the Cameras dialog.
 (function () {
     'use strict';
 
@@ -36,13 +36,13 @@
         const used = data.filesystem_used_percent === null
             ? 'unknown'
             : data.filesystem_used_percent.toFixed(1) + '%';
-        text.textContent = 'Filesystem used: ' + used + '.';
+        text.textContent = 'Now ' + used;
         if (syncInput) input.value = String(data.max_filesystem_used_percent);
     }
 
     function showUnavailable() {
         const text = document.getElementById('filesystem-usage-text');
-        if (text) text.textContent = 'Filesystem usage could not be loaded.';
+        if (text) text.textContent = 'Disk usage could not be loaded.';
     }
 
     function readJson(response) {
@@ -97,59 +97,25 @@
             });
     }
 
-    // Order: heading, then one line (ceiling input, Set Ceiling button, the used percentage), then the note.
-    function buildSection() {
-        const section = document.createElement('div');
-        section.className = 'config-subsection';
-        section.id = SECTION_ID;
-
-        const heading = document.createElement('h3');
-        heading.textContent = 'Filesystem Usage';
-
-        const row = document.createElement('div');
-        row.style.cssText = 'display: flex; align-items: center; gap: 10px; flex-wrap: wrap;';
-
-        const label = document.createElement('label');
-        label.htmlFor = 'filesystem-ceiling-input';
-        label.style.cssText = 'margin: 0; white-space: nowrap;';
-        label.textContent = 'Maximum filesystem used (%):';
-
-        const input = document.createElement('input');
-        input.type = 'number';
-        input.id = 'filesystem-ceiling-input';
-        input.min = String(MIN_PERCENT);
-        input.max = String(MAX_PERCENT);
-        input.step = '1';
-        input.value = '80';
-        input.style.width = '80px';
-
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.id = 'filesystem-ceiling-button';
-        button.className = 'btn';
-        button.textContent = 'Set Ceiling';
-        button.addEventListener('click', saveCeiling);
-
-        const usage = document.createElement('span');
+    function buildField() {
+        const input = uiInput('number', { min: String(MIN_PERCENT), max: String(MAX_PERCENT), step: '1', value: '80' });
+        const field = uiField('filesystem-ceiling-input', 'Delete the oldest recordings when the disk is fuller than', input, {
+            unit: '%',
+            hint: 'This covers the whole disk that holds the recordings, including files that are not from SimpleNVR.'
+        });
+        field.id = SECTION_ID;
+        const usage = uiNode('span', 'Checking disk usage...', 'field-note');
         usage.id = 'filesystem-usage-text';
-        usage.style.cssText = 'margin-left: 8px; white-space: nowrap;';
-        usage.textContent = 'Checking filesystem usage...';
-
-        const note = document.createElement('p');
-        note.style.cssText = 'margin: 8px 0 0 0; color: var(--text-2);';
-        note.textContent = 'This percentage covers the whole recordings filesystem, including data that is not SimpleNVR media.';
-
-        row.append(label, input, button, usage);
-        section.append(heading, row, note);
-        return section;
+        input.parentNode.appendChild(uiButton('filesystem-ceiling-button', 'Set', 'btn', saveCeiling));
+        input.parentNode.appendChild(usage);
+        return field;
     }
 
     function ensureSection() {
         if (document.getElementById(SECTION_ID)) return true;
-        const list = document.getElementById('modal-camera-list');
-        const anchor = list && list.closest('.config-subsection');
-        if (!anchor || !anchor.parentNode) return false;
-        anchor.parentNode.insertBefore(buildSection(), anchor);
+        const storage = document.getElementById('camera-storage');
+        if (!storage) return false;
+        storage.appendChild(buildField());
         return true;
     }
 

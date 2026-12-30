@@ -7,6 +7,7 @@ const root = path.join(__dirname, '..', '..');
 const script = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'retention-days.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'web', 'templates', 'index.html'), 'utf8');
 const cameraTemplate = fs.readFileSync(path.join(root, 'web', 'templates', 'cameras.html'), 'utf8');
+const modals = fs.readFileSync(path.join(root, 'web', 'static', 'js', 'modals.js'), 'utf8');
 const HTML = '<div class="camera-box">Updated</div>';
 const INVALID = 'Please enter a whole number of days from 0 to 365 (0 = no age limit)';
 
@@ -23,9 +24,8 @@ function makeEnv(respond, inputs, modalInputs) {
     }
   };
   const requests = [], successes = [], errors = [], heights = [];
-  let baseCalls = 0;
+  const listeners = {};
   const window = {
-    openCameraSettings() { baseCalls++; },
     showSuccess(message) { successes.push(message); },
     showError(message) { errors.push(message); },
     updateSectionHeight(id) { heights.push(id); }
@@ -33,11 +33,11 @@ function makeEnv(respond, inputs, modalInputs) {
   const context = vm.createContext({
     console: {error() {}, warn() {}, log() {}},
     window,
-    document: {getElementById: id => elements[id] || null},
+    document: {getElementById: id => elements[id] || null, addEventListener(type, fn) { listeners[type] = fn; }},
     fetch(url, options) { requests.push({url, options}); return respond(); }
   });
   vm.runInContext(script, context, {filename: 'retention-days.js'});
-  return {elements, window, requests, successes, errors, heights, baseCalls: () => baseCalls};
+  return {elements, window, requests, successes, errors, heights, listeners};
 }
 
 const okResponse = () => Promise.resolve({ok: true, status: 200, text: () => Promise.resolve(HTML)});
@@ -123,14 +123,27 @@ async function perCameraReadsTheSettingsListCopy() {
   assert.deepEqual(refused.errors, [INVALID]);
 }
 
-function openingSettingsAllowsZero() {
-  const env = makeEnv(okResponse, {'modal-retention-all': '7'});
-  env.elements['modal-retention-all'].min = '1';
-  env.window.openCameraSettings();
-  assert.equal(env.baseCalls(), 1, 'the original openCameraSettings must still run');
-  assert.equal(env.elements['modal-retention-all'].min, '0');
-  assert.equal(env.elements['modal-retention-all'].max, '365');
-  assert.equal(env.elements['modal-retention-all'].title, '0 = no age limit');
+function bulkInputAllowsZeroAndSaysWhatItMeans() {
+  assert.match(modals, /id="modal-retention-all" min="0" max="365"/);
+  assert.match(modals, /0 = no age limit/);
+}
+
+function saveShowsOnlyForAChangedNumber() {
+  const env = makeEnv(okResponse, {});
+  let clicks = 0;
+  const classes = new Set();
+  const editor = {
+    classList: {toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); }, contains: name => classes.has(name)},
+    querySelector: selector => selector === '.btn-update' ? {click() { clicks++; }} : null
+  };
+  const target = {value: '7', defaultValue: '7', matches: selector => selector === 'input', closest: selector => selector === '.camera-retention' ? editor : null};
+  const enter = () => env.listeners.keydown({key: 'Enter', target});
+  enter(); assert.equal(clicks, 0, 'Enter does nothing while the number is the saved one');
+  target.value = '3'; env.listeners.input({target}); assert.ok(classes.has('changed'));
+  assert.equal(env.requests.length, 0, 'a changed number is never saved by itself');
+  enter(); assert.equal(clicks, 1, 'Enter saves');
+  target.value = '7'; env.listeners.input({target}); assert.ok(!classes.has('changed'));
+  env.listeners.input({target: {}}); env.listeners.input({target: {matches: () => false, closest: () => null}});
 }
 
 function scriptLoadsOnceAfterCamerasAndModals() {
@@ -153,7 +166,8 @@ const tests = [
   ['a missing input is never sent', missingInputIsNeverSent],
   ['failures never announce success', failuresNeverAnnounceSuccess],
   ['per-camera update reads the settings dialog input, not the hidden duplicate', perCameraReadsTheSettingsListCopy],
-  ['opening settings allows 0 in the bulk input', openingSettingsAllowsZero],
+  ['the bulk input allows 0 and explains it', bulkInputAllowsZeroAndSaysWhatItMeans],
+  ['Save shows only for a changed number, and Enter saves it', saveShowsOnlyForAChangedNumber],
   ['script loads once, after cameras.js and modals.js', scriptLoadsOnceAfterCamerasAndModals],
   ['camera list input allows 0 and explains it', cameraListInputAllowsZero]
 ];

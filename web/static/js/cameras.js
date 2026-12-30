@@ -58,9 +58,6 @@ function setCameraLists(html) {
     if (typeof updateSectionHeight === 'function') {
         updateSectionHeight('cameras-content');
     }
-    if (modalList && typeof initializeDragAndDrop === 'function') {
-        initializeDragAndDrop();
-    }
 }
 
 // Setup form handlers
@@ -138,44 +135,6 @@ function setupDeleteCamerasModal() {
     if (modal) modal.onclick = e => { if (e.target === modal) closeDeleteAllCamerasModal(); };
 }
 
-function updateRetention(cameraId) {
-    const input = document.getElementById('retention-' + cameraId);
-    const days = parseInt(input.value);
-    
-    if (isNaN(days) || days < 1) {
-        showError('Please enter a valid number of days (minimum 1)');
-        return;
-    }
-    
-    fetch('/api/cameras/update-retention', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            id: cameraId,
-            retention_days: days
-        })
-    })
-    .then(response => {
-        if (!response.ok) throw new Error('Failed to update retention');
-        return response.text();
-    })
-    .then(html => {
-        document.getElementById('camera-list').innerHTML = html;
-        const modalList = document.getElementById('modal-camera-list');
-        if (modalList) {
-            modalList.innerHTML = html;
-        }
-        if (typeof updateSectionHeight === 'function') {
-            updateSectionHeight('cameras-content');
-        }
-        showSuccess('Retention period updated');
-    })
-    .catch(error => {
-        console.error('Error updating retention:', error);
-        showError('Failed to update retention period: ' + error.message);
-    });
-}
-
 // Start and Stop answer only when the recorder has actually started or stopped, which can take
 // several seconds. The button shows that until then. The map survives a redraw of the list, and
 // camera-list-refresh.js leaves the list alone while it is not empty.
@@ -245,41 +204,6 @@ function stopRecording(cameraId) {
     requestRecordingControl(cameraId, 'stop', 'Stopping...', 'Recording stopped');
 }
 
-function setAllRetention() {
-    const input = document.getElementById('retention-all');
-    const days = parseInt(input.value);
-    
-    if (isNaN(days) || days < 1) {
-        showError('Please enter a valid number of days (minimum 1)');
-        return;
-    }
-    
-    fetch('/api/cameras/update-retention-all', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ retention_days: days })
-    })
-    .then(response => {
-        if (!response.ok) throw new Error('Failed to update retention');
-        return response.text();
-    })
-    .then(html => {
-        document.getElementById('camera-list').innerHTML = html;
-        const modalList = document.getElementById('modal-camera-list');
-        if (modalList) {
-            modalList.innerHTML = html;
-        }
-        if (typeof updateSectionHeight === 'function') {
-            updateSectionHeight('cameras-content');
-        }
-        showSuccess('Retention period updated for all cameras');
-    })
-    .catch(error => {
-        console.error('Error updating retention for all cameras:', error);
-        showError('Failed to update retention for all cameras: ' + error.message);
-    });
-}
-
 // Sends a removal and shows the camera list afterwards, also when the removal failed: some
 // cameras may be gone by then. The bar at the top (operations.js) reports the outcome.
 async function requestCameraRemoval(url, body) {
@@ -319,12 +243,7 @@ async function reloadCameraLists() {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const html = await response.text();
         if (!html.trim() || /<(?:!doctype|html|head|body)\b/i.test(html)) throw new Error('Expected a camera-list fragment');
-        for (const id of ['camera-list', 'modal-camera-list']) {
-            const list = document.getElementById(id);
-            if (list) list.innerHTML = html;
-        }
-        if (typeof initializeDragAndDrop === 'function') initializeDragAndDrop();
-        if (typeof updateSectionHeight === 'function') updateSectionHeight('cameras-content');
+        setCameraLists(html);
         if (typeof loadTimelineCameras === 'function') await loadTimelineCameras();
     } catch (error) {
         console.error('Camera list refresh failed:', error);
@@ -332,30 +251,29 @@ async function reloadCameraLists() {
     }
 }
 
-function removeCamera(cameraId) {
-    const button = event.target;
-    
-    if (removeConfirmTimers[cameraId]) {
-        clearTimeout(removeConfirmTimers[cameraId]);
-        delete removeConfirmTimers[cameraId];
-        button.textContent = 'Remove';
+// Two clicks for actions that delete something. The second click must come within three seconds.
+function confirmByButton(button, key, label, run) {
+    const reset = () => {
+        clearTimeout(removeConfirmTimers[key]);
+        delete removeConfirmTimers[key];
+        button.textContent = label;
         button.classList.remove('confirm');
-        
-        requestCameraRemoval('/api/cameras/delete', { id: cameraId });
-    } else {
-        button.textContent = 'Click Again to Confirm';
-        button.classList.add('confirm');
-        removeConfirmTimers[cameraId] = setTimeout(() => {
-            button.textContent = 'Remove';
-            button.classList.remove('confirm');
-            delete removeConfirmTimers[cameraId];
-        }, 3000);
-    }
+    };
+    if (removeConfirmTimers[key]) { reset(); run(); return; }
+    button.textContent = 'Click Again to Confirm';
+    button.classList.add('confirm');
+    removeConfirmTimers[key] = setTimeout(reset, 3000);
 }
 
+function removeCamera(cameraId) {
+    confirmByButton(event.target, cameraId, 'Remove', () => requestCameraRemoval('/api/cameras/delete', { id: cameraId }));
+}
 
-// Clear events for a specific camera
 function clearCameraEvents(cameraName) {
+    confirmByButton(event.target, 'events:' + cameraName, 'Clear Events', () => requestCameraEventsClear(cameraName));
+}
+
+function requestCameraEventsClear(cameraName) {
     fetch('/api/events/clear-camera', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -594,95 +512,44 @@ document.addEventListener('visibilitychange', () => {
     if (document.hidden && orphanedCleanupConfirmed) resetOrphanCleanupConfirmation();
 });
 
-// Initialize drag and drop for camera reordering
-function initializeDragAndDrop() {
-    const container = document.getElementById('modal-camera-list') || document.getElementById('camera-list');
-    if (!container) return;
-
-    const dragHandles = container.querySelectorAll('.drag-handle[draggable="true"]');
-    if (dragHandles.length === 0) return;
-
-    dragHandles.forEach(handle => {
-        handle.addEventListener('dragstart', handleDragStart);
-        handle.addEventListener('dragend', handleDragEnd);
-        
-        const box = handle.closest('.camera-box');
-        if (box) {
-            box.addEventListener('dragover', handleDragOver);
-            box.addEventListener('dragleave', handleDragLeave);
-            box.addEventListener('drop', handleDrop);
-        }
-    });
+// Drag a camera by its handle to change the order. The list is redrawn often, so the page listens, not the rows.
+let draggedCamera = null;
+function cameraDropTarget(e) {
+    const row = draggedCamera && e.target.closest?.('.camera-box');
+    return row && row !== draggedCamera && row.parentNode === draggedCamera.parentNode ? row : null;
 }
-
-function handleDragStart(e) {
-    const draggedBox = e.target.closest('.camera-box');
-    if (!draggedBox) return;
-    
-    draggedBox.classList.add('dragging');
+function clearCameraDropMark() {
+    document.querySelectorAll('.camera-box.drag-over').forEach(row => row.classList.remove('drag-over'));
+}
+document.addEventListener('dragstart', e => {
+    draggedCamera = e.target.closest?.('.drag-handle') ? e.target.closest('.camera-box') : null;
+    if (!draggedCamera) return;
+    draggedCamera.classList.add('dragging');
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/html', draggedBox.innerHTML);
-}
-
-function handleDragEnd(e) {
-    const draggedBox = e.target.closest('.camera-box');
-    if (!draggedBox) return;
-    
-    draggedBox.classList.remove('dragging');
-    
-    const container = document.getElementById('modal-camera-list') || document.getElementById('camera-list');
-    const allBoxes = container.querySelectorAll('.camera-box');
-    allBoxes.forEach(box => {
-        box.classList.remove('drag-over');
-    });
-}
-
-function handleDragOver(e) {
-    if (e.preventDefault) {
-        e.preventDefault();
-    }
+    e.dataTransfer.setData('text/plain', draggedCamera.dataset.cameraId); // Firefox starts no drag without data
+});
+document.addEventListener('dragover', e => {
+    if (!draggedCamera) return;
+    clearCameraDropMark();
+    const row = cameraDropTarget(e);
+    if (!row) return;
+    e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    
-    const targetBox = e.currentTarget;
-    targetBox.classList.add('drag-over');
-    
-    return false;
-}
-
-function handleDragLeave(e) {
-    // Only remove highlight if we're actually leaving the box
-    // (not entering a child element)
-    const relatedTarget = e.relatedTarget;
-    if (!relatedTarget || !e.currentTarget.contains(relatedTarget)) {
-        e.currentTarget.classList.remove('drag-over');
-    }
-}
-
-function handleDrop(e) {
-    if (e.stopPropagation) {
-        e.stopPropagation();
-    }
-    
-    const container = document.getElementById('modal-camera-list') || document.getElementById('camera-list');
-    const draggingBox = container.querySelector('.dragging');
-    const targetBox = e.currentTarget;
-    
-    if (draggingBox && targetBox && draggingBox !== targetBox) {
-        const allBoxes = Array.from(container.querySelectorAll('.camera-box'));
-        const draggingIndex = allBoxes.indexOf(draggingBox);
-        const targetIndex = allBoxes.indexOf(targetBox);
-        
-        if (draggingIndex < targetIndex) {
-            targetBox.parentNode.insertBefore(draggingBox, targetBox.nextSibling);
-        } else {
-            targetBox.parentNode.insertBefore(draggingBox, targetBox);
-        }
-        
-        saveNewOrder();
-    }
-    
-    return false;
-}
+    row.classList.add('drag-over');
+});
+document.addEventListener('drop', e => {
+    const row = cameraDropTarget(e);
+    if (!row) return;
+    e.preventDefault();
+    const down = draggedCamera.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING;
+    row.parentNode.insertBefore(draggedCamera, down ? row.nextSibling : row);
+    saveNewOrder();
+});
+document.addEventListener('dragend', () => {
+    draggedCamera?.classList.remove('dragging');
+    draggedCamera = null;
+    clearCameraDropMark();
+});
 
 function saveNewOrder() {
     const container = document.getElementById('modal-camera-list') || document.getElementById('camera-list');
@@ -704,17 +571,7 @@ function saveNewOrder() {
     })
     .then(response => response.text())
     .then(html => {
-        const mainList = document.getElementById('camera-list');
-        if (mainList) {
-            mainList.innerHTML = html;
-        }
-        const modalList = document.getElementById('modal-camera-list');
-        if (modalList) {
-            modalList.innerHTML = html;
-        }
-        setTimeout(() => {
-            initializeDragAndDrop();
-        }, 50);
+        setCameraLists(html);
         if (typeof loadTimelineCameras === 'function') {
             loadTimelineCameras();
         }

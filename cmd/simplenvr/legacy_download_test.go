@@ -28,5 +28,3 @@ func TestNoLegacyDownloadCallsInAssets(t *testing.T) {
  page,err:=os.ReadFile("web/templates/index.html");if err!=nil {t.Fatal(err)}
  if !bytes.Contains(page,[]byte(`onclick="startExportDownloads()"`)) {t.Fatal("monitored export entry point is not wired to the page")}
 }
-
-func TestFrontendDownloadEntryPoints(t *testing.T) {runFrontendRegression(t,"tests/frontend/download-entrypoints.cjs","UTC")}

@@ -32,7 +32,7 @@ if (process.env.TZ === 'America/Chicago') {
   assert.equal(g.label(Date.parse('2026-03-08T01:30:00-06:00')),'01:30 UTC-06:00');
   assert.equal(g.label(Date.parse('2026-03-08T03:30:00-05:00')),'03:30 UTC-05:00');
 }
-for (const args of [[0,0],[1,0],[NaN,1],[0,27*3600000],[0,1,0],[0,1,25],[0,1,NaN],[0,1,1,NaN]]) assert.throws(()=>g.view(...args),RangeError);
+for (const args of [[0,0],[1,0],[NaN,1],[0,27*3600000],[0,1,0],[0,1,g.MAX_ZOOM+1],[0,1,NaN],[0,1,1,NaN]]) assert.throws(()=>g.view(...args),RangeError);
 assert.throws(()=>g.timeAt(NaN,g.view(0,1)),RangeError);
 assert.throws(()=>g.label(NaN),RangeError);
 console.log('Timeline geometry passed in '+process.env.TZ);

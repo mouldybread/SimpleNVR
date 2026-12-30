@@ -243,8 +243,8 @@ async def exports(page, context, p, args, report):
     assert await page.evaluate("exportUiBatch.jobs[0].serverId !== null")
     covered = await page.evaluate("() => {const j=exportUiBatch.jobs[0];return !!j.saved && Date.parse(j.saved.start)<=Date.parse(j.start) && Date.parse(j.saved.end)>=Date.parse(j.end) && Date.parse(j.saved.start)>=Date.parse(j.start)-30000 && Date.parse(j.saved.end)<=Date.parse(j.end)+30000;}")
     assert covered, body
-    assert "Saved range" in await page.locator(".export-job").inner_text()
-    await page.get_by_role("button", name="Release prepared file / continue", exact=True).click()
+    assert "saved " in await page.locator(".export-job").inner_text()
+    await page.locator(".export-job").get_by_role("button", name="Remove", exact=True).click()
     await page.wait_for_function("!exportUiBatch.running")
     checks.append("real-copy-range-extension-saved-range-and-release")
 
@@ -260,14 +260,14 @@ async def exports(page, context, p, args, report):
 
     await prepare_ui(page, start, end, "accurate")
     await page.wait_for_selector('.export-job[data-state="ready"]', timeout=90000)
-    assert "re-encoded" in await page.locator(".export-job").inner_text()
+    assert "Accurate" in await page.locator(".export-job").inner_text()
     url = await page.evaluate("exportUiBatch.jobs[0].url")
     assert url.startswith("/api/exports/download?id=") and not url.startswith("blob:")
     response = await request.get(args.origin + url)
     assert response.status == 200
     received_hash = hashlib.sha256(await response.body()).hexdigest()
     async with page.expect_download() as pending:
-        await page.get_by_role("button", name="Download prepared video", exact=True).click()
+        await page.locator(".export-job").get_by_role("button", name="Download", exact=True).click()
     download = await pending.value
     assert await download.failure() is None
     saved = args.evidence / "browser-saved-trim.mp4"
@@ -275,8 +275,8 @@ async def exports(page, context, p, args, report):
     assert hashlib.sha256(saved.read_bytes()).hexdigest() == received_hash
     span = duration(await asyncio.to_thread(media_metadata, saved))
     assert abs(span - 15) < 0.3, span
-    assert "not verified" in await page.locator(".export-job").inner_text()
-    await page.get_by_role("button", name="Release prepared file / continue", exact=True).click()
+    assert "Download started" in await page.locator(".export-job").inner_text()
+    await page.locator(".export-job").get_by_role("button", name="Remove", exact=True).click()
     await page.wait_for_function("!exportUiBatch.running && exportUiBatch.jobs[0].url === null")
     assert (await request.get(args.origin + url)).status == 404
     await wait_pids(args.container, False)
@@ -294,6 +294,12 @@ async def export_queue_panel(page, context, args, report):
     await page.wait_for_selector('.export-job[data-state="ready"]', timeout=90000)
     job_id = await page.evaluate("exportUiBatch.jobs[0].serverId")
     assert job_id and len(job_id) == 64, job_id
+    # This page shows its own job once, in the live rows; the list below holds only the earlier, canceled ones.
+    assert await page.locator(f'#export-queue-list .export-queue-item[data-job-id="{job_id}"]').count() == 0
+    # A reloaded page knows the job from the server's list.
+    await page.reload(wait_until="load")
+    await application_ready(page, args.origin)
+    await page.locator("#download-btn").click()
     await page.locator("#export-refresh-btn").click()
     item = page.locator(f'#export-queue-list .export-queue-item[data-job-id="{job_id}"]')
     await item.wait_for(timeout=30000)
@@ -319,8 +325,7 @@ async def export_queue_panel(page, context, args, report):
     assert (await request.get(args.origin + "/api/exports/download?id=" + job_id)).status == 404
     listing = await (await request.get(args.origin + "/api/exports/list")).json()
     assert listing["jobs"] == [], listing
-    assert "Clear all" in await page.locator(".export-job").inner_text()
-    await page.wait_for_function("!exportUiBatch.running")
+    assert await page.locator(".export-job, .export-queue-item").count() == 0
     checks.append("real-clear-all-removes-session-jobs-and-downloads")
 
 
