@@ -66,6 +66,7 @@ function harness() {
       readyState: 'complete',
       get visibilityState() { return page.visibility; },
       addEventListener(name, fn) { listeners[name] = fn; },
+      getElementById: () => null,
       createElement(tag) { assert.equal(tag, 'video'); const video = new FakeVideo(page); created.push(video); return video; }
     },
     setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
@@ -416,6 +417,38 @@ async function main() {
     await settleN(4);
     assert.equal(h.created[0].parentElement, null);
     assert.equal(h.run('videoPlayers[0] === __video'), true);
+  }
+
+  // The muxer closes the file right after the swap, so the server no longer has the snapshot and the new element fails before
+  // the page has seen it playing. Playback continues in the published recording from the same position, without a message.
+  for (const seen of ['error first', 'closing first', 'not closed', 'paused']) {
+    const h = harness(), errors = [];
+    h.context.playbackError = message => errors.push(message);
+    h.page.states.a = () => reply(200, open('id_open1', 50));
+    await h.poll();
+    const old = h.watch(new FakeVideo(h.page));
+    h.suppressPolling();
+    await adopt(h); old._time = 98;
+    h.page.states.a = () => reply(200, open('id_open1', 60));
+    h.context.openRecTick();
+    await settleN(8);
+    const video = h.created[0];
+    assert.equal(h.run('videoPlayers[0]') === video && video !== old, true, 'swapped');
+    const at = Date.parse(STARTED) + video.currentTime * 1000;
+    if (seen !== 'not closed') h.page.states.a = () => reply(200, open('id_open2', 1, { started_at: '2026-11-10T12:02:00.000Z' }));
+    if (seen === 'closing first') await h.poll();
+    if (seen === 'paused') h.run('isPlaying = false');
+    video.emit('error');
+    if (seen === 'paused') { assert.equal(errors.length, 1, 'nothing to continue: the message is shown at once'); continue; }
+    assert.deepEqual(errors, [], seen + ': no message yet');
+    assert.equal(h.run('isPlaying'), true, seen + ': the viewer still wants to play');
+    if (seen !== 'closing first') await h.poll();
+    [...h.timers.values()].filter(timer => timer.delay === 3000).forEach(timer => timer.fn());
+    if (seen === 'not closed') { assert.equal(errors.length, 1, 'a real failure is still reported'); assert.equal(h.run('isPlaying'), false); continue; }
+    assert.deepEqual(errors, [], seen + ': no message');
+    h.run(`timelineSegments.push({camera_id:"a",camera_name:"Front",start_time:"${STARTED}",end_time:"2026-11-10T12:02:00.000Z",file_path:"/recordings/a/20261110/x.mp4",size:1})`);
+    h.context.openRecTick();
+    assert.deepEqual(h.seeks, [at], seen + ': continues in the published recording');
   }
 
   // No swap when playback is paused, or when the snapshot is not close to its end.
