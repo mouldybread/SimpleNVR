@@ -4,11 +4,12 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'web/static/js/logo.js'), 'utf8');
-const SIZE = 330, NEON = ['#22d3ee', '#c06bff', '#ff4fd8', '#39ff9c'];
+const LARGE = 330, SMALL = 66, NEON = ['#22d3ee', '#c06bff', '#ff4fd8', '#39ff9c'];
 
-function load(reduced) {
+// The script runs as a function with its own page objects: in a vm context every use of Math is slow, and this test draws
+// many frames. Only the check for colour steps needs the large size of the sign-in page.
+function load(reduced, SIZE = SMALL) {
   const listeners = {}, t = { listeners, now: 1000, draws: 0, timer: null, colours: [...NEON] };
   const canvas = {
     offsetWidth: SIZE,
@@ -23,12 +24,14 @@ function load(reduced) {
     getBoundingClientRect: () => ({ left: 100, top: 50, width: 135, height: 135 }),
   };
   t.document = { hidden: false, querySelectorAll: () => [logo] };
-  const maths = Object.create(Math, { random: { value: () => 0.31 } });
-  vm.runInNewContext(source, {
-    document: t.document, window: { devicePixelRatio: 1 }, matchMedia: () => ({ matches: reduced }), performance: { now: () => t.now }, Math: maths,
+  const page = {
+    document: t.document, window: { devicePixelRatio: 1 }, matchMedia: () => ({ matches: reduced }), performance: { now: () => t.now },
     getComputedStyle: () => ({ getPropertyValue: name => ' ' + t.colours[name.slice(-1) - 1] }),
     clearTimeout() { t.timer = null; }, setTimeout: (run, ms) => { t.timer = { run, ms }; },
-  });
+  };
+  const random = Math.random;
+  Math.random = () => 0.31; // read once, when the script starts
+  try { new Function(...Object.keys(page), source)(...Object.values(page)); } finally { Math.random = random; }
   t.run = (times = 1) => { while (times--) { t.now += t.timer.ms; t.timer.run(); } };
   // Light added to the page on one side.
   t.side = (x, y) => {
@@ -55,7 +58,7 @@ for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
   t.run(30);
   assert.ok(t.side(x, y) > 1.6 * t.side(-x, -y), `brighter towards ${x}, ${y}`);
   assert.equal(t.timer.ms, 100, 'slow again once it has settled');
-  assert.ok(t.pixel(SIZE / 2, SIZE / 2)[3] < 90, 'the middle stays dark: the glow has not moved there');
+  assert.ok(t.pixel(SMALL / 2, SMALL / 2)[3] < 90, 'the middle stays dark: the glow has not moved there');
   t.listeners.pointerleave();
   t.run(40);
   const ratio = t.side(x, y) / t.side(-x, -y);
@@ -64,17 +67,17 @@ for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
 
 // No colour steps: where the fade is slowest, neighbouring points differ instead of forming flat bands (up to 70 points wide
 // when the browser made the fade).
-t = load(false);
+t = load(false, LARGE);
 let longest = 0;
-for (let row = 60; row < SIZE - 60; row++) {
+for (let row = 60; row < LARGE - 60; row++) {
   let run = 1;
-  for (let column = 1; column < SIZE; column++) {
+  for (let column = 1; column < LARGE; column++) {
     const here = t.pixel(column, row), before = t.pixel(column - 1, row);
     if (here[3] > 1 && here[3] < 200 && here.join() === before.join()) longest = Math.max(longest, ++run); else run = 1;
   }
 }
 assert.ok(longest <= 10, `flat run of ${longest} points`);
-for (const at of [0, 4 * SIZE - 4, 4 * SIZE * (SIZE - 1)]) assert.equal(t.data[at + 3], 0, 'nothing at the corners, so no visible edge');
+for (const at of [0, 4 * LARGE - 4, 4 * LARGE * (LARGE - 1)]) assert.equal(t.data[at + 3], 0, 'nothing at the corners, so no visible edge');
 
 let draws = t.draws;
 t.document.hidden = true;
