@@ -53,7 +53,7 @@ const themedLoginHTML = `<!doctype html>
 </head>
 <body>
 <main>
-<h1><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></span>SimpleNVR</h1>
+<h1><span class="logo" aria-hidden="true"><canvas></canvas><b></b></span>SimpleNVR</h1>
 <section class="login-card" aria-labelledby="login-title">
 <h2 id="login-title">Sign in</h2>
 <form method="post" action="/auth/login">
