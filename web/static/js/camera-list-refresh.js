@@ -16,7 +16,7 @@ function cameraListBusy(list) {
     if (document.hidden || document.visibilityState === 'hidden') return true;
     if (typeof recordingControlPending !== 'undefined' && recordingControlPending.size) return true;
     const active = document.activeElement;
-    if (active && list.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName || '')) return true;
+    if (active && list.contains(active) && active.type !== 'checkbox' && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName || '')) return true;
     if (list.querySelector('.confirm, :active, .dragging, .drag-over, .changed, details[open]')) return true;
     if (typeof window !== 'undefined' && window && typeof window.getSelection === 'function') {
         const selection = window.getSelection();

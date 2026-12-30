@@ -210,7 +210,7 @@ input.switch:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Cameras */
 .camera-table { table-layout: fixed; }
 
-.camera-table .col-drag { width: 32px; }
+.camera-table .col-drag { width: 56px; }
 
 .camera-table .col-status { width: 168px; }
 
@@ -238,7 +238,9 @@ input.switch:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Dragging changes the saved order, so it is only possible while that order is shown. */
 .camera-table:not(.sorted) .col-drag button, .camera-table.sorted .drag-handle { visibility: hidden; }
 
-.camera-table td:first-child { padding: 0 0 0 4px; }
+.camera-table td:first-child { padding: 0 0 0 4px; white-space: nowrap; }
+
+.camera-select, #bulk-all { width: 16px; height: 16px; margin: 0 4px 0 0; vertical-align: middle; accent-color: var(--accent); }
 
 .drag-handle { display: inline-block; vertical-align: middle; padding: 8px 4px; cursor: move; user-select: none; }
 
@@ -266,9 +268,36 @@ input.switch:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .status-failed { color: var(--danger-text); }
 
-.btn-mode { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; font-size: 13px; white-space: nowrap; }
+/* Changing several cameras: the bar above the table. Its height is fixed, so the table does not move when a camera is selected. */
+.camera-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: 34px; margin-bottom: 8px; padding-left: 4px; }
+
+/* With a selection it stays in view while the list scrolls. */
+.camera-bulk:has(.bulk-actions:not([hidden])) { position: sticky; top: 0; z-index: 7; padding-block: 6px; margin-block: -6px 2px; background: var(--bg-surface); box-shadow: 0 -16px var(--bg-surface), 0 1px var(--border-subtle); }
+
+.camera-bulk[hidden], .bulk-actions[hidden] { display: none; }
+
+.camera-bulk > label { display: inline-flex; align-items: center; gap: 6px; min-width: 96px; cursor: pointer; }
+
+.bulk-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.bulk-actions > .btn { padding: 5px 10px; font-size: 13px; }
+
+/* Recording mode: a menu in each row and in the bar above the table */
+.mode-menu { position: relative; display: inline-block; }
+
+.mode-menu > .btn-mode { align-items: center; gap: 6px; padding: 5px 9px; background: var(--bg-control); border-color: var(--border-control); font-size: 13px; white-space: nowrap; }
+
+.mode-menu > .btn-mode:hover { background: var(--bg-hover); }
 
 .btn-mode .icon { color: var(--text-5); }
+
+.mode-menu .menu-panel { left: 0; right: auto; width: 270px; }
+
+.mode-choice { display: grid; gap: 1px; padding: 8px 12px; white-space: normal; }
+
+.mode-choice span { color: var(--text-5); font-size: 12.5px; font-weight: 400; }
+
+.menu-panel .mode-choice[aria-current] { box-shadow: inset 3px 0 0 var(--accent); background: var(--tint-hover); }
 
 .camera-retention { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 
@@ -325,19 +354,6 @@ input.switch:disabled { opacity: 0.5; cursor: not-allowed; }
 #modal-cleanup-results h4 { margin: 0 0 4px 0; font-size: 14px; }
 
 #modal-cleanup-results p { margin: 0; color: var(--text-2); }
-
-/* Recording mode choices */
-.choice { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin-bottom: 8px; padding: 11px 14px; border: 1px solid var(--border-control); border-radius: 8px; cursor: pointer; }
-
-.choice:last-child { margin-bottom: 0; }
-
-.choice:hover { background: var(--tint-hover); }
-
-.choice input { grid-row: 1 / span 2; align-self: center; }
-
-.choice span { color: var(--text-5); font-size: 13px; }
-
-.choice:has(input:checked) { border-color: var(--accent); }
 
 /* Events */
 .event-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -402,7 +418,10 @@ input.switch:disabled { opacity: 0.5; cursor: not-allowed; }
     .camera-table .col-drag { order: 1; }
 
     .camera-table tr { grid-template-columns: 26px minmax(0, 1fr) auto; }
-    .camera-table td:first-child { padding: 0; }
+    .camera-table td:first-child { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; }
+    .camera-table .camera-select { margin: 0; }
+    .camera-bulk { padding-left: 5px; }
+    td .mode-menu .menu-panel { left: auto; right: 0; }
     .camera-table td:nth-child(2) { grid-column: 2 / span 2; padding-right: 36px; }
     .camera-table td:nth-child(3) { grid-column: 2; }
     .camera-table td:nth-child(4) { grid-column: 3; justify-self: end; }
@@ -414,7 +433,7 @@ input.switch:disabled { opacity: 0.5; cursor: not-allowed; }
     .camera-actions .menu { position: absolute; top: 10px; right: 0; }
     .camera-box:nth-last-child(-n+2) .menu-panel { top: calc(100% + 4px) !important; bottom: auto !important; }
 
-    .camera-retention::before { content: "Keep for"; color: var(--text-5); }
+    td .camera-retention::before { content: "Keep for"; color: var(--text-5); }
 
     .event-table tr { grid-template-columns: minmax(0, 1fr) auto; }
     .event-table td:nth-child(1), .event-table td:nth-child(2), .event-table td:nth-child(3), .event-table td:nth-child(4) { grid-column: 1; }

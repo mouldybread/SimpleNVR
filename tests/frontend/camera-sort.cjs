@@ -16,7 +16,7 @@ function page() {
         const parts = { '.camera-title': { textContent: camera.name }, '.btn-mode': { textContent: camera.mode ?? 'Continuous' }, '.number': { textContent: camera.disk ?? '0 B' },
             '.status-failed, .status-recording, .status-idle': { classList: camera.status === 'failed' ? ['status-failed', 'recording'] : ['status-' + (camera.status ?? 'idle')] },
             '.camera-retention input': { defaultValue: String(camera.keep ?? 7), value: camera.typed } };
-        return { name: camera.name, dataset: {}, querySelector: selector => { assert.ok(parts[selector], selector); return parts[selector]; } };
+        return { name: camera.name, dataset: { cameraId: camera.name }, querySelector: selector => { assert.ok(parts[selector], selector); return parts[selector]; } };
     };
     const list = { id: 'modal-camera-list', table: null, moves: 0,
         set innerHTML(cameras) {
@@ -64,6 +64,17 @@ test('a redraw keeps the sort and the keyboard focus, and learns a new saved ord
     assert.deepEqual(p.main.innerHTML.map(camera => camera.name), ['c', 'b', 'a'], 'the list outside the dialog is not sorted');
     p.click(''); assert.equal(p.names(), 'c b a'); assert.equal(p.doc.activeElement, p.find('name'));
     p.click('name'); p.draw('<p>No cameras</p>'); p.draw([{ name: 'b' }, { name: 'a' }]); assert.equal(p.names(), 'a b');
+});
+test('a changed value does not move its row; a click or opening the dialog sorts again', () => {
+    const p = page(); p.draw([{ name: 'a', status: 'recording' }, { name: 'b', status: 'recording' }, { name: 'c' }]);
+    p.click('status'); assert.equal(p.names(), 'a b c');
+    const changed = [{ name: 'a', status: 'idle', mode: 'No Recording' }, { name: 'b', status: 'recording' }, { name: 'c', status: 'recording' }];
+    p.draw(changed); assert.equal(p.names(), 'a b c', 'the recording mode of a changed, and its status with it');
+    assert.equal(p.find('status').heading.attributes['aria-sort'], 'ascending');
+    p.draw([{ name: 'new' }, ...changed]); assert.equal(p.names(), 'a b c new', 'a new camera comes last');
+    p.click('status'); assert.equal(p.names(), 'new a b c'); p.click('status'); p.click('status'); assert.equal(p.names(), 'b c new a');
+    vm.runInContext('cameraSortedIds = null', p.context); p.draw(changed.map(camera => ({ ...camera, status: camera.name === 'c' ? 'failed' : 'idle' }))); assert.equal(p.names(), 'c a b');
+    assert.match(read('web/static/js/modals.js'), /function openCameraSettings\(\)[\s\S]*?cameraSortedIds = null;[\s\S]*?drawCameraList/);
 });
 test('every column that can be sorted has a heading, and dragging is off while sorted', () => {
     const p = page(), keys = [...template.matchAll(/data-sort="(\w+)"/g)].map(match => match[1]);

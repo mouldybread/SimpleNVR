@@ -64,100 +64,6 @@ function closeLiveModal() {
     }
 }
 
-// Recording Mode Modal
-function showModeModal(cameraId, currentMode) {
-    const modal = document.getElementById('mode-modal');
-    if (!modal) {
-        createModeModal();
-        setTimeout(() => showModeModal(cameraId, currentMode), 100);
-        return;
-    }
-
-    document.getElementById('mode-camera-id').value = cameraId;
-    const row = [...document.querySelectorAll('#modal-camera-list .camera-box')].find(item => item.dataset.cameraId === cameraId);
-    const name = row && row.querySelector('.camera-title');
-    document.getElementById('mode-title').textContent = name ? 'Recording Mode: ' + name.textContent : 'Recording Mode';
-    
-    // Set radio button selection
-    const radios = document.getElementsByName('recording-mode');
-    for (let radio of radios) {
-        radio.checked = (radio.value === currentMode);
-    }
-
-    modal.classList.add('active');
-    modal.style.display = 'block';
-}
-
-function closeModeModal() {
-    const modal = document.getElementById('mode-modal');
-    if (!modal) return;
-    
-    modal.classList.remove('active');
-    modal.style.display = 'none';
-}
-
-function updateRecordingMode() {
-    const cameraId = document.getElementById('mode-camera-id').value;
-    const radios = document.getElementsByName('recording-mode');
-    let selectedMode = '';
-    
-    for (let radio of radios) {
-        if (radio.checked) {
-            selectedMode = radio.value;
-            break;
-        }
-    }
-
-    if (!selectedMode) {
-        showHint('Please select a recording mode');
-        return;
-    }
-
-    fetch('/api/cameras/update-mode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            id: cameraId,
-            mode: selectedMode
-        })
-    })
-    .then(response => {
-        if (!response.ok) throw new Error('Failed to update recording mode');
-        return response.text();
-    })
-    .then(html => {
-        setCameraLists(html);
-        closeModeModal();
-        showSuccess('Recording mode updated');
-    })
-    .catch(error => {
-        console.error('Error updating recording mode:', error);
-        showError('Failed to update recording mode: ' + error.message);
-    });
-}
-
-function createModeModal() {
-    const choice = (value, title, text) => `
-                    <label class="choice"><input type="radio" name="recording-mode" value="${value}"><strong>${title}</strong><span>${text}</span></label>`;
-    document.body.insertAdjacentHTML('beforeend', `
-        <div id="mode-modal" class="modal">
-            <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="mode-title">
-                <button type="button" class="close" aria-label="Close" onclick="closeModeModal()">&times;</button>
-                <h2 id="mode-title">Recording Mode</h2>
-                <div class="dialog-body">
-                    <input type="hidden" id="mode-camera-id">${choice('continuous', 'Continuous', 'Always recording, in 10-minute files.')}${choice('event_based', 'Event Based', 'Records when an event arrives, including the 30 seconds before it.')}${choice('no_recording', 'No Recording', 'Live view only.')}
-                </div>
-                <div class="dialog-footer">
-                    <button type="button" onclick="closeModeModal()" class="btn">Cancel</button>
-                    <button type="button" onclick="updateRecordingMode()" class="btn btn-primary">Save</button>
-                </div>
-            </div>
-        </div>
-    `);
-    const modal = document.getElementById('mode-modal');
-    modal.onclick = (e) => { if (e.target === modal) closeModeModal(); };
-}
-
 // Camera Settings Modal
 function openCameraSettings() {
     let modal = document.getElementById('camera-settings-modal');
@@ -167,6 +73,8 @@ function openCameraSettings() {
     }
     
     // Load camera list into modal
+    cameraSortedIds = null;
+    clearCameraSelection();
     fetch('/api/cameras')
         .then(response => response.text())
         .then(html => {
@@ -196,7 +104,10 @@ function createCameraSettingsModal() {
                 <button type="button" class="close" aria-label="Close" onclick="closeCameraSettings()">&times;</button>
                 <h2>Cameras</h2>
                 <div class="dialog-body">
-                    <div class="dialog-section"><div id="modal-camera-list"></div></div>
+                    <div class="dialog-section">
+                        ${cameraBulkMarkup()}
+                        <div id="modal-camera-list"></div>
+                    </div>
 
                     <div class="dialog-section dialog-columns">
                         <div>
@@ -215,10 +126,6 @@ function createCameraSettingsModal() {
                         </div>
                         <div id="camera-storage">
                             <h3>Storage</h3>
-                            <div class="field">
-                                <div class="field-head"><label for="modal-retention-all">Keep recordings of all cameras for</label>${hintMarkup('Older recordings are deleted. 0 = no age limit. This replaces the number of every camera in the list.', 'Keep recordings of all cameras')}</div>
-                                <div class="field-control"><input type="number" id="modal-retention-all" min="0" max="365" value="7"><span class="field-note">days</span><button type="button" onclick="setAllRetentionFromModal()" class="btn">Set for All</button></div>
-                            </div>
                         </div>
                     </div>
 

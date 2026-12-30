@@ -124,67 +124,92 @@ function setupDeleteCamerasModal() {
     if (modal) modal.onclick = e => { if (e.target === modal) closeDeleteAllCamerasModal(); };
 }
 
-// Start and Stop answer only when the recorder has actually started or stopped, which can take
-// several seconds. The button shows that until then. The map survives a redraw of the list, and
-// camera-list-refresh.js leaves the list alone while it is not empty.
-const recordingControlPending = new Map();
+// Changes of one or several cameras: start, stop, recording mode, days to keep. The server makes one change at a time and
+// answers only when the recorder has actually started or stopped, which can take several seconds. The button that was used
+// shows that until then. The map survives a redraw of the list, and camera-list-refresh.js leaves the list alone while it
+// is not empty.
+const recordingControlPending = new Map(); // camera id -> {control, text}
+let cameraChangeNumber = 0;
 
-function recordingControlButtons(cameraId) {
+function cameraRows(cameraId) {
     return ['camera-list', 'modal-camera-list'].flatMap(id => {
         const list = document.getElementById(id);
-        const box = list && [...list.querySelectorAll('.camera-box')].find(item => item.dataset.cameraId === cameraId);
-        const btn = box && box.querySelector('.btn-start, .btn-stop');
-        return btn ? [btn] : [];
+        const row = list && [...list.querySelectorAll('.camera-box')].find(item => item.dataset.cameraId === cameraId);
+        return row ? [row] : [];
     });
 }
 function showRecordingControlPending() {
-    recordingControlPending.forEach((text, cameraId) => {
-        for (const btn of recordingControlButtons(cameraId)) {
-            if (!btn.dataset.label) btn.dataset.label = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = text;
+    recordingControlPending.forEach(({ control, text }, cameraId) => {
+        for (const row of cameraRows(cameraId)) {
+            const button = row.querySelector(control);
+            if (!button) continue;
+            if (!button.dataset.label) button.dataset.label = button.textContent;
+            button.disabled = true;
+            button.textContent = text;
         }
     });
 }
-function restoreRecordingControl(cameraId) {
-    for (const btn of recordingControlButtons(cameraId)) {
-        if (!btn.dataset.label) continue;
-        btn.disabled = false;
-        btn.textContent = btn.dataset.label;
-        delete btn.dataset.label;
+function restoreRecordingControl(cameraId, control) {
+    for (const row of cameraRows(cameraId)) {
+        const button = row.querySelector(control);
+        if (!button?.dataset.label) continue;
+        button.disabled = false;
+        button.textContent = button.dataset.label;
+        delete button.dataset.label;
     }
 }
-function requestRecordingControl(cameraId, action, pendingText, success) {
-    if (recordingControlPending.has(cameraId)) return;
-    recordingControlPending.set(cameraId, pendingText);
+
+// change: {url, data, control, pending, title, done, failed}. Cameras are changed one after the other; one that fails does not stop
+// the rest.
+async function changeCameras(cameraIds, change) {
+    const ids = cameraIds.filter(id => !recordingControlPending.has(id));
+    if (!ids.length) return;
+    const several = cameraIds.length > 1, notice = 'cameras-' + ++cameraChangeNumber, failures = [];
+    for (const id of ids) recordingControlPending.set(id, { control: change.control, text: change.pending });
     showRecordingControlPending();
-    fetch('/api/record/' + action, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: cameraId })
-    })
-    .then(response => {
-        if (!response.ok) throw new Error('Failed to ' + action + ' recording');
-        return response.text();
-    })
-    .then(html => {
-        recordingControlPending.delete(cameraId);
-        setCameraLists(html);
-        showRecordingControlPending();
-        showSuccess(success);
-    })
-    .catch(error => {
-        recordingControlPending.delete(cameraId);
-        restoreRecordingControl(cameraId);
-        console.error('Recording ' + action + ' failed:', error);
-        showError('Failed to ' + action + ' recording: ' + error.message);
-    });
+    for (const [index, id] of ids.entries()) {
+        if (several) putNotice({ id: notice, level: 'running', title: `${change.title} (${index + 1} of ${ids.length})`, progress: { max: ids.length, value: index } });
+        try {
+            const response = await fetch(change.url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, ...change.data })
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const html = await response.text();
+            recordingControlPending.delete(id);
+            setCameraLists(html);
+            showRecordingControlPending();
+        } catch (error) {
+            console.error(change.failed, error);
+            failures.push({ id, reason: error.message });
+            recordingControlPending.delete(id);
+            restoreRecordingControl(id, change.control);
+        }
+    }
+    const count = ids.length - failures.length;
+    if (!several) {
+        if (failures.length) showError(`${change.failed}: ${failures[0].reason}`);
+        else showSuccess(change.done);
+        return;
+    }
+    const name = id => cameraRows(id)[0]?.querySelector('.camera-title')?.textContent.trim() || id;
+    if (failures.length) putNotice({ id: notice, level: 'error', title: `${change.failed} for ${failures.length} of ${ids.length} cameras`, detail: failures.map(item => `${name(item.id)}: ${item.reason}`).join('. ') });
+    else putNotice({ id: notice, level: 'success', title: `${change.done} (${count} ${count === 1 ? 'camera' : 'cameras'})` });
 }
-function startRecording(cameraId) {
-    requestRecordingControl(cameraId, 'start', 'Starting...', 'Recording enabled; footage capture is not yet verified.');
+
+const START_STOP = '.btn-start, .btn-stop';
+function startRecording(...cameraIds) {
+    return changeCameras(cameraIds, { url: '/api/record/start', control: START_STOP, pending: 'Starting...', title: 'Starting recording', done: 'Recording enabled; footage capture is not yet verified.', failed: 'Failed to start recording' });
 }
-function stopRecording(cameraId) {
-    requestRecordingControl(cameraId, 'stop', 'Stopping...', 'Recording stopped');
+function stopRecording(...cameraIds) {
+    return changeCameras(cameraIds, { url: '/api/record/stop', control: START_STOP, pending: 'Stopping...', title: 'Stopping recording', done: 'Recording stopped', failed: 'Failed to stop recording' });
+}
+function changeRecordingMode(mode, ...cameraIds) {
+    return changeCameras(cameraIds, { url: '/api/cameras/update-mode', data: { mode }, control: '.btn-mode span', pending: 'Changing...', title: 'Changing the recording mode', done: 'Recording mode changed', failed: 'Failed to change the recording mode' });
+}
+function changeRetention(days, ...cameraIds) {
+    return changeCameras(cameraIds, { url: '/api/cameras/update-retention', data: { retention_days: days }, control: '.btn-update', pending: 'Saving...', title: 'Changing how long recordings are kept', done: 'Days to keep changed', failed: 'Failed to change the days to keep' });
 }
 
 // Sends a removal and shows the camera list afterwards, also when the removal failed: some

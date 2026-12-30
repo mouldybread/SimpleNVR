@@ -15,8 +15,8 @@ mean no age limit, so check such a file before upgrading.
 
 ## Setting it
 
-The per-camera box, the bulk control and the camera settings dialog accept 0 to 365
-and say that 0 means no age limit. The API endpoints `/api/cameras/update-retention`
+The number in each row of the Cameras dialog and the one for the selected cameras above
+the table accept 0 to 365 and say that 0 means no age limit. The API endpoints `/api/cameras/update-retention`
 and `/api/cameras/update-retention-all` accept 0 to 365 and **require**
 `retention_days`. A body that omits it, sends `null`, a string or a fraction, is
 refused with 400 and changes nothing, so only an explicit `0` turns age cleanup off.
