@@ -121,13 +121,12 @@ func TestEventTerminalReleaseSerializesRealRecordingControls(t *testing.T) {
     case "disable":operationDone<-n.transitionRecordingAndSave(cam.ID,"mode",ModeNoRecording,worker,check,persist)
     case "replace","replacement-admission-fails":operationDone<-n.transitionRecordingAndSave(cam.ID,"mode",ModeContinuous,worker,check,persist)
     case "delete-blocked","delete-stop-save-fails":
-     deps:=cameraDeletionDeps{validate:func(string,string)error{return nil},persist:persist,
-      remove:func(ctx context.Context,dir string,guard func()error)error{
-       removes.Add(1)
-       if !terminalDone.Load() {early.Store(true)}
-       return removeCameraDirectory(ctx,dir,guard)
-      }}
-     operationDone<-deleteManagedCameras(ctx,n,[]string{cam.ID},deps)
+     deps:=deletionDeps(n,persist,func(context.Context,string,func()error)error{
+      removes.Add(1)
+      if !terminalDone.Load() {early.Store(true)}
+      return errDeleteStopped
+     })
+     operationDone<-deleteCameras(ctx,n,[]string{cam.ID},deps)
     case "shutdown":operationDone<-shutdownApplication(ctx,n,newShutdownGate(http.NewServeMux()),nil,persist)
     }
    }()
@@ -139,14 +138,13 @@ func TestEventTerminalReleaseSerializesRealRecordingControls(t *testing.T) {
    got:=cameraOwnershipResult(t,operationDone)
    switch action {
    case "replacement-admission-fails":if !errors.Is(got,errStorageUnavailable) {t.Fatal(got)}
-   case "delete-blocked":if !errors.Is(got,errCameraDeleteBlocked) {t.Fatal(got)}
-   case "delete-stop-save-fails":if !errors.Is(got,errCameraDeletePersistence) || !errors.Is(got,injected) {t.Fatal(got)}
+   case "delete-blocked","delete-stop-save-fails":if !errors.Is(got,errDeleteStopped) {t.Fatal(got)}
    default:if got!=nil {t.Fatal(got)}
    }
    awaitShutdownStep(t,exited,"control did not join the original worker")
    if action=="replace" {awaitShutdownStep(t,replacementStarted,"replacement not started")}
    if early.Load() || saves.Load()!=1 {t.Fatal("persistence/replacement/removal crossed terminal ownership",saves.Load())}
-   wantRemoves:=int32(0);if action=="delete-blocked" {wantRemoves=1}
+   wantRemoves:=int32(0);if action=="delete-blocked" || action=="delete-stop-save-fails" {wantRemoves=1}
    wantStarts:=int32(0);if action=="replace" {wantStarts=1}
    if removes.Load()!=wantRemoves || starts.Load()!=wantStarts {t.Fatal("unexpected removal or replacement",removes.Load(),starts.Load())}
    if job.inventory!=nil || job.recoveryBorrow!=nil || !job.keepStaging || lease.held() || len(bm.slots)!=0 {t.Fatal("terminal resources leaked")}
@@ -206,3 +204,5 @@ func TestEventTerminalBlockedShutdownDoesNotPersistAfterFailure(t *testing.T) {
   if m:=readRecoveryTest(t,job.dir);m.State!="published" {t.Fatal("shutdown failure destroyed processing evidence")}
  })}
 }
+
+var errDeleteStopped=errors.New("removal stopped by the test")

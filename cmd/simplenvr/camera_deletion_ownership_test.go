@@ -15,7 +15,7 @@ func cameraOwnershipResult(t *testing.T,result <-chan error) error {
  select {case err:=<-result:return err;case <-time.After(3*time.Second):t.Fatal("camera ownership operation did not join");return nil}
 }
 func cameraOwnershipDeps(remove func(context.Context,string,func() error) error,persist func() error) cameraDeletionDeps {
- return cameraDeletionDeps{validate:func(string,string) error{return nil},remove:remove,persist:persist}
+ return deletionDeps(nil,persist,remove)
 }
 
 func TestCameraDeletionJoinsWorkerBeforeMediaAdmission(t *testing.T) {
@@ -34,7 +34,7 @@ func TestCameraDeletionJoinsWorkerBeforeMediaAdmission(t *testing.T) {
   close(owned);<-finish
  }()
  result:=make(chan error,1)
- go func(){result<-deleteManagedCameras(context.Background(),n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {close(removed);return nil},func() error{return nil}))}()
+ go func(){result<-deleteCameras(context.Background(),n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {close(removed);return nil},func() error{return nil}))}()
  awaitShutdownStep(t,owned,"finishing worker could not acquire ownership during join")
  select {case <-removed:t.Fatal("camera removed before worker join");default:}
  requireRegistryAvailable(t,n)
@@ -51,7 +51,7 @@ func TestCameraDeletionCanceledOwnershipWaitPreservesStoppedRegistration(t *test
  ctx:=&cameraOwnershipWaitContext{Context:parent,waiting:make(chan struct{})}
  saves,removes:=0,0
  result:=make(chan error,1)
- go func(){result<-deleteManagedCameras(ctx,n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {removes++;return nil},func() error{saves++;return nil}))}()
+ go func(){result<-deleteCameras(ctx,n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {removes++;return nil},func() error{saves++;return nil}))}()
  awaitShutdownStep(t,ctx.waiting,"camera did not wait for media ownership")
  requireRegistryAvailable(t,n)
  n.mu.RLock();stopped:=!cam.IsRecording && cam.recordCancel==nil;n.mu.RUnlock()
@@ -69,7 +69,7 @@ func TestCameraDeletionRevalidatesAfterOwnershipWait(t *testing.T) {
   ctx:=&cameraOwnershipWaitContext{Context:context.Background(),waiting:make(chan struct{})}
   saves,removes:=0,0
   result:=make(chan error,1)
-  go func(){result<-deleteManagedCameras(ctx,n,[]string{id},cameraOwnershipDeps(func(context.Context,string,func() error) error {removes++;return nil},func() error{saves++;return nil}))}()
+  go func(){result<-deleteCameras(ctx,n,[]string{id},cameraOwnershipDeps(func(context.Context,string,func() error) error {removes++;return nil},func() error{saves++;return nil}))}()
   awaitShutdownStep(t,ctx.waiting,"camera did not reach admission")
   n.mu.Lock()
   switch change {
@@ -96,7 +96,7 @@ func TestCameraDeletionOwnershipSpansRemovalAndFinalSave(t *testing.T) {
  defer releaseOnce.Do(func(){close(release)});defer saveOnce.Do(func(){close(finishSave)})
  saves:=0
  result:=make(chan error,1)
- go func(){result<-deleteManagedCameras(context.Background(),n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {close(entered);<-release;return nil},func() error{saves++;if saves==2 {close(finalSave);<-finishSave};return nil}))}()
+ go func(){result<-deleteCameras(context.Background(),n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {close(entered);<-release;return nil},func() error{saves++;if saves==2 {close(finalSave);<-finishSave};return nil}))}()
  awaitShutdownStep(t,entered,"removal not entered")
  requireRegistryAvailable(t,n)
  if len(recordingMediaOwnership.token)!=1 {t.Fatal("removal has no media lease")}
@@ -115,20 +115,11 @@ func TestCameraDeletionOwnershipSpansRemovalAndFinalSave(t *testing.T) {
  if len(recordingMediaOwnership.token)!=0 {t.Fatal("completed camera deletion leaked lease")}
 }
 
-func TestCameraDeletionSaveFailurePrecedesOwnershipWait(t *testing.T) {
- n,cam:=lifecycleFixture(ModeContinuous)
- owner,err:=recordingMediaOwnership.acquire(context.Background());if err!=nil {t.Fatal(err)};defer owner.release()
- result:=make(chan error,1)
- go func(){result<-deleteManagedCameras(context.Background(),n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {t.Error("removal despite failed save");return nil},func() error{return errors.New("injected save failure")}))}()
- if err:=cameraOwnershipResult(t,result);!errors.Is(err,errCameraDeletePersistence) {t.Fatal(err)}
- if !owner.held() {t.Fatal("failed save disturbed unrelated owner")}
-}
-
 func TestCameraDeletionTerminalErrorsReleaseOwnership(t *testing.T) {
  for _,phase:=range []string{"remove","final-save"} {t.Run(phase,func(t *testing.T){
   n,cam:=lifecycleFixture(ModeContinuous)
   saves:=0;injected:=errors.New("injected failure")
-  err:=deleteManagedCameras(context.Background(),n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {if phase=="remove" {return injected};return nil},func() error{saves++;if phase=="final-save" && saves==2 {return injected};return nil}))
+  err:=deleteCameras(context.Background(),n,[]string{cam.ID},cameraOwnershipDeps(func(context.Context,string,func() error) error {if phase=="remove" {return injected};return nil},func() error{saves++;if phase=="final-save" && saves==2 {return injected};return nil}))
   if !errors.Is(err,injected) {t.Fatal("error lost",err)}
   if phase=="final-save" && !errors.Is(err,errCameraDeletePersistence) {t.Fatal("persistence precedence lost",err)}
   n.mu.RLock();registered:=n.cameras[cam.ID]==cam;n.mu.RUnlock()

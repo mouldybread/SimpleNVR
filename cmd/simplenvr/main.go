@@ -97,6 +97,7 @@ func main() {
  if exports.store==nil {log.Println("Prepared export jobs disabled: NVR_EXPORT_SCRATCH_DIR not configured")}
  exports.plan=resStatTimedExportPlan(exports.plan)
  http.HandleFunc("/api/cameras",camerasHandler)
+ http.HandleFunc("/api/operations",operationsHandler)
  http.HandleFunc("/api/cameras/add",addCameraHandler)
  http.HandleFunc("/api/cameras/delete",deleteCameraHandler)
  http.HandleFunc("/api/cameras/delete-all",deleteAllCamerasHandler)

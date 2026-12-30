@@ -113,7 +113,20 @@ func cleanupOrphanedWithIO(root string,validDirs map[string]bool,ops orphanClean
 }
 
 func cleanupOrphanedRecordingsHandler(w http.ResponseWriter,r *http.Request) {
- serveOrphanCleanup(w,r,nvr,"/recordings",orphanCleanupIOFor(r.Context()))
+ if r.Method!=http.MethodPost {serveOrphanCleanup(w,r,nvr,"/recordings",orphanCleanupIOFor(r.Context()));return}
+ op:=operations.start("Cleaning up orphaned recordings")
+ detached:=r.WithContext(context.WithoutCancel(r.Context()))
+ ops:=orphanCleanupIOFor(detached.Context())
+ files,failures,remove:=0,0,ops.remove
+ op.progress(0,0,"Looking for files")
+ ops.remove=func(path string) error {
+  err:=remove(path)
+  if err!=nil && !os.IsNotExist(err) {failures++}
+  if err==nil && strings.HasSuffix(path,".mp4") {files++;op.progress(0,0,countNoun(files,"file")+" deleted")}
+  return err
+ }
+ serveOrphanCleanup(w,detached,nvr,"/recordings",ops)
+ finishUnwatched(op,r,failures,countNoun(files,"file")+" deleted.")
 }
 func serveOrphanCleanup(w http.ResponseWriter,r *http.Request,n *NVR,root string,ops orphanCleanupIO) {
  if r.Method!=http.MethodPost {w.Header().Set("Allow","POST");http.Error(w,"Method not allowed",405);return}

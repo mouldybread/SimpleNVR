@@ -1305,15 +1305,101 @@ button[disabled]:hover {
     content: " ";
 }
 /* Toast Notification System */
-#toast-container {
+/* The bar for running operations, with the toasts below it. Above every dialog (10001),
+   so a message is never hidden behind the dialog that caused it. */
+#notices {
     position: fixed;
-    top: 20px;
-    right: 20px;
-    z-index: 10000;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 10002;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+}
+
+#toast-container {
+    align-self: flex-end;
+    margin: 20px 20px 0 0;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    pointer-events: none;
+}
+
+#operations-bar {
+    align-self: center;
+    width: min(900px, calc(100% - 20px));
+    margin-top: 10px;
+    background: var(--bg-surface);
+    color: var(--text);
+    border-radius: 8px;
+    box-shadow: 0 4px 12px var(--shadow);
+    overflow: hidden;
+    pointer-events: auto;
+}
+
+#operations-bar[hidden] {
+    display: none;
+}
+
+.operation {
+    padding: 10px 15px;
+    border-left: 4px solid var(--info);
+}
+
+.operation + .operation {
+    border-top: 1px solid var(--border);
+}
+
+.operation.done { border-left-color: var(--accent); }
+
+.operation.warning { border-left-color: var(--warn); }
+
+.operation.error { border-left-color: var(--danger); }
+
+.operation-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+    padding-right: 25px;
+    position: relative;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.operation-title {
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.operation-detail {
+    flex: 1 1 220px;
+    overflow-wrap: anywhere;
+}
+
+.operation-close {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--text-5);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.operation-close:hover { color: var(--text); }
+
+.operation progress {
+    display: block;
+    width: 100%;
+    height: 4px;
+    margin-top: 8px;
+    accent-color: var(--info);
 }
 
 .toast {

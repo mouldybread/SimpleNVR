@@ -76,7 +76,7 @@ func TestStoppedRecorderLeavesAnEmptyPrebuffer(t *testing.T) {
  if left,err:=os.ReadDir(filepath.Dir(closed));err!=nil || len(left)!=0 {t.Fatal("prebuffer files remain",left,err)}
  requirePreservedBytes(t,pinned,content)
  if err:=os.RemoveAll(filepath.Dir(pinned));err!=nil {t.Fatal(err)}
- if err:=removeCameraDirectory(context.Background(),bm.camera.RecordDir,deletionGuard);err!=nil {t.Fatal("camera cannot be removed after a stop",err)}
+ if err:=removeFolder(context.Background(),bm.camera.RecordDir,deletionGuard);err!=nil {t.Fatal("camera cannot be removed after a stop",err)}
 }
 
 func TestUnfinishedSegmentsOfAnEndedSegmenterAreDeleted(t *testing.T) {

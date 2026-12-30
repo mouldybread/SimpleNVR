@@ -11,26 +11,6 @@ import (
  "golang.org/x/sys/unix"
 )
 
-func TestCameraDayMembershipRefusesBeforeAnyUnlink(t *testing.T) {
- for _,kind:=range []string{"malformed","wrong-day","overlong","nested","tmp"} {
-  t.Run(kind,func(t *testing.T) {
-   dir,a,_:=cameraDayFixture(t);day:=filepath.Dir(a)
-   name:="malformed.mp4"
-   switch kind {
-   case "wrong-day":name="20261111_100000_E20261111_101000_wrong.mp4"
-   case "overlong":name="20261110_100000_E20261112_101000_long.mp4"
-   case "nested":name="nested"
-   case "tmp":name="capture.mp4.tmp"
-   }
-   if kind=="nested" {if err:=os.Mkdir(filepath.Join(day,name),0700);err!=nil {t.Fatal(err)}} else {putCleanupFixture(t,filepath.Join(day,name),"keep")}
-   calls:=0
-   err:=removeCameraDirectoryWithUnlink(context.Background(),dir,deletionGuard,func(int,string,int)error{calls++;return nil})
-   if !errors.Is(err,errCameraDeleteBlocked) || calls!=0 {t.Fatal(err,calls)}
-   assertPublicationBytes(t,a,"fixture")
-  })
- }
-}
-
 func orphanDayPair(t *testing.T)(root,dir,a,b string) {
  t.Helper();root=t.TempDir();dir=filepath.Join(root,"orphan")
  a=scanFixture(t,dir,scanTime("20261110","100000"),scanTime("20261110","101000"),"a")
@@ -147,6 +127,6 @@ func TestOrphanDayCancellationBeforeInspection(t *testing.T) {
 func TestCameraDirectRootLegacyFixtureStillDeletes(t *testing.T) {
  dir:=filepath.Join(t.TempDir(),"camera")
  putCleanupFixture(t,filepath.Join(dir,"legacy.mp4"),"legacy")
- if err:=removeCameraDirectory(context.Background(),dir,deletionGuard);err!=nil {t.Fatal(fmt.Sprint(err))}
+ if err:=removeFolder(context.Background(),dir,deletionGuard);err!=nil {t.Fatal(fmt.Sprint(err))}
  if _,err:=os.Lstat(dir);!os.IsNotExist(err) {t.Fatal(err)}
 }

@@ -20,10 +20,16 @@ type persistedState struct {
  Events []Event `json:"events"`
 }
 
-func validateCameraPath(id, dir string) error {
+// validateCameraPathName checks the text of the path only, not what is on the disk.
+func validateCameraPathName(id, dir string) error {
  if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\") { return fmt.Errorf("unsafe camera ID %q", id) }
  expected := filepath.Join("/recordings", id)
  if dir != expected { return fmt.Errorf("camera %q has unsafe recording directory %q; expected %q", id, dir, expected) }
+ return nil
+}
+
+func validateCameraPath(id, dir string) error {
+ if err := validateCameraPathName(id, dir); err != nil { return err }
  info, err := os.Lstat(dir)
  if err != nil && !os.IsNotExist(err) { return err }
  if err == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) { return fmt.Errorf("camera directory %q is not a real directory", dir) }

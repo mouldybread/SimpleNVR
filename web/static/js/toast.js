@@ -1,6 +1,9 @@
 // Toast Notification System
 
-function showToast(message, type = 'info', duration = 3000) {
+// Problems stay longer, because they usually need reading.
+const TOAST_MS = { success: 3000, info: 3000, warning: 7000, error: 10000 };
+
+function showToast(message, type = 'info', duration) {
     const container = document.getElementById('toast-container');
     if (!container) return;
 
@@ -12,6 +15,7 @@ function showToast(message, type = 'info', duration = 3000) {
     };
     const variant = typeof type === 'string' &&
         Object.prototype.hasOwnProperty.call(icons, type) ? type : 'info';
+    if (duration === undefined) duration = TOAST_MS[variant];
     const toast = document.createElement('div');
     toast.className = `toast ${variant}`;
 
