@@ -49,10 +49,10 @@ const sources = [...list('web/static', '.css'), ...list('web/templates', '.html'
 const used = new Set();
 // Sizes that a script measures and sets, not colours.
 const measured = new Set(sources.flatMap(file => [...read(file).matchAll(/setProperty\('(--[a-z0-9-]+)'/g)].map(m => m[1])));
-// Set by a rule for its own element (which glow colour, how far it follows the pointer), always from the variables above.
-const own = new Set(['--glow', '--follow']);
+// Set by a rule for its own element (which glow colour), always from the variables above.
+const own = new Set(['--glow']);
 for (const file of sources) {
-  for (const m of read(file).matchAll(/(--glow|--follow):\s*([^;}]+)/g)) assert.match(m[2], /^var\(--(glow|neon)-[a-z0-9]+\)$|^[\d.]+$/, `${file}: ${m[0]}`);
+  for (const m of read(file).matchAll(/--glow:\s*([^;}]+)/g)) assert.match(m[1], /^var\(--glow-[a-z0-9]+\)$/, `${file}: ${m[0]}`);
   for (const m of read(file).matchAll(/var\(\s*(--[a-z0-9-]+)/g)) {
     if (measured.has(m[1]) || own.has(m[1])) continue;
     used.add(m[1]);

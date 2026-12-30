@@ -19,7 +19,7 @@ func TestThemedLoginDocumentAndPolicy(t *testing.T) {
  handler.ServeHTTP(w,httptest.NewRequest("GET","https://nvr.test/auth/login",nil))
  if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "text/html; charset=utf-8" { t.Fatalf("unexpected response: %d %v",w.Code,w.Header()) }
  body := w.Body.String()
- for _, fragment := range []string{"SimpleNVR", `class="login-card"`, `method="post" action="/auth/login"`, `for="username"`, `for="password"`, `name="username"`, `name="password"`, `autocomplete="username"`, `autocomplete="current-password"`, `type="password"`, `type="submit"`, "#1a1a1a", "#2a2a2a", "#4CAF50", `<span class="logo" aria-hidden="true">`, ".logo i::before", "pullLogoGlow"} {
+ for _, fragment := range []string{"SimpleNVR", `class="login-card"`, `method="post" action="/auth/login"`, `for="username"`, `for="password"`, `name="username"`, `name="password"`, `autocomplete="username"`, `autocomplete="current-password"`, `type="password"`, `type="submit"`, "#1a1a1a", "#2a2a2a", "#4CAF50", `<span class="logo" aria-hidden="true">`, ".logo canvas", "drawLogoGlow"} {
   if !strings.Contains(body,fragment) { t.Errorf("missing %q",fragment) }
  }
  // Nothing is loaded, and the only style sheet and the only script are the ones the policy names by their hashes.
