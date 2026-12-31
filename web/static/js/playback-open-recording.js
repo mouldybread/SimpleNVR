@@ -212,17 +212,29 @@ function openRecClosingStep() {
     renderTimeline();
   }
 }
-// A seek into the open block of the only selected camera that lands in the last OPEN_REC_LAG_S of the snapshot
-// is moved back to OPEN_REC_LAG_S before its end, before anything is loaded.
+// Back off once in absolute time, before assigning file offsets. Stay inside every file covering
+// the selection. In particular a missing camera or an amber head alongside published footage
+// must not pull that footage back to another recording.
 function openRecLagged(time) {
   const ms = time && typeof time.getTime === 'function' ? time.getTime() : NaN;
   const cameras = getOrderedSelectedCameras();
-  if (!Number.isFinite(ms) || cameras.length !== 1) return time;
-  const entry = openRecEntries.get(cameras[0]);
-  if (!entry || !(entry.open_duration_ms > 0)) return time;
-  const start = Date.parse(entry.start_time);
-  const limit = Math.max(start, start + entry.open_duration_ms - OPEN_REC_LAG_S * 1000);
-  if (ms < start || ms <= limit || ms >= Date.parse(entry.end_time)) return time;
+  if (!Number.isFinite(ms) || !openRecEntries.size) return time;
+  let earliest = -Infinity, limit = ms;
+  for (const camera of cameras) {
+    const entry = cameras.length === 1 ? openRecEntries.get(camera) :
+      firstCellInterval(camera, ms, ms, item => item.file_path && !item.closing);
+    if (!entry) continue;
+    const start = Date.parse(entry.start_time);
+    if (!(start <= ms && ms < Date.parse(entry.end_time))) continue;
+    if (entry.in_progress) {
+      const duration = entry.open_duration_ms;
+      if (!(duration > 0) || (cameras.length > 1 && ms >= openRecBlockEnd(start, duration) - OPEN_REC_UNIT_MS)) continue;
+      limit = Math.min(limit, start + duration - OPEN_REC_LAG_S * 1000);
+    }
+    earliest = Math.max(earliest, start);
+  }
+  limit = Math.max(earliest, limit);
+  if (limit === ms) return time;
   currentTimePosition = limit;
   return new Date(limit);
 }
@@ -413,6 +425,7 @@ async function openRecSwap(from, index, source) {
     if (!openRecStillCurrent(from, index, generation)) return;
     if (!state || !state.available || state.id !== source.id) { openRecNoSwap.add(from); return; }
     if (!(state.fragments > source.frags)) { openRecRetryAt.set(from, Date.now() + OPEN_REC_RETRY_MS); return; }
+    const multi = getOrderedSelectedCameras().length > 1;
     const target = from.currentTime + 0.25;
     to = openRecMakeVideo(from);
     const ready = openRecOnce(to, 'canplay', OPEN_REC_SWAP_TIMEOUT_MS);
@@ -420,13 +433,28 @@ async function openRecSwap(from, index, source) {
     await ready;
     if (!openRecStillCurrent(from, index, generation)) { openRecDiscard(to); return; }
     if (Math.abs(to.currentTime - target) > 0.5) {
+      if (multi && (!Number.isFinite(to.duration) || target > to.duration - 0.5)) { openRecDiscard(to); openRecNoSwap.add(from); return; }
       const seeked = openRecOnce(to, 'seeked', OPEN_REC_SWAP_TIMEOUT_MS);
       to.currentTime = target;
       await seeked;
+      if (!openRecStillCurrent(from, index, generation)) { openRecDiscard(to); return; }
     }
     await to.play();
     if (!openRecStillCurrent(from, index, generation)) { openRecDiscard(to); return; }
     if (Math.abs(to.currentTime - target) > OPEN_REC_LANDING_S) { openRecNoSwap.add(from); openRecDiscard(to); return; }
+    // Loading and starting the replacement can take longer than the fragment hint anticipated.
+    if (multi) {
+      const offset = () => Math.max(from.currentTime, openRecClockOffset(entry));
+      const handoff = offset();
+      if (handoff - to.currentTime > 0.25) {
+        if (!Number.isFinite(to.duration) || handoff > to.duration - 0.5) { openRecDiscard(to); openRecNoSwap.add(from); return; }
+        const seeked = openRecOnce(to, 'seeked', OPEN_REC_SWAP_TIMEOUT_MS);
+        to.currentTime = handoff;
+        await seeked;
+        if (!openRecStillCurrent(from, index, generation)) { openRecDiscard(to); return; }
+        if (Math.abs(to.currentTime - offset()) > 0.5) { openRecDiscard(to); openRecNoSwap.add(from); return; }
+      }
+    }
     to.style.display = from.style.display;
     from.style.display = 'none';
     videoPlayers[index] = to;
@@ -473,11 +501,15 @@ function openRecReleaseAfterSeek(video, session) {
   const timer = setTimeout(go, OPEN_REC_SEEKED_WAIT_MS);
   video.addEventListener('seeked', go);
 }
+function openRecClockOffset(entry) {
+  const clock = playbackClock();
+  return clock === null ? 0 : (clock - Date.parse(entry.start_time)) / 1000;
+}
 // Where the last seek wanted to start in the file of this session's snapshot, in seconds, or null.
 function openRecWantedOffset(session, source) {
   const want = Number.isFinite(session.joinedAt) ? { ms: session.joinedAt, generation: session.generation } : openRecWant;
   if (!want || want.generation !== session.generation) return null;
-  const entry = timelineSegments.find(item => item.open_id === source.id);
+  const entry = session.segment || timelineSegments.find(item => item.open_id === source.id);
   const offset = (want.ms - (entry ? Date.parse(entry.start_time) : NaN)) / 1000;
   return Number.isFinite(offset) && offset >= 0 ? offset : null;
 }
@@ -486,10 +518,8 @@ function openRecWantedOffset(session, source) {
 // read when the metadata is ready, and the page enters the file before the end of that part. After
 // OPEN_REC_DURATION_WAIT_MS the position is left where it is. A video whose duration is not known yet (Infinity) is
 // waited for in the same way, and never sought: the position is only set once the duration covers it. When the
-// position has to be moved, the video is shown only once the seek has finished (openRecReleaseAfterSeek). With several
-// cameras the position is also kept OPEN_REC_LAG_S behind the end of the snapshot as the state reports it, not behind
-// the part the browser has read so far, so the cameras do not land at different times. A camera that joined the others
-// later stays at their position. Without a known seek, a
+// position has to be moved, the video is shown only once the seek has finished (openRecReleaseAfterSeek).
+// A late camera can advance to the running clock, but never backs off independently. Without a known seek, a
 // session that began closer than OPEN_REC_LAG_S to the end of its snapshot is moved back to OPEN_REC_LAG_S before it.
 function openRecWatch(video, index) {
   const source = openRecSourceOf(video);
@@ -508,11 +538,19 @@ function openRecWatch(video, index) {
     if (wanted !== null) {
       if (!openRecSeenAt.has(session)) openRecSeenAt.set(session, Date.now());
       if (wanted <= duration - 0.5) {
+        const multi = session.segment && getOrderedSelectedCameras().length > 1;
+        // Metadata can precede the first decodable frame. Adopt a running tile only when ready.
+        if (multi && !session.deferred && (video.seeking || video.readyState < 3)) return;
+        let target = wanted;
+        if (multi && isPlaying) {
+          const offset = openRecClockOffset(session.segment);
+          if (offset <= duration - 0.5) target = Math.max(target, offset);
+          else if (session.deferred && Date.now() - openRecSeenAt.get(session) < OPEN_REC_DURATION_WAIT_MS) return;
+        }
         openRecAdopted.set(video, session);
-        const entry = timelineSegments.find(item => item.open_id === source.id);
-        const end = Math.max(duration, entry && entry.open_duration_ms > 0 ? entry.open_duration_ms / 1000 : 0);
-        const target = getOrderedSelectedCameras().length === 1 || Number.isFinite(session.joinedAt) ? wanted : Math.min(wanted, Math.max(0, end - OPEN_REC_LAG_S));
-        if (Math.abs(video.currentTime - target) > 1) {
+        const delta = target - video.currentTime;
+        const move = multi ? delta > 0.25 : Math.abs(delta) > 1;
+        if (session.deferred ? delta !== 0 : move) {
           video.currentTime = target;
           openRecReleaseAfterSeek(video, session);
           return;

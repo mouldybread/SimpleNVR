@@ -340,6 +340,32 @@ async function main() {
     assert.equal(to.currentTime, 118);
   }
 
+  // The leading camera moves on while the replacement starts decoding.
+  for (const duration of [120, 99, Infinity]) {
+    const h = harness();
+    h.page.states.a = () => reply(200, open('id_open1', 60));
+    await h.poll(); h.suppressPolling();
+    const from = h.watch(new FakeVideo(h.page));
+    await adopt(h); from._time = 98;
+    h.run(`allCameras.push({id:'b'}); selectedCameras.push('b');
+      videoPlayers.push({paused:false,currentTime:86});
+      playbackSessions.set(videoPlayers[1], {video:videoPlayers[1],valid:()=>true,
+        position:()=>Date.parse('${STARTED}')+12000+videoPlayers[1].currentTime*1000})`);
+    h.page.playResult = video => {
+      video.duration = duration;
+      h.run('videoPlayers[1].currentTime = 87.5');
+      return Promise.resolve();
+    };
+    await h.run('openRecSwap(__video,0,openRecSourceOf(__video))');
+    if (duration !== 120) {
+      assert.equal(h.run('videoPlayers[0]'), from, 'keep the old video when the new one cannot catch up');
+      assert.equal(h.created[0].currentTime, 98.25, 'never seek into unread data');
+      continue;
+    }
+    assert.equal(h.run('videoPlayers[0].currentTime'), 99.5);
+    assert.notEqual(h.run('videoPlayers[0]'), from);
+  }
+
   // Nothing newer yet: no second element, and the next tick does not ask again at once.
   {
     const h = harness();
@@ -611,7 +637,10 @@ async function main() {
     h.run('timelineSegments[0].end_time = new Date(' + (base + 95000) + ').toISOString()');
     assert.deepEqual(seekAt(98), [base + 98000, 0], 'a time after the block is left alone');
     h.run('timelineSegments[0].end_time = new Date().toISOString(); allCameras = [{id:"a",name:"Front"},{id:"b",name:"Back"}]; selectedCameras = ["a","b"]');
-    assert.deepEqual(seekAt(98), [base + 98000, 0], 'several cameras are left alone');
+    assert.deepEqual(seekAt(98), [base + 90000, 0], 'a missing camera does not prevent backing off');
+    h.run(`timelineSegments.push({camera_id:'b',file_path:'/recordings/b.mp4',
+      start_time:'${STARTED}',end_time:new Date(${base + 120000}).toISOString()})`);
+    assert.deepEqual(seekAt(102), [base + 102000, 0], 'only published footage covers this amber unit');
   }
 
   // Play after playback ran dry inside the open block starts again from the selected position.

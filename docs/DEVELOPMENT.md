@@ -114,11 +114,13 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 
 - At the end of a file playback goes on with the next one (`playback-seek-session.js`). With one camera that is the only later file that starts within 5 seconds of the end.
 - With several cameras each one moves on alone (`continuePlaybackCells`). They share one clock, the position of the camera that is furthest on, and a camera takes that position when it loads its next file. A camera without a recording there shows the message and joins again at its next recording. Playback stops when no camera has a recording within 5 seconds. A camera whose file is still opening counts as playing.
+- Near a growing recording's head, the cameras seek to one absolute time, ten seconds behind the earliest playable snapshot end where shared coverage allows. The target never precedes a participating file's start. Late snapshots catch up to the running clock when ready, without pausing other cameras or continuously correcting playback.
 - A file that is still being written is served as a finished MP4 of its complete fragments (`open_recording_snapshot.go`). Its header is given the full length (`mehd`) and an index (`sidx`). Firefox needs the first: without it, it knows only the length of what it has downloaded, and a seek beyond that starts at the beginning of the file.
 - Loading a day also asks for the files being written, so a seek made right after it (a click on an event) finds them.
 - Multi-camera continuation indexes start-sorted intervals by camera, with prefix maximum ends to preserve overlaps. In-place timeline merges and open snapshot changes invalidate the index. The page shares one bounded split plan between initial loads and refreshes (see [recording layout](RECORDING_LAYOUT.md)).
 - Event list validators cover the process epoch, history revision and camera filter. Every change to the event history must advance the revision under the same lock. A matching request returns 304 before copying, sorting or encoding. The event log and marker poll share the accepted full list, not a day-specific subset.
 - Tests: `tests/frontend/multi-camera-continuation.cjs`, and the `seek`, `empty` and `multi` scenarios of `tests/firefox/run.py` in a real browser.
+- Run the near-head scenario alone with `python3 tests/firefox/warm_sync.py` (Playwright Firefox and FFmpeg with libx264). It generates two fragmented snapshots locally and delays one until the first camera advances. The visible positions must keep advancing within half a second of each other.
 
 ## Exports
 

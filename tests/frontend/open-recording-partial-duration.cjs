@@ -94,10 +94,13 @@ async function main() {
     assert.equal(g.video.currentTime, 26);
   }
 
-  // With several cameras the seek is not moved back before loading, so the position is kept behind the end here.
+  // A snapshot refresh between seek and adoption must not move the shared target.
   {
     const h = harness(['a', 'b']);
+    h.run('timelineSegments[0].open_duration_ms = 100000; openRecEntries.set("a", timelineSegments[0])');
     h.start(98, 0);
+    assert.equal(h.run('openRecWant.ms'), base + 90000);
+    h.run('timelineSegments[0].open_duration_ms = 104000');
     h.video.duration = 100; h.video.currentTime = 98;
     h.tick();
     assert.equal(h.video.currentTime, 90);
