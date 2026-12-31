@@ -52,6 +52,19 @@ func TestStampedRecoveryPublishesMtimeEndAndPreservesFailures(t *testing.T) {
  })}
 }
 
+func TestEventRecoveryRefusesNormalCollision(t *testing.T) {
+ camera:=t.TempDir()
+ name:="20261110_235500_E20261111_001000_cam_id_x.mp4"
+ temp:=filepath.Join(camera,name+".tmp")
+ normal:=filepath.Join(camera,"20261110",name)
+ if err:=os.Mkdir(filepath.Dir(normal),0700);err!=nil {t.Fatal(err)}
+ if err:=os.WriteFile(normal,[]byte("existing"),0600);err!=nil {t.Fatal(err)}
+ if err:=os.WriteFile(temp,[]byte("candidate"),0600);err!=nil {t.Fatal(err)}
+ if _,err:=recoverStampedTemporary(context.Background(),camera,temp,acceptPublicationFixture);!errors.Is(err,os.ErrExist) {t.Fatal(err)}
+ assertPublicationBytes(t,normal,"existing")
+ assertPublicationBytes(t,temp,"candidate")
+}
+
 func TestStartupUsesStampedRecoveryAndDoesNotTraverseStaging(t *testing.T) {
  installEventFailureTools(t,0,false)
  camera:=t.TempDir();source:=filepath.Join(camera,"20261110_235500_cam_id_x.mp4.tmp")

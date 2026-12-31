@@ -170,7 +170,7 @@ func (p *filesystemPruner) runPass(ctx context.Context) {
  if usage.UsedPercent<trigger {p.setNotMet(false);return}
  if p.guardBlocks(usage) {return}
 
- results,before,inspectFailed,ok:=p.pruneCameras(ctx,trigger)
+ results,before,inspectFailed,ok:=p.pruneCameras(ctx,ceiling)
  if !ok {return}
  p.removePrunedEvents(results)
 
@@ -197,7 +197,7 @@ func (p *filesystemPruner) runPass(ctx context.Context) {
 // own, because recorders publish their finished files under the same lease. The
 // before-reading is taken under the first lease, so it belongs to the same moment as
 // the deletion.
-func (p *filesystemPruner) pruneCameras(ctx context.Context,trigger float64) (results []pruneDayResult,before filesystemUsage,inspectFailed bool,ok bool) {
+func (p *filesystemPruner) pruneCameras(ctx context.Context,ceiling int) (results []pruneDayResult,before filesystemUsage,inspectFailed bool,ok bool) {
  for i,t:=range p.snapshot() {
   proceed:=func() bool {
    lease,err:=recordingMediaOwnership.acquire(ctx)
@@ -208,8 +208,10 @@ func (p *filesystemPruner) pruneCameras(ctx context.Context,trigger float64) (re
    if i==0 {
     before,err=p.read(p.root)
     if err!=nil {log.Println("Filesystem pruning skipped: recording filesystem usage is unknown");return false}
-    if before.UsedPercent<trigger {return false}
+    if before.UsedPercent<float64(filesystemPruneTrigger(ceiling)) {return false}
    }
+   // Each lease can queue behind other work. Leave a changed policy to its own pass.
+   if p.ceiling.get()!=ceiling {return false}
    if ctx.Err()!=nil || p.n.shuttingDown.Load() {return false}
    ok=true
    day,newest,err:=oldestPrunableDay(t.dir)
@@ -274,7 +276,7 @@ func (p *filesystemPruner) removePrunedEvents(results []pruneDayResult) {
   kept=append(kept,event)
  }
  removed:=len(p.n.events)-len(kept)
- if removed>0 {p.n.events=kept}
+ if removed>0 {p.n.events=kept;p.n.eventRevision++}
  p.n.mu.Unlock()
  if removed==0 {return}
  log.Printf("Filesystem pruning removed %d event record(s) for pruned days",removed)

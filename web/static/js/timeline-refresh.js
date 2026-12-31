@@ -37,7 +37,10 @@ function mergeRefreshedTimelineSegments(next) {
   const open = timelineSegments.filter(segment => segment.in_progress);
   const merged = next.map(segment => known.get(segment.file_path) || segment).concat(open);
   if (merged.length === timelineSegments.length && merged.every((segment, index) => segment === timelineSegments[index])) return false;
-  timelineSegments.splice(0, timelineSegments.length, ...merged);
+  // Split responses can exceed the engine's argument limit for splice.
+  timelineSegments.length = merged.length;
+  for (let i = 0; i < merged.length; i++) timelineSegments[i] = merged[i];
+  if (typeof invalidateCellIntervals === 'function') invalidateCellIntervals();
   renderTimeline();
   return true;
 }
@@ -53,22 +56,25 @@ async function timelineRefreshOnce() {
     query = `start_time=${encodeURIComponent(bounds.start_time)}&end_time=${encodeURIComponent(bounds.end_time)}`;
   } catch (error) { return false; }
   const headers = { 'X-SimpleNVR-Background': '1' };
-  if (timelineRefreshEtag && timelineRefreshQuery === query && timelineRefreshList === timelineSegments) headers['If-None-Match'] = timelineRefreshEtag;
+  const list = timelineSegments, key = JSON.stringify([query, cameras]);
+  const current = () => version === timelineRequestVersion && day === localDateKey(currentDate) && list === timelineSegments && JSON.stringify(cameras) === JSON.stringify(selectedCameras);
+  if (timelineRefreshEtag && timelineRefreshQuery === key && timelineRefreshList === list) headers['If-None-Match'] = timelineRefreshEtag;
   const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), TIMELINE_REFRESH_TIMEOUT_MS);
   timelineRefreshBusy = true;
   try {
     const response = await fetch(`/api/timeline/recordings?${query}`, { headers, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-    if (response.status === 304) { timelineRefreshFailures = 0; return false; }
+    if (!current() || controller.signal.aborted) return false;
+    if (response.status === 304 && headers['If-None-Match']) { timelineRefreshFailures = 0; return false; }
     if (!response.ok) throw new Error('Timeline refresh failed');
     const segments = await response.json();
     if (!Array.isArray(segments)) throw new Error('Invalid timeline response');
+    if (!current() || controller.signal.aborted) return false;
     timelineRefreshFailures = 0;
-    if (version !== timelineRequestVersion || day !== localDateKey(currentDate) || JSON.stringify(cameras) !== JSON.stringify(selectedCameras)) return false;
     const changed = mergeRefreshedTimelineSegments(segments.filter(segment => cameras.includes(segment.camera_id)));
-    timelineRefreshQuery = query; timelineRefreshEtag = response.headers.get('ETag'); timelineRefreshList = timelineSegments;
+    timelineRefreshQuery = key; timelineRefreshEtag = response.headers.get('ETag'); timelineRefreshList = timelineSegments;
     return changed;
   } catch (error) {
-    timelineRefreshFailures++;
+    if (current()) timelineRefreshFailures++;
     return false;
   } finally {
     clearTimeout(timeout);
@@ -81,24 +87,26 @@ async function timelineRefreshOnce() {
 // does not count toward the back-off of the recordings poll.
 function timelineRefreshSameEvents(next) {
   const known = typeof allEvents !== 'undefined' && Array.isArray(allEvents) ? allEvents : [];
-  return known.length === next.length && known.every((event, index) => event && next[index] && event.id === next[index].id);
+  return known.length === next.length && JSON.stringify(known) === JSON.stringify(next);
 }
 async function timelineRefreshEvents() {
-  if (timelineRefreshEventsBusy || typeof loadTimelineEvents !== 'function' || !timelineRefreshWanted()) return false;
+  if (timelineRefreshEventsBusy || typeof loadTimelineEvents !== 'function' || typeof acceptEventList !== 'function' || eventListLoading || !timelineRefreshWanted()) return false;
+  const eventVersion = eventRequestVersion;
   const version = timelineRequestVersion, day = localDateKey(currentDate);
   const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), TIMELINE_REFRESH_TIMEOUT_MS);
   timelineRefreshEventsBusy = true;
   try {
-    const response = await fetch('/api/events/list', { headers: { 'X-SimpleNVR-Background': '1' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-    if (!response.ok) return false;
+    const headers = { ...eventListHeaders(), 'X-SimpleNVR-Background': '1' };
+    const response = await fetch('/api/events/list', { headers, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+    if (response.status === 304 || !response.ok) return false;
     const events = await response.json();
-    if (!Array.isArray(events) || timelineRefreshSameEvents(events)) return false;
-    if (version !== timelineRequestVersion || day !== localDateKey(currentDate)) return false;
-    allEvents = events;
-    if (typeof window === 'object' && window) window.allEvents = events;
-    loadTimelineEvents(day);
-    renderTimeline();
-    return true;
+    if (!Array.isArray(events) || controller.signal.aborted || eventVersion !== eventRequestVersion || version !== timelineRequestVersion || day !== localDateKey(currentDate)) return false;
+    const tag = response.headers?.get('ETag') || null;
+    if (timelineRefreshSameEvents(events)) {
+      eventListTag = tag; eventTaggedList = allEvents;
+      return false;
+    }
+    return acceptEventList(events, eventVersion, tag);
   } catch (error) {
     return false;
   } finally {

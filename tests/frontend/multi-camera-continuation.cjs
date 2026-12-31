@@ -180,4 +180,21 @@ for (const [next, plays] of [[64, true], [70, false]]) {
   h.c.continuePlaybackCells(); h.settle(); h.play(5);
   assert.equal(h.videos[0].source, 'a2');
 }
+{
+  let parses = 0;
+  class CountDate extends Date { static parse(value) { parses++; return Date.parse(value); } }
+  const h = harness({ a: [], b: [], c: [], d: [], e: [] }, { Date: CountDate });
+  for (let i = 0; i < 7200; i++) h.add('abcde'[i % 5], [i, i + 2, 'file' + i]);
+  const next = (id, time) => h.c.nextCellSegment(id, null, START + time, START + time);
+  for (let i = 0; i < 4; i++) for (const id of 'abcde') assert.equal(next(id, 8000000), null);
+  assert.ok(parses <= 14420, 'idle cell parses: ' + parses);
+  vm.runInContext(fs.readFileSync('web/static/js/timeline-refresh.js', 'utf8'), h.c);
+  h.c.renderTimeline = () => {};
+  h.c.mergeRefreshedTimelineSegments(h.c.list.map((item, i) => i ? item : { ...item, file_path: 'replacement' }));
+  assert.equal(next('a', 0).file_path, 'replacement');
+  vm.runInContext(fs.readFileSync('web/static/js/playback-open-recording.js', 'utf8'), h.c);
+  const grow = fragments => h.c.openRecApply([['a', { available: true, id: 'live', started_at: new Date(START + 8000000).toISOString(), fragments, duration_ms: fragments * 5000 }]]);
+  grow(1); assert.equal(next('a', 8011000), null);
+  grow(4); assert.equal(next('a', 8011000).open_fragments, 4);
+}
 console.log('Multi-camera continuation regressions passed');

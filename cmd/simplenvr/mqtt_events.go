@@ -10,7 +10,6 @@ import (
  "log"
  "net/http"
  "net/http/httptest"
- "net/url"
  "os"
  "strings"
  "sync"
@@ -53,11 +52,8 @@ func (s MQTTSettings) validate() error {
   if s.Enabled {return errors.New("broker is required when MQTT is enabled")}
   return nil
  }
- u,err:=url.Parse(s.Broker)
- if err!=nil || u.Hostname()=="" {return errors.New("broker must be a URL such as tcp://host:1883 or ssl://host:8883")}
- switch u.Scheme {case "tcp","ssl","tls","mqtt","mqtts":default:return errors.New("broker scheme must be tcp, ssl, tls, mqtt or mqtts")}
- if u.User!=nil {return errors.New("put credentials in username/password, not in the broker URL")}
- return nil
+ _,err:=mqttEndpoint(s.Broker)
+ return err
 }
 
 // Topic layout: <prefix>/<camera name>/event
@@ -108,6 +104,8 @@ type mqttManager struct {
  mu sync.Mutex
  settings MQTTSettings
  client mqtt.Client
+ subscriptionStatus string
+ subscriptionCancel chan struct{}
  stopped bool
 }
 
@@ -140,44 +138,107 @@ func (m *mqttManager) save(s MQTTSettings) error {
 // Run is a gate background job: it connects with the saved settings and
 // disconnects when ctx ends (server shutdown).
 func (m *mqttManager) Run(ctx context.Context) {
+ m.updateMu.Lock()
  if err:=m.load();err!=nil {
   log.Printf("MQTT settings unavailable; MQTT events disabled: %v",err)
  } else {
   m.mu.Lock();s:=m.settings;m.mu.Unlock()
   m.apply(s)
  }
+ m.updateMu.Unlock()
  <-ctx.Done()
+ m.updateMu.Lock();defer m.updateMu.Unlock()
  m.mu.Lock()
  m.stopped=true
- if m.client!=nil {m.client.Disconnect(mqttDisconnectMillis);m.client=nil}
+ old:=m.client;m.client=nil
+ m.resetSubscriptionLocked()
  m.mu.Unlock()
+ if old!=nil {old.Disconnect(mqttDisconnectMillis)}
 }
 
+// Callers serialize settings changes and shutdown with updateMu. Never hold
+// mu while asking Paho to disconnect: callbacks also inspect the current client.
 func (m *mqttManager) apply(s MQTTSettings) {
- m.mu.Lock();defer m.mu.Unlock()
- if m.client!=nil {m.client.Disconnect(mqttDisconnectMillis);m.client=nil}
+ m.mu.Lock()
+ old:=m.client;m.client=nil
+ m.resetSubscriptionLocked()
  m.settings=s
- if m.stopped || !s.Enabled || s.Broker=="" {return}
+ stopped:=m.stopped
+ m.mu.Unlock()
+ if old!=nil {old.Disconnect(mqttDisconnectMillis)}
+ if stopped || !s.Enabled || s.Broker=="" {return}
+ opts,err:=m.clientOptions(s)
+ if err!=nil {log.Printf("MQTT invalid broker: %v",err);return}
+ client:=mqtt.NewClient(opts)
+ m.mu.Lock();m.client=client;m.mu.Unlock()
+ client.Connect() // retries in the background; state is reported by GET
+ go m.watchConnect(client,opts.Servers[0].String())
+}
+
+func (m *mqttManager) resetSubscriptionLocked() {
+ if m.subscriptionCancel!=nil {close(m.subscriptionCancel);m.subscriptionCancel=nil}
+ m.subscriptionStatus=""
+}
+
+func mqttGrant(token mqtt.Token,filter string) string {
+ if token.Error()!=nil {return "failed"}
+ result,ok:=token.(interface{Result() map[string]byte})
+ if !ok {return "failed"}
+ qos,ok:=result.Result()[filter]
+ if !ok {return "failed"}
+ switch qos {case 0,1:return "subscribed";case 0x80:return "refused"}
+ return "failed"
+}
+
+func (m *mqttManager) clientOptions(s MQTTSettings) (*mqtt.ClientOptions,error) {
+ endpoint,err:=mqttEndpoint(s.Broker)
+ if err!=nil {return nil,err}
  filter:=s.TopicPrefix+"/+/event"
- opts:=mqtt.NewClientOptions().AddBroker(s.Broker).
+ opts:=mqtt.NewClientOptions().AddBroker(endpoint.String()).
   SetClientID("simplenvr-"+generateID("mqtt",time.Now())[3:15]).
   SetUsername(s.Username).SetPassword(s.Password).
   SetCleanSession(true).SetAutoReconnect(true).
   SetConnectRetry(true).SetConnectRetryInterval(10*time.Second)
  opts.SetOnConnectHandler(func(c mqtt.Client){
-  token:=c.Subscribe(filter,1,func(_ mqtt.Client,msg mqtt.Message){
-   status,err:=m.handleMessage(nvr,nvr.save,s,msg.Topic(),msg.Retained(),msg.Payload(),time.Now())
-   if err!=nil {log.Printf("MQTT event on %q rejected (status %d): %v",msg.Topic(),status,err)}
-  })
+  m.mu.Lock()
+  if m.client!=c || !c.IsConnectionOpen() {m.mu.Unlock();return}
+  m.resetSubscriptionLocked()
+  // A new channel identifies each connection, including reconnects on the same client.
+  cancel:=make(chan struct{})
+  m.subscriptionCancel=cancel;m.subscriptionStatus="pending"
+  m.mu.Unlock()
   go func(){
-   if token.Wait() && token.Error()!=nil {log.Printf("MQTT subscribe to %s failed: %v",filter,token.Error())} else {log.Printf("MQTT subscribed to %s",filter)}
+   select {case <-cancel:return;default:}
+   token:=c.Subscribe(filter,1,func(_ mqtt.Client,msg mqtt.Message){
+    // Paho retains routes across reconnects. Only a replacement client
+    // invalidates these settings; the grant belongs to a single connection.
+    m.mu.Lock();current:=m.client==c;m.mu.Unlock()
+    if !current {return}
+    status,err:=m.handleMessage(nvr,nvr.save,s,msg.Topic(),msg.Retained(),msg.Payload(),time.Now())
+    if err!=nil {log.Printf("MQTT event on %q rejected (status %d): %v",msg.Topic(),status,err)}
+   })
+   select {case <-cancel:return;case <-token.Done():}
+   state:=mqttGrant(token,filter)
+   m.mu.Lock()
+   if m.client!=c || m.subscriptionCancel!=cancel || !c.IsConnectionOpen() {m.mu.Unlock();return}
+   m.subscriptionStatus=state
+   m.mu.Unlock()
+   log.Printf("MQTT event subscription %s: %s",filter,state)
   }()
  })
- opts.SetConnectionLostHandler(func(_ mqtt.Client,err error){log.Printf("MQTT connection lost: %v",err)})
- client:=mqtt.NewClient(opts)
- client.Connect() // retries in the background; state is reported by GET
- m.client=client
- go m.watchConnect(client,s.Broker)
+ // Paho dispatches connection loss asynchronously, possibly after reconnect.
+ opts.SetReconnectingHandler(func(c mqtt.Client,_ *mqtt.ClientOptions){
+  m.mu.Lock();defer m.mu.Unlock()
+  if m.client==c {m.resetSubscriptionLocked()}
+ })
+ opts.SetConnectionLostHandler(func(c mqtt.Client,err error){
+  m.mu.Lock()
+  if m.client!=c || c.IsConnectionOpen() {m.mu.Unlock();return}
+  m.resetSubscriptionLocked()
+  m.mu.Unlock()
+  log.Printf("MQTT connection lost: %v",err)
+ })
+ return opts,nil
 }
 
 // handleMessage is the broker-independent part of the subscription callback.
@@ -237,7 +298,9 @@ func (m *mqttManager) writeSettings(w http.ResponseWriter) {
  m.mu.Lock()
  s:=m.settings
  connected:=m.client!=nil && m.client.IsConnectionOpen()
+ state:=m.subscriptionStatus
+ switch {case !s.Enabled:state="disabled";case !connected:state="disconnected";case state=="":state="pending"}
  m.mu.Unlock()
  w.Header().Set("Content-Type","application/json")
- json.NewEncoder(w).Encode(map[string]interface{}{"enabled":s.Enabled,"broker":s.Broker,"username":s.Username,"password_set":s.Password!="","topic_prefix":s.TopicPrefix,"default_duration_seconds":s.DefaultDurationSeconds,"subscription":s.TopicPrefix+"/+/event","connected":connected})
+ json.NewEncoder(w).Encode(map[string]interface{}{"enabled":s.Enabled,"broker":s.Broker,"username":s.Username,"password_set":s.Password!="","topic_prefix":s.TopicPrefix,"default_duration_seconds":s.DefaultDurationSeconds,"subscription":s.TopicPrefix+"/+/event","connected":connected,"subscription_status":state,"subscribed":state=="subscribed"})
 }

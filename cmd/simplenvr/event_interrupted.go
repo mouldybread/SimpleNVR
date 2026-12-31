@@ -31,7 +31,10 @@ func (bm *BufferManager) publishInterruptedEvent(job *bufferEvent) string {
 	usable := validateRecording(ctx, capture) == nil
 	switch {
 	case job.join != nil: // stopped after the clip's footage was complete
-		return bm.assembleEventRecording(ctx, job, capture, job.clipEnd(), false)
+		if !job.join.noCapture && !usable {
+			return ""
+		}
+		return bm.assembleEventRecording(ctx, job, capture, job.inventory == nil)
 	case job.inventory == nil || job.timing == nil: // found after a restart: no segments are left to add
 	case usable:
 		if err := bm.tryBridgeEventGap(ctx, job, capture); err != nil {
@@ -40,24 +43,18 @@ func (bm *BufferManager) publishInterruptedEvent(job *bufferEvent) string {
 	default:
 		if bm.useEventSegments(ctx, job) == nil {
 			// The segmenter recorded the whole event, so nothing is missing.
-			return bm.assembleEventRecording(ctx, job, capture, job.clipEnd(), false)
+			return bm.assembleEventRecording(ctx, job, capture, false)
 		}
 	}
-	files := job.preFiles
-	if usable {
-		files = append(append([]string(nil), files...), capture)
-	} else {
+	if !usable {
+		// Do not replace a capture failure checkpoint if even the first
+		// selected input is unreadable. The output, not this check, sets length.
+		if len(job.preFiles) == 0 || validateRecording(ctx, job.preFiles[0]) != nil {
+			return ""
+		}
 		job.join = &eventJoin{noCapture: true}
 	}
-	// The name says how much footage there is, not how long the event was meant to be.
-	var length time.Duration
-	for _, file := range files {
-		length += recordingFileDuration(ctx, file)
-	}
-	if length <= 0 {
-		return ""
-	}
-	return bm.assembleEventRecording(ctx, job, capture, job.preStart.Add(length), true)
+	return bm.assembleEventRecording(ctx, job, capture, true)
 }
 
 // recordingFileDuration returns 0 for a file that cannot be read.
@@ -125,9 +122,15 @@ func recoverInterruptedEvent(ctx context.Context, n *NVR, c eventLeftovers, set 
 		}
 		job.preFiles = append(job.preFiles, path)
 	}
+	if err := job.restoreJoin(ctx); err != nil {
+		return false, err
+	}
 	m.Inputs = m.Inputs[:len(job.preFiles)]
 	if len(m.Inputs) == 0 {
 		job.preStart = m.CreatedAt
+		if exists, err := eventClipExists(c.dir, m.EventID, m.CreatedAt); err != nil || exists {
+			return false, err
+		}
 	}
 	bm := newBufferManager(ctx, &Camera{ID: c.id, RecordDir: c.dir})
 	defer bm.cancel()
@@ -145,7 +148,7 @@ func eventClipExists(camera, eventID string, start time.Time) (bool, error) {
 			return false, err
 		}
 		for _, entry := range entries {
-			if name := entry.Name(); strings.HasSuffix(name, id+".mp4") || strings.HasSuffix(name, id+"_partial.mp4") {
+			if name := strings.TrimSuffix(entry.Name(), ".tmp"); strings.HasSuffix(name, id+".mp4") || strings.HasSuffix(name, id+"_partial.mp4") {
 				return true, nil
 			}
 		}

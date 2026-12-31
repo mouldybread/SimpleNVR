@@ -311,6 +311,61 @@ func TestPruneRemovesEventsForThePrunedDay(t *testing.T) {
  if f.persists.Load()!=1 {t.Fatalf("saved %d times; want 1",f.persists.Load())}
 }
 
+func TestPruneIgnoresPendingFailedCeiling(t *testing.T) {
+ resetFilesystemCeiling(t,80)
+ f:=newPruneFixture(t,"a")
+ f.p.ceiling=recordingFilesystemCeiling
+ f.threeDays("a")
+ f.fs.setUsed(65)
+ unlinks,passes:=0,0
+ f.hook=func(string){unlinks++}
+ entered,release:=make(chan struct{}),make(chan struct{})
+ deps:=filesystemCeilingDeps{setting:f.p.ceiling,read:f.fs.read,onChange:func(){passes++},save:func(int) error {
+  close(entered)
+  <-release
+  return errors.New("disk failure")
+ }}
+ done:=make(chan int,1)
+ go func(){done<-doCeilingRequest(deps,http.MethodPost,`{"max_filesystem_used_percent":60}`).Code}()
+ <-entered
+ pending:=filesystemCeilingSnapshot(deps).Ceiling
+ f.p.runPass(context.Background())
+ path:=filepath.Join(t.TempDir(),"cameras.json")
+ err:=newCeilingNVR().saveAt(path)
+ close(release)
+ status:=<-done
+ if err!=nil {t.Fatal(err)}
+ raw,err:=os.ReadFile(path)
+ if err!=nil {t.Fatal(err)}
+ stored,err:=storedFilesystemCeiling(raw)
+ if err!=nil || stored!=80 || pending!=80 || status!=500 || f.p.ceiling.get()!=80 || passes!=0 || unlinks!=0 {
+  t.Fatalf("pending=%d unrelated save=%d (%v) status=%d final=%d passes=%d unlinks=%d",pending,stored,err,status,f.p.ceiling.get(),passes,unlinks)
+ }
+ f.mustExist("a","20261101/seg1.mp4")
+}
+
+func TestPruneRechecksCeilingAfterWaitingForLease(t *testing.T) {
+ f:=newPruneFixture(t,"a")
+ f.threeDays("a")
+ f.fs.setUsed(65)
+ f.ceiling.set(60)
+ lease,err:=recordingMediaOwnership.acquire(context.Background())
+ if err!=nil {t.Fatal(err)}
+ sampled,done:=make(chan struct{}),make(chan struct{})
+ var once sync.Once
+ f.p.read=func(root string)(filesystemUsage,error){
+  usage,err:=f.fs.read(root)
+  once.Do(func(){close(sampled)})
+  return usage,err
+ }
+ go func(){defer close(done);f.p.runPass(context.Background())}()
+ <-sampled
+ f.ceiling.set(80)
+ lease.release()
+ <-done
+ f.mustExist("a","20261101/seg1.mp4")
+}
+
 func TestPruneRunsOnCeilingChange(t *testing.T) {
  f:=newPruneFixture(t,"a")
  f.fs.setUsed(60)
@@ -322,7 +377,7 @@ func TestPruneRunsOnCeilingChange(t *testing.T) {
  go func(){defer close(done);f.p.run(ctx,nil)}()
  t.Cleanup(func(){cancel();<-done})
  f.mustExist("a","20261101/s.mp4")
- deps:=filesystemCeilingDeps{setting:f.ceiling,read:f.fs.read,save:func() error {return nil},onChange:f.p.requestPass}
+ deps:=filesystemCeilingDeps{setting:f.ceiling,read:f.fs.read,save:func(percent int) error {f.ceiling.set(percent);return nil},onChange:f.p.requestPass}
  if w:=doCeilingRequest(deps,http.MethodPost,`{"max_filesystem_used_percent":50}`);w.Code!=200 {t.Fatalf("status %d",w.Code)}
  waitFor(t,func() bool {return !f.exists("a","20261101")},"oldest day pruned after the ceiling change")
  f.mustExist("a","20261102/s.mp4")

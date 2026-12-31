@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ "encoding/json"
  "net/http/httptest"
  "os"
  "path/filepath"
@@ -118,7 +119,9 @@ func TestZeroRetentionRoundTripsThroughSaveAndLoad(t *testing.T) {
   if got:=n.cameras[cam.ID];got==nil || got.RetentionDays!=days {t.Fatalf("loaded retention for %d = %+v",days,got)}
   var written []byte
   if err:=n.saveAtWithWriter(path,func(target string,data []byte) error {if target==path {written=data};return nil});err!=nil {t.Fatalf("save %d: %v",days,err)}
-  if !strings.Contains(string(written),"\"retention_days\": "+itoa(days)) {t.Fatalf("saved file lost retention %d: %s",days,written)}
+  var saved struct {Cameras map[string]struct {Days *int `json:"retention_days"`} `json:"cameras"`}
+  if err:=json.Unmarshal(written,&saved);err!=nil {t.Fatal(err)}
+  if got:=saved.Cameras[cam.ID].Days;got==nil || *got!=days {t.Fatalf("saved file lost retention %d: %s",days,written)}
  }
 }
 

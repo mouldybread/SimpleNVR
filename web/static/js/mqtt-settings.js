@@ -119,6 +119,10 @@ function applyMQTTForm(data) {
 function showMQTTConnection(data, connecting) {
     let text;
     if (!data.enabled) text = '';
+    else if (data.connected && data.subscription_status === 'subscribed' && data.subscribed) text = 'Connected and subscribed to events.';
+    else if (data.connected && data.subscription_status === 'refused') text = 'Connected, but the broker refused the event subscription. Check topic permissions.';
+    else if (data.connected && data.subscription_status === 'failed') text = 'Connected, but the event subscription failed. Check the server log.';
+    else if (data.connected && data.subscription_status === 'pending') text = 'Connected. Waiting for the event subscription.';
     else if (data.connected) text = 'Connected to the broker.';
     else if (connecting) text = 'Connecting...';
     else text = 'Not connected. Check the broker address, credentials and the server log.';

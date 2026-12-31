@@ -136,6 +136,7 @@ func renderPreparedMedia(ctx context.Context,pins *pinnedExport,plan exportPlan,
  if err:=ctx.Err();err!=nil{return err}
  if mode!="copy" && mode!="accurate"{return errExportPlanInvalid}
  canonical,err:=buildExportPlan(plan.clips(),timelineWindow{Start:plan.Start,End:plan.End});if err!=nil{return err}
+ canonical.inheritOmissions(plan)
  canonical.logNotes()
  if pins==nil || output==nil || len(pins.files)!=len(canonical.Parts) || len(pins.identities)!=len(pins.files) || limit<1{return errExportPlanInvalid}
  info,err:=output.Stat();if err!=nil || !info.Mode().IsRegular() || info.Size()!=0{return errors.New("export output must be a new empty regular file")}

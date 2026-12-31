@@ -61,8 +61,8 @@ func parseRecoveryManifest(data []byte,cameraID string) (*eventRecoveryManifest,
  if err:=recoveryJSONValue(dec,0,&budget);err!=nil {return nil,errRecoveryInspection}
  if _,err:=dec.Token();err!=io.EOF {return nil,errRecoveryInspection}
  required:=[]string{"version","revision","camera_id","event_id","requested_start","requested_end","duration_seconds","created_at","observed_at","state","prebuffer_inputs","pinned_count","capture_name","partial"}
- if err:=exactRecoveryKeys(data,required,[]string{"failure_code","output_temporary","output_published","coverage_assessment"});err!=nil {return nil,err}
- var raw struct {Inputs []json.RawMessage `json:"prebuffer_inputs"`; Coverage json.RawMessage `json:"coverage_assessment"`}
+ if err:=exactRecoveryKeys(data,required,[]string{"failure_code","output_temporary","output_published","coverage_assessment","join_plan"});err!=nil {return nil,err}
+ var raw struct {Inputs []json.RawMessage `json:"prebuffer_inputs"`; Coverage json.RawMessage `json:"coverage_assessment"`; Plan json.RawMessage `json:"join_plan"`}
  if err:=json.Unmarshal(data,&raw);err!=nil || len(raw.Inputs)>maxRecoveryInputs {return nil,errRecoveryInspection}
  for _,input:=range raw.Inputs {if err:=exactRecoveryKeys(input,[]string{"name","metadata_start","metadata_end"},nil);err!=nil {return nil,err}}
  var m eventRecoveryManifest
@@ -83,6 +83,10 @@ func parseRecoveryManifest(data []byte,cameraID string) (*eventRecoveryManifest,
  if m.FailureCode!=failure {return nil,errRecoveryInspection}
  if m.State!="pinning" && m.State!="pin_failed" && m.PinnedCount!=len(m.Inputs) {return nil,errRecoveryInspection}
  publication:=m.State=="publishing" || m.State=="published" || m.State=="publication_failed"
+ if len(raw.Plan)!=0 {
+  if !publication && m.State!="assembling" {return nil,errRecoveryInspection}
+  if _,err:=m.parseJoin(m.JoinPlan);err!=nil {return nil,errRecoveryInspection}
+ }
  if publication {
   if len(m.OutputTemporary)>240 || !strings.HasSuffix(m.OutputTemporary,".tmp") {return nil,errRecoveryInspection}
   normal:=strings.TrimSuffix(m.OutputTemporary,".tmp")

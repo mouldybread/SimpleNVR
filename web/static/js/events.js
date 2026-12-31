@@ -5,12 +5,55 @@ let currentPage = 1;
 let eventsPerPage = 25;
 const COMMON_EVENT_TYPES = ['Motion Detected','Person Detected','Vehicle Detected','Intrusion','Loitering','Object Removed','Object Left Behind','Sound Alert','Line Crossing','Tamper Alert'];
 
-function preloadEventsForTimeline() {
-  fetch('/api/events/list').then(response => response.json()).then(events => {
-    allEvents = events || []; window.allEvents = allEvents;
-    console.log(`Events preloaded: ${allEvents.length} events available`);
-  }).catch(error => { console.error('Failed to preload events:', error); allEvents = []; window.allEvents = []; });
+let eventRequestVersion = 0, eventListLoading = false;
+let eventListTag = null, eventTaggedList = null;
+function eventListHeaders() {
+  return eventListTag && eventTaggedList === allEvents ? { 'If-None-Match': eventListTag } : {};
 }
+
+// Event responses cover all days. Use the date on screen at completion, not
+// the date when the request began. Redraw markers without touching playback.
+function acceptEventList(events, version, tag = null) {
+  if (version !== eventRequestVersion || !Array.isArray(events)) return false;
+  allEvents = events;
+  eventListTag = tag;
+  eventTaggedList = events;
+  window.allEvents = events;
+  if (typeof loadTimelineEvents === 'function' && typeof renderTimeline === 'function' && typeof currentDate !== 'undefined') {
+    loadTimelineEvents(localDateKey(currentDate));
+    renderTimeline();
+  }
+  return true;
+}
+async function requestEventList(showList) {
+  const version = ++eventRequestVersion;
+  eventListLoading = true;
+  try {
+    const headers = eventListHeaders();
+    const response = await fetch('/api/events/list', { headers, cache: 'no-store' });
+    if (version !== eventRequestVersion) return;
+    if (response.status === 304) {
+      if (!headers['If-None-Match'] || headers['If-None-Match'] !== eventListHeaders()['If-None-Match']) throw new Error('Missing event snapshot');
+    } else {
+      if (!response.ok) throw new Error('Event request failed');
+      const events = await response.json();
+      if (!Array.isArray(events)) throw new Error('Invalid event list');
+      if (!acceptEventList(events, version, response.headers?.get('ETag'))) return;
+    }
+    if (showList) {
+      populateFilterDropdowns();
+      applyFilters();
+    }
+  } catch (error) {
+    if (version !== eventRequestVersion) return;
+    console.error('Failed to load events:', error);
+    const list = showList && document.getElementById('events-list');
+    if (list) list.innerHTML = '<p class="empty-note">Failed to load events</p>';
+  } finally {
+    if (version === eventRequestVersion) eventListLoading = false;
+  }
+}
+function preloadEventsForTimeline() { return requestEventList(false); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', preloadEventsForTimeline);
 else preloadEventsForTimeline();
 
@@ -71,21 +114,10 @@ function createEventsModal() {
   const modal = document.getElementById('events-modal');
   modal.onclick = e => { if (e.target === modal) closeEventsModal(); };
 }
-function loadEventsList() {
-  fetch('/api/events/list').then(response => response.json()).then(events => {
-    allEvents = events || []; window.allEvents = allEvents; populateFilterDropdowns(); applyFilters();
-  }).catch(error => {
-    console.error('Failed to load events:', error);
-    document.getElementById('events-list').innerHTML = '<p class="empty-note">Failed to load events</p>';
-  });
-}
+function loadEventsList() { return requestEventList(true); }
 function refreshEventsList() {
-  currentPage = 1; loadEventsList();
-  if (typeof renderTimeline === 'function') {
-    const dateStr = localDateKey(new Date());
-    if (typeof loadTimelineEvents === 'function') loadTimelineEvents(dateStr);
-    renderTimeline();
-  }
+  currentPage = 1;
+  return loadEventsList();
 }
 function populateFilterDropdowns() {
   const cameraSelect = document.getElementById('events-filter-camera');

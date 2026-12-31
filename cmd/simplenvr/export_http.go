@@ -163,16 +163,19 @@ func planExistingExportJob(parent context.Context,n *NVR,_ string,req exportCrea
  clips,err:=collectRecordingIntervals(ctx,[]timelineCamera{camera},timelineWindow{Start:start.UTC(),End:end.UTC()});if err!=nil{return nil,err}
  requested,err:=buildExportPlan(clips,timelineWindow{Start:start.UTC(),End:end.UTC()});if err!=nil{return nil,err};plan:=requested
  pins,err:=exportInputPins.prepare(ctx,requested.clips());if err!=nil{return nil,err};defer pins.Close()
- profiles:=make([]preparedMediaProfile,len(pins.files));for i,file:=range pins.files{profiles[i],err=inspectPreparedMediaProfile(ctx,file);if err!=nil{return nil,err}}
+ inspected,err:=inspectPlanningInputs(ctx,pins);if err!=nil{return nil,err}
+ profiles:=inspected.profiles
  var indices []copyFrameIndex
  if req.Mode=="copy" && requested.NeedsTrim{
   // Copy extends the range outward to the nearest safe IDR cuts (at most 30 s per
   // end, see validateCopyExtension). The job reports the extended range.
-  plan,indices,err=planKeyframeCopy(ctx,pins,requested);if err!=nil{return nil,err}
+  plan,indices,err=inspected.planKeyframeCopy(ctx,requested);if err!=nil{return nil,err}
   // Reinspect expanded coverage, so overlapping media outside the original
   // selection cannot become an implicit source choice.
   expanded,err:=collectRecordingIntervals(ctx,[]timelineCamera{camera},timelineWindow{Start:plan.Start,End:plan.End});if err!=nil{return nil,err};checked,err:=buildExportPlan(expanded,timelineWindow{Start:plan.Start,End:plan.End});if err!=nil{return nil,err}
   if len(checked.Parts)!=len(plan.Parts){return nil,errRecordingChanged};for i:=range checked.Parts{if checked.Parts[i].Clip.Path!=plan.Parts[i].Clip.Path || !sameMediaFile(checked.Parts[i].Clip.identity,plan.Parts[i].Clip.identity){return nil,errRecordingChanged}}
+  // The expanded scan includes omitted recordings that were not pinned.
+  plan.Notes=checked.Notes
  }
  if req.Mode=="copy"{for i:=1;i<len(profiles);i++{if !compatiblePreparedCopy(profiles[0],profiles[i]){return nil,errPreparedMediaProfile}}}else{if _,err:=preparedAccurateArguments(profiles,plan);err!=nil{return nil,err}}
  if sink,ok:=parent.Value(exportSavedRangeKey{}).(*exportSavedRange);ok && sink!=nil{sink.Start,sink.End=plan.Start.UTC(),plan.End.UTC();sink.EstimateBytes=estimateExportBytes(plan,req.Mode);sink.CameraName=cam.Name}

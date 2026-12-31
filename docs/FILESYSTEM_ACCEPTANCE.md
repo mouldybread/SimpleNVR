@@ -25,8 +25,12 @@ Only the camera capture input is a file fixture. `filesystem_prune_acceptance.py
 - Ceiling-not-met is logged exactly once.
 - A clean shutdown persists the ceiling (`cameras.json`, mode 0600) and a restart keeps it.
 
-Each `POST /api/storage/ceiling` asks for one pass, so CI does not wait for the 5-minute
-timer.
+Saving a changed ceiling requests a pruning pass. Saving the same value again does
+not. CI repeats the first low ceiling and checks that the second day stays intact,
+then lowers the ceiling by one point to request another pass. It restores the first
+value once usage is below the trigger. For the guard and failure checks it alternates
+11% and 10%, ending at 10% for the no-prunable-day check and restart. The normal
+5-minute timer is unchanged.
 
 ## What CI does not prove
 
@@ -50,9 +54,10 @@ deleted footage is not recoverable. Do not point this at your real recordings.**
    pass (`docker logs <name>`). Because a snapshot holds the deleted blocks, expect
    `Filesystem pruning paused: deleting did not raise available space by at least 1 MiB`
    after the first pass, and no further days removed.
-7. Destroy the snapshot (`zfs destroy pool/simplenvr-test@before`) and set the ceiling
-   again. Expect `Filesystem pruning resumed` and further days removed, one per camera
-   per pass.
+7. Destroy the snapshot (`zfs destroy pool/simplenvr-test@before`) and choose a different
+   valid ceiling still below current usage, or wait for the scheduled pass if usage is
+   still above the trigger. Saving the same value does not request a pass. Expect
+   `Filesystem pruning resumed` and further days removed, one per camera per pass.
 8. Leave the instance running through at least one 5-minute interval and confirm the
    scheduled pass and (for a camera with a retention limit) age cleanup happen.
 9. Confirm the newest day folder and the evidence files from step 2 are untouched, and

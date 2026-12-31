@@ -196,11 +196,8 @@ func TestEventClipJoinsPrebufferAndCaptureWithoutGapOrRepeat(t *testing.T) {
 				t.Fatalf("published clips %v: %v", clips, err)
 			}
 			clip := clips[0]
-			end := now.Add(seconds * time.Second)
-			if tc.noVideo {
-				end = now.Add(10 * time.Second)
-			}
-			if stamp, err := parseStampedName(filepath.Base(clip)); err != nil || stamp.End.Before(end) || stamp.End.Sub(end) > time.Second {
+			end := stampedCeilSecond(job.preStart.Add(recordingFileDuration(context.Background(), clip)))
+			if stamp, err := parseStampedName(filepath.Base(clip)); err != nil || !stamp.End.Equal(end) {
 				t.Errorf("clip %s should end at %v: %v", clip, end, err)
 			}
 			want, got := bridgePictures(t, ffmpeg, source), bridgePictures(t, ffmpeg, clip)

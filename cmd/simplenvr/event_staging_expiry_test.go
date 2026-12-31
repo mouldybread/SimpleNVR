@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +11,10 @@ import (
 
 func TestEventWorkingFilesExpireWithTheCameraRetention(t *testing.T) {
 	const day = 24 * time.Hour
+	full := map[string]time.Duration{"event.mp4": 3 * day, "concat.txt": 3 * day, "recovery.json": 3 * day, "assembly.part": 3 * day, "recovery.part": 3 * day, "recovery-retry.part": 3 * day, "recovery-concat.txt": 3 * day}
+	for i := range maxRecoveryInputs {
+		full[fmt.Sprintf("pre_%03d.mp4", i)] = 3 * day
+	}
 	for _, tc := range []struct {
 		name    string
 		days    int
@@ -19,6 +24,9 @@ func TestEventWorkingFilesExpireWithTheCameraRetention(t *testing.T) {
 	}{
 		{name: "expired", days: 2, files: map[string]time.Duration{"pre_000.mp4": 3 * day, "event.mp4": 3 * day, "concat.txt": 3 * day, "recovery.json": 3 * day}, deleted: true},
 		{name: "expired without a manifest", days: 2, files: map[string]time.Duration{"pre_000.mp4": 3 * day}, deleted: true},
+		{name: "full interrupted recovery", days: 2, files: full, deleted: true},
+		{name: "unrecognized retry", days: 2, files: map[string]time.Duration{"recovery.part": 3 * day, "recovery-other.part": 3 * day}},
+		{name: "recent retry", days: 2, files: map[string]time.Duration{"assembly.part": 3 * day, "recovery-retry.part": day}},
 		{name: "expired with an unfinished manifest", days: 2, files: map[string]time.Duration{"recovery-owned-00ff.json.tmp": 3 * day, "recovery-123.json.tmp": 3 * day}, deleted: true},
 		{name: "one file is newer", days: 2, files: map[string]time.Duration{"pre_000.mp4": 3 * day, "event.mp4": day}},
 		{name: "within retention", days: 4, files: map[string]time.Duration{"event.mp4": 3 * day}},

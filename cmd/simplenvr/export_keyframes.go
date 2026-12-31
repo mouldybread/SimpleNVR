@@ -107,13 +107,38 @@ func copyOutpoint(index copyFrameIndex,part exportPlanPart)float64{
  }
  return index.origin+part.Out.Seconds()
 }
-func planKeyframeCopy(ctx context.Context,pins *pinnedExport,requested exportPlan)(exportPlan,[]copyFrameIndex,error){
+// The planner owns these pins exclusively. Keep the profiles with their original
+// descriptors; only the resulting plan and frame indices may escape to rendering.
+type inspectedPlanningInputs struct {
+ pins *pinnedExport
+ files []*os.File
+ profiles []preparedMediaProfile
+}
+func inspectPlanningInputs(ctx context.Context,pins *pinnedExport)(*inspectedPlanningInputs,error){
+ if len(pins.files)==0 || len(pins.files)!=len(pins.identities){return nil,errExportPlanInvalid}
+ if err:=pins.validate(ctx);err!=nil{return nil,err}
+ inputs:=&inspectedPlanningInputs{pins:pins,files:append([]*os.File(nil),pins.files...),profiles:make([]preparedMediaProfile,len(pins.files))}
+ for i,file:=range inputs.files{
+  profile,err:=inspectPreparedMediaProfile(ctx,file);if err!=nil{return nil,err}
+  inputs.profiles[i]=profile
+ }
+ if err:=pins.validate(ctx);err!=nil{return nil,err}
+ return inputs,nil
+}
+func (inputs *inspectedPlanningInputs) planKeyframeCopy(ctx context.Context,requested exportPlan)(exportPlan,[]copyFrameIndex,error){
+ pins:=inputs.pins
+ n:=len(requested.Parts)
+ if n==0 || n!=len(inputs.profiles) || n!=len(inputs.files) || n!=len(pins.files) || n!=len(pins.identities){return exportPlan{},nil,errExportPlanInvalid}
  if err:=pins.validate(ctx);err!=nil{return exportPlan{},nil,err}
+ for i,part:=range requested.Parts{
+  if inputs.files[i]!=pins.files[i] || part.Clip.identity==nil || !sameMediaFile(part.Clip.identity,pins.identities[i]){return exportPlan{},nil,errRecordingChanged}
+  if len(inputs.profiles[i].Streams)==0{return exportPlan{},nil,errPreparedMediaProfile}
+ }
  indices:=make([]copyFrameIndex,len(requested.Parts));parts:=requested.clips()
  start,end:=requested.Start,requested.End
  for i,part:=range requested.Parts{
   index,err:=inspectCopyFrames(ctx,pins.files[i]);if err!=nil{return exportPlan{},nil,err}
-  profile,err:=inspectPreparedMediaProfile(ctx,pins.files[i]);if err!=nil{return exportPlan{},nil,err}
+  profile:=inputs.profiles[i]
   if len(profile.Streams)==2{rate,err:=preparedMediaSeconds(profile.Streams[1].SampleRate);if err!=nil || rate<=0{return exportPlan{},nil,errPreparedMediaProfile};index.audioAllowance=time.Duration(math.Ceil(1024/rate*float64(time.Second)))}
   duration:=part.Clip.End.Sub(part.Clip.Start)
   in,err:=copyBoundary(index.keys,part.In,duration,false);if err!=nil{return exportPlan{},nil,err}
@@ -123,6 +148,7 @@ func planKeyframeCopy(ctx context.Context,pins *pinnedExport,requested exportPla
   indices[i]=index
  }
  plan,err:=buildExportPlan(parts,timelineWindow{Start:start,End:end});if err!=nil{return plan,nil,err}
+ plan.inheritOmissions(requested)
  if err:=validateCopyExtensionWithin(requested,plan,copyExtensionLimit(ctx));err!=nil{return plan,nil,err}
  return plan,indices,pins.validate(ctx)
 }
@@ -131,19 +157,19 @@ func planKeyframeCopy(ctx context.Context,pins *pinnedExport,requested exportPla
 // duration directives, so a directive that counts time the media does not hold leaves a pause at the
 // join. A recording that holds all of its named time, or a part that stops short of the recording's
 // end, has no shortfall.
-func copyShortfalls(ctx context.Context,pins *pinnedExport,plan exportPlan)([]time.Duration,time.Duration,error){
- shortfall:=make([]time.Duration,len(plan.Parts));var total time.Duration
+func copyShortfalls(ctx context.Context,pins *pinnedExport,plan exportPlan)([]time.Duration,error){
+ shortfall:=make([]time.Duration,len(plan.Parts))
  for i,part:=range plan.Parts{
   named:=part.Clip.End.Sub(part.Clip.Start)
   if part.Out<named{continue}
-  actual,err:=probeVideoDuration(ctx,pins.files[i]);if err!=nil{return nil,0,err}
+  actual,err:=probeVideoDuration(ctx,pins.files[i]);if err!=nil{return nil,err}
   if actual<=0 || actual>=named{continue}
   short:=named-actual
-  if short>=part.End.Sub(part.Start){return nil,0,errCopyUnsafeCut}
-  shortfall[i]=short;total+=short
+  if short>=part.End.Sub(part.Start){return nil,errCopyUnsafeCut}
+  shortfall[i]=short
   if short>copyShortMediaNote{log.Printf("export copy: a recording for camera %s holds %s of media but is named for %s; the join follows the media",part.Clip.CameraID,actual.Round(time.Millisecond),named)}
  }
- return shortfall,total,nil
+ return shortfall,nil
 }
 func renderKeyframeCopy(ctx context.Context,pins *pinnedExport,plan exportPlan,indices []copyFrameIndex,output *os.File,limit int64)error{
  if len(indices)!=len(plan.Parts) || len(pins.files)!=len(indices){return errExportPlanInvalid}
@@ -152,11 +178,18 @@ func renderKeyframeCopy(ctx context.Context,pins *pinnedExport,plan exportPlan,i
  info,err:=output.Stat();if err!=nil || info.Size()!=0 || !info.Mode().IsRegular(){return errExportPlanInvalid}
  profiles:=make([]preparedMediaProfile,len(indices))
  for i:=range profiles{profiles[i],err=inspectPreparedMediaProfile(ctx,pins.files[i]);if err!=nil{return err};if i>0 && !compatiblePreparedCopy(profiles[0],profiles[i]){return errPreparedMediaProfile}}
- shortfall,shortTotal,err:=copyShortfalls(ctx,pins,plan);if err!=nil{return err}
+ shortfall,err:=copyShortfalls(ctx,pins,plan);if err!=nil{return err}
  manifest,err:=os.CreateTemp("","simplenvr-keycopy-*.ffconcat");if err!=nil{return err};defer manifest.Close();defer os.Remove(manifest.Name())
  if err:=os.Remove(manifest.Name());err!=nil{return err}
  if _,err:=io.WriteString(manifest,"ffconcat version 1.0\n");err!=nil{return err}
- for i,part:=range plan.Parts{if _,err:=fmt.Fprintf(manifest,"file '/proc/self/fd/%d'\ninpoint %.9f\noutpoint %.9f\nduration %s\n",i+4,indices[i].origin+part.In.Seconds(),copyOutpoint(indices[i],part),trimSeconds(part.End.Sub(part.Start)-shortfall[i]));err!=nil{return err}}
+ // Sum the exact durations sent to concat. The name-based estimate already
+ // deducts rounding overlaps, which can represent the same measured shortfall.
+ var expected time.Duration
+ for i,part:=range plan.Parts{
+  portion:=part.End.Sub(part.Start)-shortfall[i]
+  expected+=portion
+  if _,err:=fmt.Fprintf(manifest,"file '/proc/self/fd/%d'\ninpoint %.9f\noutpoint %.9f\nduration %s\n",i+4,indices[i].origin+part.In.Seconds(),copyOutpoint(indices[i],part),trimSeconds(portion));err!=nil{return err}
+ }
  if _,err:=manifest.Seek(0,io.SeekStart);err!=nil{return err}
  // Keep concat's presentation origin at zero rather than rebasing to an
  // earlier seek-preroll packet. Negative video DTS is required for B-frames.
@@ -178,7 +211,7 @@ func renderKeyframeCopy(ctx context.Context,pins *pinnedExport,plan exportPlan,i
  // round at each end, so they get the name rounding allowance. The reference is the joined footage, which a
  // joined gap or a recording shorter than its name makes shorter than the window.
  tolerance:=100*time.Millisecond;if len(plan.Parts)>1{tolerance=exportDurationSlack}
- duration,err:=probeVideoDuration(ctx,output);if err!=nil{return err};delta:=duration-(plan.expectedDuration()-shortTotal);if delta<0{delta=-delta};if delta>tolerance{return errCopyUnsafeCut}
+ duration,err:=probeVideoDuration(ctx,output);if err!=nil{return err};delta:=duration-expected;if delta<0{delta=-delta};if delta>tolerance{return errCopyUnsafeCut}
  // Decode the candidate without changing it. No undecodable random-access
  // start is advertised as a ready download. Time/resource limits still apply.
  validate:=ffmpegCommand(ctx,"-hide_banner","-loglevel","error","-nostdin","-xerror","-protocol_whitelist","file,pipe","-format_whitelist","mov","-f","mov","-i","/proc/self/fd/3","-map","0:v:0","-map","0:a:0?","-f","null","-")

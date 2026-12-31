@@ -4,7 +4,9 @@ Notes for people building, testing or changing SimpleNVR. Users do not need this
 
 ## Run from source
 
-Run from the repository root. Templates and static files are found relative to the working directory.
+Native builds and tests require Linux. Recording publication uses `renameat2` with no-replace semantics, and media tools reopen pinned descriptors through `/proc/self/fd`. On macOS or Windows, develop inside a Linux container or VM, or use WSL 2 on Windows. Run the commands inside Linux from the repository root so the server can find its templates and static files.
+
+Use Go 1.26, FFmpeg (including `ffmpeg` and `ffprobe` with libx264 and AAC support for the media fixtures) and Node.js (CI uses 22 for frontend tests). Put the tools on `PATH` in the development environment.
 
 ```sh
 go run ./cmd/simplenvr
@@ -17,9 +19,7 @@ TZ=UTC node tests/frontend/<name>.cjs
 
 Python acceptance helper tests: `python3 -m unittest discover -s tests/acceptance`
 
-Go 1.26 is required.
-
-The `cmd/simplenvr` package uses `golang.org/x/sys/unix`, so it builds on Linux and macOS only. On Windows, run the Go tests in WSL, a container or CI. `GOOS=linux go vet ./cmd/simplenvr` checks that the code compiles from Windows but runs nothing.
+Browser acceptance runs are separate from the Node tests. They require Python 3, Playwright and the browser selected by the workflow. For example, safety CI uses `python3 -m pip install 'playwright==1.56.0'` and `python3 -m playwright install --with-deps chrome`. The Firefox workflow uses `firefox` instead. Runtime container checks also require Docker.
 
 ## Build an image
 
@@ -30,6 +30,8 @@ docker build -t simplenvr .
 ```
 
 The image keeps the web files in `/app/web/templates` and `/app/web/static`, with `WORKDIR /app`. `Dockerfile.dev` uses `air` to rebuild on change (see `.air.toml`).
+
+To test unreleased code, point a development copy of the Compose file at the local `simplenvr` image built above and use separate scratch directories. The example defaults to the registry's stable `latest` image. The [release workflow](../.github/workflows/docker-publish.yml) moves that tag only when the version matches GitHub's Latest release. A tag push alone does not make a pre-release stable.
 
 ## Layout
 
@@ -63,6 +65,20 @@ Versions are pinned in `go.mod` and `go.sum`. CI and the Docker build use `GOFLA
 - `/recordings/.auth/settings.json`: session timeouts. If it is damaged or out of range, SimpleNVR refuses to start until you fix or delete it.
 - `/recordings/mqtt.json`: MQTT settings (mode 0600, password never shown)
 - `/certs/cert.pem` and `/certs/key.pem`: TLS certificate, created on first start if missing. At startup a certificate that SimpleNVR made itself is renewed with the same key once it has less than 30 days left (`renewOwnCertificate` in `tls_certificate.go`). If that fails, the old one stays in use and the log says so.
+
+### Event history save costs
+
+SimpleNVR writes compact JSON with a trailing newline to `cameras.json`. Older indented files still load. Saves remain synchronous and serialized: the writer validates both the new document and the existing primary, then backs up the previous primary byte for byte before replacing it. The first backup after an upgrade can therefore still be indented. Format a copy for manual inspection rather than editing the live file.
+
+Run `go test ./cmd/simplenvr -run ^$ -bench BenchmarkEventPersistence -benchmem -benchtime=3x -count=2` from the repository root. Each case seeds a temporary primary with the same synthetic history used for every timed save. The write metric adds the primary and backup payload lengths, not filesystem overhead. These Linux/amd64 results compare indented and compact saves across two runs:
+
+| Events | Written bytes/save, indented | Written bytes/save, compact | Allocated MB/save, indented | Allocated MB/save, compact |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 45,594 | 33,954 | 0.33 to 0.35 | 0.27 to 0.30 |
+| 1,000 | 454,194 | 338,154 | 3.38 | 2.80 to 2.98 |
+| 10,000 | 4,540,194 | 3,380,154 | 41.90 | 28.70 |
+
+The fixture writes about 26% fewer bytes, but allocation counts barely change (about 80,200 at 10,000 events). Saves still process the entire history. At 10,000 events the observed time fell from 283 to 296 ms per save to 227 to 266 ms; smaller cases had overlapping timings. Storage latency and host load vary, so use bytes and allocations rather than a fixed latency target.
 
 ## How recordings are found
 
@@ -100,6 +116,8 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 - With several cameras each one moves on alone (`continuePlaybackCells`). They share one clock, the position of the camera that is furthest on, and a camera takes that position when it loads its next file. A camera without a recording there shows the message and joins again at its next recording. Playback stops when no camera has a recording within 5 seconds. A camera whose file is still opening counts as playing.
 - A file that is still being written is served as a finished MP4 of its complete fragments (`open_recording_snapshot.go`). Its header is given the full length (`mehd`) and an index (`sidx`). Firefox needs the first: without it, it knows only the length of what it has downloaded, and a seek beyond that starts at the beginning of the file.
 - Loading a day also asks for the files being written, so a seek made right after it (a click on an event) finds them.
+- Multi-camera continuation indexes start-sorted intervals by camera, with prefix maximum ends to preserve overlaps. In-place timeline merges and open snapshot changes invalidate the index. The page shares one bounded split plan between initial loads and refreshes (see [recording layout](RECORDING_LAYOUT.md)).
+- Event list validators cover the process epoch, history revision and camera filter. Every change to the event history must advance the revision under the same lock. A matching request returns 304 before copying, sorting or encoding. The event log and marker poll share the accepted full list, not a day-specific subset.
 - Tests: `tests/frontend/multi-camera-continuation.cjs`, and the `seek`, `empty` and `multi` scenarios of `tests/firefox/run.py` in a real browser.
 
 ## Exports

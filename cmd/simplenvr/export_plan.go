@@ -40,12 +40,11 @@ type exportPlan struct {
  // Notes lists what was repaired: "gap" (footage missing between two recordings), "overlap" (more than a
  // second of footage repeated) and "contained" (a recording inside another one, left out).
  Notes []exportPlanNote
- // Expected is the media duration the export should produce: the parts, less the name rounding overlaps.
+ // Expected estimates joined duration from names. Trimmed Copy uses its measured concat portions instead.
  Expected time.Duration
 }
 
-// Planning is metadata-only. Offsets are not sent to the stream-copy encoder
-// until a separately verified trim execution policy is implemented.
+// Planning is metadata-only. Subsection Copy verifies the offsets against IDR boundaries separately.
 // The window edges must be covered. Between recordings a gap is joined, an overlap of up to a second is joined,
 // a longer overlap keeps both recordings whole, and a recording inside another is left out. Each repair but the
 // rounding overlap is recorded in the plan.
@@ -67,8 +66,12 @@ func buildExportPlan(clips []recordingInterval,window timelineWindow) (exportPla
  }
  sort.Slice(plan.Parts,func(i,j int) bool {
   a,b:=plan.Parts[i],plan.Parts[j]
-  if a.Start.Equal(b.Start) {if a.End.Equal(b.End) {return a.Clip.Path<b.Clip.Path};return a.End.Before(b.End)}
-  return a.Start.Before(b.Start)
+  if !a.Start.Equal(b.Start) {return a.Start.Before(b.Start)}
+  // Visit the enclosing interval first, even when clipping created the tie.
+  if !a.End.Equal(b.End) {return a.End.After(b.End)}
+  if !a.Clip.Start.Equal(b.Clip.Start) {return a.Clip.Start.Before(b.Clip.Start)}
+  if !a.Clip.End.Equal(b.Clip.End) {return a.Clip.End.After(b.Clip.End)}
+  return a.Clip.Path<b.Clip.Path
  })
  cursor:=window.Start
  var kept []exportPlanPart
@@ -104,7 +107,12 @@ func (plan exportPlan) clips() []recordingInterval {
  return result
 }
 
-// expectedDuration is what the finished export should last. Without a computed value it is the window.
+// Replanning from kept clips can reconstruct gaps and overlaps, but not omitted clips.
+func (plan *exportPlan) inheritOmissions(previous exportPlan) {
+ for _,note:=range previous.Notes {if note.Kind=="contained" {plan.Notes=append(plan.Notes,note)}}
+}
+
+// expectedDuration is the name-based estimate. Without a computed value it is the window.
 func (plan exportPlan) expectedDuration() time.Duration {
  if plan.Expected>0 {return plan.Expected}
  return plan.End.Sub(plan.Start)

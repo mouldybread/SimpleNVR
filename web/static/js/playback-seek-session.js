@@ -96,19 +96,61 @@ function retireOpenCell(session) {
   if (!session.segment || !session.segment.in_progress || getOrderedSelectedCameras().length<2) return false;
   session.lost=true;continuePlaybackCells();return true;
 }
+// Parse stable objects once even when a growing snapshot changes the list.
+// Prefix maximum ends let a search skip expired files without skipping an
+// older, longer file overlapping a newer one. Equal starts retain list order.
+const cellTimes = new WeakMap();
+let cellIndexList = null, cellIndexLength = 0, cellIndex = new Map(), indexedOpen = [];
+function invalidateCellIntervals() { cellIndexList = null; }
+function cellIntervals(camera) {
+  // Closing one snapshot and appending another can leave length unchanged.
+  if (cellIndexList !== timelineSegments || cellIndexLength !== timelineSegments.length ||
+      indexedOpen.some(({index,item,to}) => timelineSegments[index] !== item || item.end_time !== to)) {
+    cellIndex = new Map();
+    indexedOpen = [];
+    for (const [index,item] of timelineSegments.entries()) {
+      if (item.in_progress) indexedOpen.push({index,item,to:item.end_time});
+      let times = cellTimes.get(item);
+      if (!times || times.from !== item.start_time || times.to !== item.end_time) {
+        times = { from:item.start_time, to:item.end_time, start:Date.parse(item.start_time), end:Date.parse(item.end_time) };
+        cellTimes.set(item,times);
+      }
+      if (!Number.isFinite(times.start) || !Number.isFinite(times.end)) continue;
+      if (!cellIndex.has(item.camera_id)) cellIndex.set(item.camera_id,[]);
+      cellIndex.get(item.camera_id).push({ item, start:times.start, end:times.end });
+    }
+    for (const rows of cellIndex.values()) {
+      rows.sort((a,b)=>a.start-b.start);
+      let maxEnd = -Infinity;
+      for (const row of rows) row.maxEnd = maxEnd = Math.max(maxEnd,row.end);
+    }
+    cellIndexList = timelineSegments;
+    cellIndexLength = timelineSegments.length;
+  }
+  return cellIndex.get(camera) || [];
+}
+function firstCellInterval(camera,clock,latest,accept) {
+  const rows = cellIntervals(camera);
+  let lo=0,hi=rows.length;
+  while (lo<hi) {
+    const mid=(lo+hi)>>>1;
+    if (rows[mid].maxEnd<=clock) lo=mid+1; else hi=mid;
+  }
+  for (let i=lo;i<rows.length && rows[i].start<=latest;i++) {
+    const {item,start,end}=rows[i];
+    if (end>clock && accept(item,start)) return item;
+  }
+  return null;
+}
 // The first file of the camera that starts no later than `latest` and has not ended at the clock. The file that has just
 // been played is left out, because its stamped end can lie after its real one. A growing file counts only when it
 // reaches a few seconds past the clock.
 function nextCellSegment(camera,retired,clock,latest) {
-  let best=null;
-  timelineSegments.forEach(item=>{
-    const start=Date.parse(item.start_time),end=Date.parse(item.end_time);
-    if (item.camera_id!==camera || !item.file_path || item.closing || !(start<=latest) || !(end>clock)) return;
-    if (retired && (item.file_path===retired.path || (!retired.segment.in_progress && start<=Date.parse(retired.segment.start_time)))) return;
-    if (item.in_progress && !(start+item.open_duration_ms-Math.max(clock,start)>=3000)) return;
-    if (!best || start<Date.parse(best.start_time)) best=item;
+  const retiredStart=retired && !retired.segment.in_progress ? Date.parse(retired.segment.start_time) : -Infinity;
+  return firstCellInterval(camera,clock,latest,(item,start)=>{
+    if (!item.file_path || item.closing || start<=retiredStart || (retired && item.file_path===retired.path)) return false;
+    return !item.in_progress || start+item.open_duration_ms-Math.max(clock,start)>=3000;
   });
-  return best;
 }
 function continuePlaybackCells() {
   const cameras=getOrderedSelectedCameras();
@@ -145,7 +187,7 @@ function continuePlaybackCells() {
     const starts=idle.map(cell=>nextCellSegment(cell.camera,cell.retired,clock,clock+TIMELINE_JOIN_GAP_MS)).filter(Boolean).map(item=>Date.parse(item.start_time));
     if (!starts.length) {
       // The files being written have been played to their end, or were closed and are not listed yet.
-      const waiting=idle.some(({camera,retired})=>timelineSegments.some(item=>item.camera_id===camera && item.in_progress && Date.parse(item.start_time)<=clock && Date.parse(item.end_time)>clock)
+      const waiting=idle.some(({camera,retired})=>firstCellInterval(camera,clock,clock,item=>item.in_progress)
         || (retired && retired.segment.in_progress && ((retired.segment.closing && timelineSegments.includes(retired.segment)) || Date.now()-retired.at<3000)));
       if (!waiting) stopPlaybackAt(clock,'No contiguous recording on any selected camera; select another time to continue');
       return;

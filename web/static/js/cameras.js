@@ -161,10 +161,21 @@ function restoreRecordingControl(cameraId, control) {
 
 // change: {url, data, control, pending, title, done, failed}. Cameras are changed one after the other; one that fails does not stop
 // the rest.
-async function changeCameras(cameraIds, change) {
-    const ids = cameraIds.filter(id => !recordingControlPending.has(id));
-    if (!ids.length) return;
-    const several = cameraIds.length > 1, notice = 'cameras-' + ++cameraChangeNumber, failures = [];
+// Reject synchronously so the caller can keep an unsent retention edit.
+function changeCameras(ids, change) {
+    if (!ids.length) return false;
+    const busy = ids.find(id => recordingControlPending.has(id));
+    if (busy !== undefined) {
+        // A repeated click on the same disabled Start/Stop button already has feedback.
+        if (ids.length > 1 || change.control !== START_STOP || recordingControlPending.get(busy).text !== change.pending) {
+            showError('A camera change is still in progress. No new changes were sent. Wait for it to finish and try again.');
+        }
+        return false;
+    }
+    return runCameraChanges(ids, change);
+}
+async function runCameraChanges(ids, change) {
+    const several = ids.length > 1, notice = 'cameras-' + ++cameraChangeNumber, failures = [];
     for (const id of ids) recordingControlPending.set(id, { control: change.control, text: change.pending });
     showRecordingControlPending();
     for (const [index, id] of ids.entries()) {

@@ -28,7 +28,9 @@ It is deliberately lean. It leaves live viewing and sharing camera feeds to go2r
 
 ## Install
 
-You need Docker with Compose.
+You need Docker with Compose running Linux containers. The example uses `ghcr.io/mouldybread/simplenvr:latest`, which follows the [Latest stable release](https://github.com/mouldybread/SimpleNVR/releases/latest), not pre-releases or the development branch.
+
+For a repeatable install, replace `latest` with a specific stable release tag and use the Compose file and documentation from that tag. This checkout may describe features that have not shipped yet.
 
 1. Make a folder and copy [docs/compose/compose.yaml](docs/compose/compose.yaml) into it as `compose.yaml`.
 2. Create the data folders and give the container user access:
@@ -67,6 +69,7 @@ If you lose your password, stop SimpleNVR and run `docker compose run --rm simpl
 - The ? buttons open a short explanation. Turn them off under Settings, Show help, once they are not needed. The choice applies to the browser it was made in.
 - Pick a recording mode for each camera: continuous, event-based (with a short pre-recording buffer), or none. Choosing continuous or event-based also starts recording. Adding a camera does not.
 - To change several cameras at once, select them with the checkboxes in the Cameras dialog, or use Select all. The bar above the table then sets the recording mode and the days to keep, and starts or stops recording. Keep the page open until it has finished: the cameras are changed one after the other.
+- If any selected camera is still waiting for a change, the new batch is not sent. Your selection and unsent days-to-keep value stay in place. Retry after the change finishes, or select only cameras that are free. A failure after a batch starts is reported without stopping the remaining changes.
 - Live view needs go2rtc running on the host in the camera's RTSP URL, with its API on port `1984`. The camera name must match the go2rtc stream name.
 - If a camera fails to record, its status shows "Recording failed". The "Recording enabled" setting only means you asked for recording.
 - Removing a camera also deletes its recordings. Files or folders that are already gone do not stop it. Files SimpleNVR did not create are kept, and the message says where they are.
@@ -146,7 +149,7 @@ Idle time can be 1 minute to 24 hours. Maximum session length can be 5 minutes t
 
 Events mark moments on the timeline and, for event-based cameras, start a clip with 30 seconds of pre-recording. If another trigger arrives while a clip is recording, it is logged as its own event and may queue one more clip of the same length.
 
-Click the View Events button to review events. Clear All Events removes event records only, never recordings.
+Click the View Events button to review events. Refresh updates markers for the day currently on screen when the event list arrives, without interrupting playback. Clear All Events removes event records only, never recordings.
 
 ### Home Assistant and other systems (HTTP)
 

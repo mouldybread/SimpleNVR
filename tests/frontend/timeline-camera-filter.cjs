@@ -14,6 +14,54 @@ const OTHER_QUERY = 'start_time=2026-11-12T00%3A00%3A00.000Z&end_time=2026-11-13
 const WARNING_MANY = '2 recordings in this view could not be read and are missing from the timeline.';
 const WARNING_ONE = '1 recording in this view could not be read and is missing from the timeline.';
 
+const limited = () => new Response('too many', { status:503, headers:{'X-Timeline-Scan-Limit':'1'} });
+test('split a busy 25-hour day once, order all cameras, reuse validators and keep warnings atomic', async () => {
+    const h = harness({selected:['d','b','c','a']});
+    const path = TIMELINE + '?start_time=2026-11-01T05:00:00Z&end_time=2026-11-02T06:00:00Z';
+    let bad = false;
+    h.reply(async (input, init) => {
+        const q = new URL(input, ORIGIN).searchParams, ids = q.getAll('camera_id');
+        assert.equal(Date.parse(q.get('end_time')) - Date.parse(q.get('start_time')), 25 * 3600000);
+        if (ids.length > 2) return limited();
+        if (bad && ids.includes('a')) return new Response('failure', {status:503});
+        const tag = '"' + ids.join('') + '"';
+        if (init?.headers?.['If-None-Match'] === tag) return new Response(null, {status:304});
+        const rows = ids.flatMap(id => Array.from({length:5760}, (_, i) => ({
+            camera_id:id, file_path:'/' + id + '/' + i, start_time:new Date(1700000000000 + i*15000).toISOString()
+        })));
+        return new Response(JSON.stringify(rows), {headers:{ETag:tag, 'X-Timeline-Unreadable-Count':'1'}});
+    });
+    const first = await h.fetch(path);
+    assert.equal(first.status, 200);
+    const rows = await first.json();
+    assert.equal(rows.length, 23040);
+    assert.deepEqual(rows.slice(0,4).map(x => x.camera_id), ['a','b','c','d']);
+    assert.deepEqual(h.warnings,[WARNING_MANY]);
+    const tag = first.headers.get('ETag');
+    assert.ok(tag);
+    const poll = () => h.fetch(path,{headers:{'If-None-Match':tag,'X-SimpleNVR-Background':'1'}});
+    assert.equal((await poll()).status,304);
+    assert.equal(h.calls.length,5);
+    bad = true;
+    assert.equal((await poll()).status,503);
+    assert.deepEqual(h.warnings,[WARNING_MANY]);
+    assert.equal(h.calls.filter(call => new URL(call.input,ORIGIN).searchParams.getAll('camera_id').length===4).length,1);
+});
+test('do not split an unrelated error, abort between batches and bound repeated limit failures', async () => {
+    const h = harness({selected:['a','b','c','d']});
+    h.reply(async () => new Response('retry',{status:503}));
+    assert.equal((await h.fetch(TIMELINE+'?'+QUERY)).status,503);
+    assert.equal(h.calls.length,1);
+    const ctrl = new AbortController();
+    h.reply(async () => {ctrl.abort();return limited();});
+    await assert.rejects(h.fetch(TIMELINE+'?'+QUERY,{signal:ctrl.signal}),{name:'AbortError'});
+    assert.equal(h.calls.length,2);
+    h.select(Array.from({length:1024},(_,i)=>String(i)));
+    h.reply(async () => limited());
+    assert.equal((await h.fetch(TIMELINE+'?'+QUERY)).status,503);
+    assert.ok(h.calls.length<=17);
+});
+
 function jsonResponse(count) {
     const headers = { 'Content-Type': 'application/json' };
     if (count !== undefined) headers['X-Timeline-Unreadable-Count'] = String(count);

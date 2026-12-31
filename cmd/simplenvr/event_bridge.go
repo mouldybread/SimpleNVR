@@ -427,16 +427,6 @@ func (bm *BufferManager) useEventSegments(ctx context.Context, job *bufferEvent)
 	return nil
 }
 
-// clipEnd is the end time in the clip's name. Segments used in place of the
-// capture end at a keyframe, which can be well after the event.
-func (job *bufferEvent) clipEnd() time.Time {
-	end := job.event.StartTime.Add(time.Duration(job.event.Duration) * time.Second)
-	if n := len(job.recovery.Inputs); n > 0 && job.join != nil && job.join.noCapture && job.recovery.Inputs[n-1].End.After(end) {
-		return job.recovery.Inputs[n-1].End
-	}
-	return end
-}
-
 // pinBridgeSegment extends the pinned inputs, the manifest and the selection
 // together, so later checks see one consistent list. The next checkpoint
 // ("assembling") persists it.
