@@ -1,8 +1,8 @@
-# Recording filesystem usage and ceiling (issue #14, CP2 and CP3)
+# Recording filesystem usage and ceiling
 
 SimpleNVR measures how full the recordings filesystem is and stores the highest
-used percentage the owner accepts (the ceiling). These checkpoints only measure,
-store and display; they add no deletion.
+used percentage the owner accepts (the ceiling). Pruning acts on it; see
+[filesystem pruning](FILESYSTEM_PRUNING.md).
 
 ## What is measured
 
@@ -42,9 +42,9 @@ accurate even in the first 5 minutes.
 
 Usage becomes unknown (an earlier value is not kept), and a log line says that
 recording filesystem usage is unavailable. The log does not include the path.
-Later checkpoints must not delete anything while usage is unknown.
+Pruning deletes nothing while usage is unknown.
 
-## The ceiling setting (CP3)
+## The ceiling setting
 
 - **Stored as** the top-level key `max_filesystem_used_percent` in
   `cameras.json`, beside `cameras`, `camera_order` and `events`.
@@ -93,5 +93,4 @@ field refreshes each time the dialog opens.
   directory.
 - It is not a quota, a reservation, or proof that recording can continue.
 - `SIMPLENVR_MIN_FREE_BYTES` is unchanged and independent.
-- Verified only by unit tests and CI. It has not been run on the deployment
-  filesystem.
+- Covered by unit tests and CI, which use the runner's filesystem rather than ZFS or a network share.

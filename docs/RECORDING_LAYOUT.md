@@ -54,8 +54,8 @@ stays open, so nothing is lost at a boundary between two files.
   second wait. The reconnect time is a real gap in the recording, and it is the only
   place one remains.
 
-A file is not available until it is published. Playing a file while it is still being
-written is tracked in issue #53.
+A file is not on the timeline until it is published. With `SIMPLENVR_RECORDING_FORMAT=hybrid`
+the file still being written can also be played; see [in-progress playback](IN_PROGRESS_PLAYBACK.md).
 
 ## Timeline API and browser paths
 
@@ -319,13 +319,3 @@ Limits that remain:
   exhaust whole-pass budgets and leave partial cleanup.
 - Old flat recordings are not read by timeline/export selection. Explicit deletion
   retains its documented direct-root compatibility behavior.
-
-## Acceptance status
-
-Issue #11 records checkpoints 1 to 6 complete, each with all eight required checks
-successful on its own head; those results do not cover later commits. Checkpoint 7
-(documentation) was recorded complete without a CI run, by owner decision. The
-camera filter, the timeline's skip-and-report behavior and the unreadable-recording
-warning were committed afterwards and have no CI result, so no passing result is
-claimed for them. Any later code or docs commit requires a fresh run. CI is
-requested explicitly at the end, not per slice. See [checkpoint CI](CHECKPOINT_CI.md).

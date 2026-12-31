@@ -1,4 +1,4 @@
-# Filesystem pruning (issue #14, CP4)
+# Filesystem pruning
 
 When the recordings filesystem fills up to the configured ceiling, SimpleNVR deletes
 the oldest recordings to make room. **Deleted footage is not recoverable.** There is

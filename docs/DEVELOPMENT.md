@@ -35,10 +35,12 @@ To test unreleased code, point a development copy of the Compose file at the loc
 
 ## Layout
 
-- `cmd/simplenvr/`: Go code and Go tests
+- `cmd/simplenvr/`: server Go code and Go tests
+- `internal/esphome/`: ESPHome native API server
 - `web/templates/`, `web/static/`: HTML and static files
 - `tests/frontend/`: Node tests
 - `tests/acceptance/`: Python helpers and shell acceptance scripts
+- `tests/firefox/`: Playwright Firefox playback scenarios
 - `docs/`: documentation. The Compose example is `docs/compose/compose.yaml`
 - `.github/`: workflows and scripts
 
@@ -56,6 +58,10 @@ Versions are pinned in `go.mod` and `go.sum`. CI and the Docker build use `GOFLA
 | `NVR_EXPORT_MAX_BYTES`, `NVR_EXPORT_TOTAL_BYTES`, `NVR_EXPORT_MAX_JOBS`, `NVR_EXPORT_MAX_QUEUED`, `NVR_EXPORT_PARALLEL`, `NVR_EXPORT_TTL`, `NVR_EXPORT_PREPARE_TIMEOUT` | Export limits. See [large exports](LARGE_MEDIA_EXPORTS.md). |
 | `NVR_EXPORT_COPY_MAX_EXTENSION` | Farthest a Copy export may move a cut to reach a safe keyframe, per end. A Go duration from `1s` to `10m`. Default `30s`. Anything else stops startup. |
 | `SIMPLENVR_MIN_FREE_BYTES` | Refuse new recording when free space is below this. Off when unset or 0. Cameras refused at startup show the reason in the camera list and are tried again every 30 seconds. |
+| `SIMPLENVR_MAX_EVENT_STAGING_BYTES`, `SIMPLENVR_MAX_EVENT_STAGING_DIRS` | Refuse a new event clip for a camera once its kept event working files in `temp/` reach this many bytes or folders. Off when unset or 0. A value that is not a whole number stops event admission with an error. |
+| `SIMPLENVR_RECORDING_FORMAT`, `SIMPLENVR_SEGMENT_SECONDS` | Recording file format and length. See the [README](../README.md#recording-settings-optional). |
+| `SIMPLENVR_STATS`, `SIMPLENVR_STATS_DIR`, `SIMPLENVR_STATS_INTERVAL` | Resource statistics. See the [README](../README.md#monitoring-resource-use-optional). |
+| `SIMPLENVR_ESPHOME_ALLOW_PLAINTEXT`, `SIMPLENVR_ESPHOME_DISABLE_MDNS` | ESPHome test switches. See [ESPHome](ESPHOME.md). |
 | `NVR_AUTH_FILE` | Path of the login file. |
 
 ## Files SimpleNVR writes
@@ -64,6 +70,7 @@ Versions are pinned in `go.mod` and `go.sum`. CI and the Docker build use `GOFLA
 - `/recordings/.auth/credentials.json`: login and event token hash
 - `/recordings/.auth/settings.json`: session timeouts. If it is damaged or out of range, SimpleNVR refuses to start until you fix or delete it.
 - `/recordings/mqtt.json`: MQTT settings (mode 0600, password never shown)
+- `/recordings/.auth/esphome.json`: ESPHome encryption key, next to the login file. The on/off setting is kept in `cameras.json`.
 - `/certs/cert.pem` and `/certs/key.pem`: TLS certificate, created on first start if missing. At startup a certificate that SimpleNVR made itself is renewed with the same key once it has less than 30 days left (`renewOwnCertificate` in `tls_certificate.go`). If that fails, the old one stays in use and the log says so.
 
 ### Event history save costs
@@ -94,7 +101,7 @@ Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>
 
 `recordContinuousSession` runs one FFmpeg segment muxer per continuous camera. It replaced the old one-process-per-chunk recorder outright. There is no setting and no fallback. See [recording layout](RECORDING_LAYOUT.md#continuous-recording) for the file lifecycle.
 
-- Segments are 600 seconds in production. With `-c copy` a cut waits for the next keyframe, so a file is up to one keyframe interval longer than that.
+- Segments are 600 seconds by default (`SIMPLENVR_SEGMENT_SECONDS`). With `-c copy` a cut waits for the next keyframe, so a file is up to one keyframe interval longer than that.
 - FFmpeg is given explicit maps (`0:v:0` and an optional `0:a:0`). It cannot pick streams for an output named `*.mp4.tmp` and exits with code 234 ("Output file does not contain any stream") if it has to. A fake FFmpeg in a unit test cannot show this, only a real one.
 - A worker publishes closed files, so the segment list pipe never blocks. If its queue is full the file stays on disk for startup recovery.
 - Names are stamped by `anchoredAt` in `continuous_segments.go`, not from the second in the temporary file name. A segment ends when its row arrives from FFmpeg's segment list, which is when the muxer closed the file. It starts where the previous segment of the session ended, or, if there is none or it is more than a second away, one media length before its end. The muxer opens its first file only after FFmpeg has probed the input, so that name second can be several seconds late; that made the first boundary look like a 2 to 4 s overlap. Anchoring to each arrival also stops camera clock drift from adding up. `notAfterOpen` then moves a file back when its row came long after its last frame, which happens when a camera goes silent.

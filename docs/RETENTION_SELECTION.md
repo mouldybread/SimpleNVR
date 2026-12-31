@@ -1,4 +1,4 @@
-# Retention-aware day selection (checkpoint 5 slice A)
+# Retention-aware day selection
 
 Retention uses a single UTC cutoff per pass. Valid stamped recordings expire only
 when their stamped end is strictly before that cutoff; equality is retained.
@@ -65,7 +65,4 @@ production cleanup tick. Stop/join and persistence ordering are unchanged.
 Focused regressions cover UTC classification, midnight/equality/cross-day cutoff,
 delayed malformed/misplaced cleanup, unchanged generic/delete-all behavior,
 constant work when skipped contents grow, the skipped-day budget and read failure
-observation. Checkpoint 5 was accepted on
-`fa6f7854574c1378b029c37774fa31711b43c50a`, run 45676664390, with all eight
-required checks successful (check-run verification only; job logs were not
-inspected).
+observation.

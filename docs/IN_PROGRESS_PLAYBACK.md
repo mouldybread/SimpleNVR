@@ -1,8 +1,8 @@
 # In-progress playback and timeline refresh (issue #53)
 
-Status: plan only. Nothing here is implemented. The checkpoint plan is in the pull request description; this file records what was evaluated and why, so the reasoning survives the PR.
+Status: implemented. With `SIMPLENVR_RECORDING_FORMAT=hybrid` the open file is written as `hybrid_fragmented`, the timeline refreshes every 15 seconds (`timeline-refresh.js`), and the newest recording is served as a snapshot of its complete fragments (`open_recording_snapshot.go`) and drawn as an amber block that grows in 10-second steps (`playback-open-recording.js`). The default format stays `faststart`. See [development](DEVELOPMENT.md#playback) for how playback works now. The rest of this page records what was evaluated before it was built and why.
 
-## What the code does today
+## What the code did before
 
 - One long-lived FFmpeg per camera cuts files with the segment muxer (`continuous_session.go`). The production segment time is 600 s, and a file runs up to one keyframe interval longer.
 - The open file is `<start>_<label>.mp4.tmp` directly in the camera folder, written with `movflags=+faststart`. The timeline, exports and cleanup ignore it, and `/recordings/` never serves it.

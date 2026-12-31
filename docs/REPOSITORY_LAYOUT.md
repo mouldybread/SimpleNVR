@@ -1,13 +1,15 @@
-# Repository layout (issue #16)
+# Repository layout
 
-Status: complete. This page describes the final layout and the move inventory.
+This page describes the layout and where files moved from in issue #16.
 
 ## Layout
 
-- `cmd/simplenvr/` - all Go sources and Go tests (`package main`, unchanged), plus `testmain_test.go`
+- `cmd/simplenvr/` - the server's Go sources and Go tests (`package main`), plus `testmain_test.go`
+- `internal/esphome/` - the ESPHome native API server (Noise encryption, protobuf, mDNS), with its own tests
 - `web/templates/`, `web/static/` - HTML templates and static assets
 - `tests/frontend/` - Node (`*.cjs`) frontend suites
 - `tests/acceptance/` - Python helpers and their unit tests, and the shell acceptance scripts
+- `tests/firefox/` - Playwright Firefox playback scenarios (`run.py`, `warm_sync.py`)
 - `tests/fixtures/`, `tests/evidence/` - unchanged
 - `docs/` - documentation; `docs/compose/compose.yaml` holds the Compose example
 - `.github/` - workflows and scripts (unchanged location)
@@ -15,7 +17,7 @@ Status: complete. This page describes the final layout and the move inventory.
 
 Decisions: all Go files move to `cmd/simplenvr/`; `Dockerfile` stays at the root so `docker build .` and the publish workflow work unchanged; `LICENSE.md` and `DISCLAIMER.md` stay at the root; Compose examples live in `docs/`. `Dockerfile.dev` and `.air.toml` also stay at the root (they were proposed for `build/` only alongside the Dockerfile). The test scripts are grouped into `tests/frontend/` and `tests/acceptance/` rather than the originally proposed `runtime/` and `ci/` split.
 
-The package is not split into `internal/` packages: about 300 files share unexported symbols, so that would be a behavior refactor, not a move.
+The server package is not split further: its files share unexported symbols, so that would be a behavior refactor, not a move. The ESPHome server was written later as its own package in `internal/esphome/`.
 
 ## Old to new
 
@@ -40,7 +42,7 @@ Files were moved with `git mv`, so history follows them (`git log --follow`).
 ## Development
 
 - Build: `go build ./cmd/simplenvr`
-- Test: `go vet ./... && go test -race ./...` (tests run from the repository root via `cmd/simplenvr/testmain_test.go`)
+- Test: `go vet ./... && go test -race ./...` (server tests run from the repository root via `cmd/simplenvr/testmain_test.go`)
 - Python acceptance unit tests: `python3 -m unittest discover -s tests/acceptance`
 - Docker: `docker build .`
 

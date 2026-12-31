@@ -1,8 +1,6 @@
-# Private recording serving (Plan v2 checkpoint 3)
+# Private recording serving
 
 See [recording layout](RECORDING_LAYOUT.md) for publication, timeline, export and retention rules.
-This document covers checkpoint 3 = Serving in issue #11's Plan v2. Earlier integration
-notes using slices A-E do not renumber Plan v2 checkpoints.
 
 ## Day-folder and filename contract
 
@@ -56,16 +54,3 @@ The browser's `private_media_preflight` remains an authenticated Range request
 requiring 206, video/mp4 and the expected MP4 prefix. Anonymous private-media
 refusal and native playback assertions remain in place; these final serving
 slices do not modify browser scripts.
-
-## Source review
-
-Source review of implementation head `cd30e90bd31f019eed2d1c81a171a4e9d0856ed0`
-found no further serving implementation or targeted regression-test work in the
-agreed checkpoint 3 scope. This is a source-review assessment, not execution
-verification: the assistant has not compiled or run these changes.
-
-## Acceptance
-
-Checkpoint 3 was accepted on `5887e1129f0e16dafe9c4771bf8c4d184a3fba4f`, run
-45427373922, with all eight required checks successful (check-run verification
-only; job logs were not inspected). That result covers only that head. See [checkpoint CI](CHECKPOINT_CI.md) for how a head is verified.

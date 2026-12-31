@@ -22,7 +22,7 @@ SimpleNVR records RTSP cameras and event streams. Use the web interface to add c
 
 It is deliberately lean. It leaves live viewing and sharing camera feeds to go2rtc and similar tools, and event detection to Home Assistant, rather than duplicating that functionality.
 
-<img src="docs/images/web-interface.png" alt="The SimpleNVR web interface showing three cameras and the timeline" width="100%"></a>
+<img src="docs/images/web-interface.png" alt="The SimpleNVR web interface showing three cameras and the timeline" width="100%">
 
 
 

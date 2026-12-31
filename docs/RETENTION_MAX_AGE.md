@@ -1,4 +1,4 @@
-# Retention days as an optional maximum age (issue #14, CP5)
+# Retention days as an optional maximum age
 
 `retention_days` is each camera's maximum recording age.
 
