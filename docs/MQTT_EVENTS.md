@@ -8,7 +8,7 @@ SimpleNVR is a subscriber only. It does not publish Home Assistant MQTT discover
 
 1. Open the **MQTT Settings** button in the top bar.
 2. Turn on **Log events from MQTT**, enter the broker address (for example `tcp://192.168.1.10:1883` or `ssl://broker.example:8883`), add a username and password if the broker needs them, and press **Save**.
-3. The connection line shows **Connected to the broker.** after a moment. It checks once, 3 seconds after saving; **Refresh status** checks again.
+3. Look for **Connected and subscribed to events.** The dialog checks once, 3 seconds after saving; **Refresh status** checks again.
 4. Publish to `camera/<camera name>/event`, using the camera name exactly as SimpleNVR shows it:
 
 ```sh
@@ -27,7 +27,7 @@ Settings are stored in `/recordings/mqtt.json`, mode 0600, because the file hold
 | Field | Meaning |
 |---|---|
 | `enabled` | Connect to the broker |
-| `broker` | `tcp://host:1883` or `ssl://host:8883` (also `tls`, `mqtt`, `mqtts`); no credentials in the URL |
+| `broker` | `tcp` and `mqtt` default to port 1883; `ssl`, `tls` and `mqtts` to 8883. An explicit port overrides the default. Bracket IPv6 addresses, e.g. `mqtts://[::1]`. No credentials, paths, queries or fragments in the URL. |
 | `username`, `password` | Optional broker credentials (each at most 256 characters) |
 | `topic_prefix` | Default `camera`; no wildcards, no leading/trailing `/`, no `$` prefix, at most 128 characters |
 | `default_duration_seconds` | Post-trigger duration when the payload has none (1 to 3600, default 30) |
@@ -56,6 +56,10 @@ The trigger timestamp is the time SimpleNVR receives the message; payload timest
 - At most 2 captures are active per camera. Triggers that cannot be admitted get 429 and are logged.
 
 ## Troubleshooting a connection
+
+The settings API reports transport separately from event delivery. `connected` only means the connection is open. `subscribed` becomes true only when the broker grants QoS 0 or 1 for the requested `subscription` filter on that connection. This does not guarantee a publisher is sending messages.
+
+`subscription_status` is `disabled` when MQTT is off, `disconnected` without an open connection, `pending` while awaiting confirmation, or `subscribed` after a grant. A `refused` result means the broker rejected the filter (check topic permissions); `failed` means a subscription error or a missing or invalid grant. Each reconnect requests a fresh subscription. After fixing permissions, save settings to reconnect.
 
 While MQTT is enabled but not connected, SimpleNVR logs `MQTT not connected to <broker>: <reason>` 15 s after settings are applied and then once a minute. The reason comes from SimpleNVR's own TCP/TLS check against the broker, using the same system trust store: for example `x509: certificate signed by unknown authority`, a hostname mismatch, `connection refused` or a timeout. If that check succeeds, the line says so and the broker may be rejecting the username, password or client; check the broker's own log, because a rejected login is not visible from SimpleNVR's check. Read the lines with `docker logs`.
 

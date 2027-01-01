@@ -123,6 +123,10 @@ async function connectionLineMatchesTheState() {
   const cases = [
     [{...saved, enabled: false, connected: false}, ''],
     [saved, 'Connected to the broker.'],
+    [{...saved, subscription_status: 'pending', subscribed: false}, 'Connected. Waiting for the event subscription.'],
+    [{...saved, subscription_status: 'subscribed', subscribed: true}, 'Connected and subscribed to events.'],
+    [{...saved, subscription_status: 'refused', subscribed: false}, 'Connected, but the broker refused the event subscription. Check topic permissions.'],
+    [{...saved, subscription_status: 'failed', subscribed: false}, 'Connected, but the event subscription failed. Check the server log.'],
     [{...saved, connected: false}, 'Not connected. Check the broker address, credentials and the server log.']
   ];
   for (const [data, expected] of cases) {

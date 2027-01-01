@@ -2,10 +2,13 @@ package main
 
 import (
  "crypto/tls"
+ "errors"
  "fmt"
  "log"
  "net"
  "net/url"
+ "strconv"
+ "strings"
  "time"
 
  mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -23,18 +26,34 @@ const (
  mqttProbeTimeout=5*time.Second
 )
 
-func mqttProbe(broker string) error {
+// Share the same host, port and transport between Paho and diagnostics.
+// Do not include unvalidated input in errors: it may contain credentials.
+func mqttEndpoint(broker string) (*url.URL,error) {
  u,err:=url.Parse(broker)
- if err!=nil {return err}
- secure:=false
- switch u.Scheme {case "ssl","tls","mqtts":secure=true}
+ if err!=nil || u.Hostname()=="" {return nil,errors.New("broker must be a URL such as tcp://host:1883 or ssl://host:8883")}
+ if u.User!=nil {return nil,errors.New("put credentials in username/password, not in the broker URL")}
+ if (u.Path!="" && u.Path!="/") || strings.ContainsAny(broker,"?#") {return nil,errors.New("broker address must not include a path, query or fragment")}
+ if strings.HasSuffix(u.Host,":") || (strings.Count(u.Host,":")>1 && !strings.HasPrefix(u.Host,"[")) {return nil,errors.New("invalid broker port or unbracketed IPv6 address")}
+ switch u.Scheme {
+ case "tcp","mqtt":u.Scheme="tcp"
+ case "ssl","tls","mqtts":u.Scheme="ssl"
+ default:return nil,errors.New("broker scheme must be tcp, ssl, tls, mqtt or mqtts")
+ }
  port:=u.Port()
  if port=="" {
-  if secure {port="8883"} else {port="1883"}
+  if u.Scheme=="ssl" {port="8883"} else {port="1883"}
+ } else if n,err:=strconv.ParseUint(port,10,16);err!=nil || n==0 {
+  return nil,errors.New("broker port must be 1 to 65535")
  }
- addr:=net.JoinHostPort(u.Hostname(),port)
+ return &url.URL{Scheme:u.Scheme,Host:net.JoinHostPort(u.Hostname(),port)},nil
+}
+
+func mqttProbe(broker string) error {
+ u,err:=mqttEndpoint(broker)
+ if err!=nil {return err}
+ addr:=u.Host
  d:=&net.Dialer{Timeout:mqttProbeTimeout}
- if secure {
+ if u.Scheme=="ssl" {
   c,err:=tls.DialWithDialer(d,"tcp",addr,&tls.Config{ServerName:u.Hostname(),MinVersion:tls.VersionTLS12})
   if err!=nil {return err}
   return c.Close()
