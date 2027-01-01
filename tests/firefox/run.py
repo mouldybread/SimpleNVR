@@ -42,6 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analysis as A  # noqa: E402
+from warm_sync import warm_sync  # noqa: E402
 
 CAM_ID = 'id_firefox'
 SECOND_ID = 'id_second'
@@ -580,6 +581,12 @@ async def run(args):
                     except BaseException as error:
                         check(scenario.__name__ + ' ran to the end', False, type(error).__name__ + ': ' + str(error)[:400])
                         traceback.print_exc()
+                try:
+                    measurements['warm_sync'] = await warm_sync(browser)
+                    check('warm snapshots: delayed camera joined within 0.5 s', True, measurements['warm_sync'])
+                except Exception as error:
+                    check('warm snapshots: delayed camera joined within 0.5 s', False, str(error)[:400])
+                    traceback.print_exc()
             else:
                 check('the remaining scenarios were skipped because the browser cannot decode H.264', False)
             check('no page error', not errors, errors[:3])

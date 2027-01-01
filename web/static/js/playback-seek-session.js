@@ -51,7 +51,7 @@ function attachPlaybackSession(video,index,generation) {
   video.addEventListener('error',failed);return session;
 }
 function playSession(session) {
-  if (!session || !session.valid() || !isPlaying) return;
+  if (!session || !session.valid() || session.deferred || !isPlaying) return;
   const intent=playbackIntentVersion,token=++session.playToken;
   const rejected=(error)=>{
     if (error && error.name==='AbortError') return;
@@ -292,7 +292,11 @@ function loadPlaybackCell(video,index,segment,time,generation,join) {
       const metadata=() => {
         cleanup(); if (generation!==seekGeneration || videoPlayers[index]!==video) return;
         playbackLoads.delete(video);
-        if (join) {const clock=playbackClock();if (clock!==null) time=Math.max(time,clock);if (time-start<=PLAYBACK_STAMP_MS) time=start;}
+        if (join || (segment.in_progress && isPlaying && getOrderedSelectedCameras().length>1)) {
+          const clock=playbackClock();
+          if (clock!==null) time=Math.max(time,clock);
+          if (join && time-start<=PLAYBACK_STAMP_MS) time=start;
+        }
         const offset=(time-start)/1000;
         const known=Number.isFinite(video.duration);
         const partial=segment.in_progress && (!known || offset>video.duration-0.5);
