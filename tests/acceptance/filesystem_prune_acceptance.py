@@ -204,7 +204,7 @@ async def main_phase(args, page, context, report):
 
     used = (await get_ceiling(request, args.origin))["filesystem_used_percent"]
     ceiling = int(used - 12) + 2
-    assert 10 <= ceiling <= 95, (used, ceiling)
+    assert 11 < ceiling <= 95, (used, ceiling)
     await post_ceiling(request, args.origin, ceiling)
     await wait_for(lambda: volume.days_absent(DAYS[:1]), "the oldest day of both cameras to be pruned")
     assert await asyncio.to_thread(volume.days_present, DAYS[1:])
@@ -217,6 +217,9 @@ async def main_phase(args, page, context, report):
     checks.append("one-oldest-day-per-camera-events-removed-evidence-untouched-recorder-running")
 
     await post_ceiling(request, args.origin, ceiling)
+    await stays(lambda: volume.days_present(DAYS[1:]), "remaining days after saving the same ceiling")
+    checks.append("unchanged-ceiling-does-not-request-another-pass")
+    await post_ceiling(request, args.origin, ceiling - 1)
     await wait_for(lambda: volume.days_absent(DAYS[1:2]), "the second day to be pruned")
     assert await asyncio.to_thread(volume.days_present, DAYS[2:])
     await post_ceiling(request, args.origin, ceiling)
@@ -225,7 +228,8 @@ async def main_phase(args, page, context, report):
 
     before = (await get_ceiling(request, args.origin))["filesystem_used_percent"]
     await asyncio.to_thread(volume.hold, DAYS[2])
-    await post_ceiling(request, args.origin, 10)
+    # Alternate low ceilings to request real passes, including while paused.
+    await post_ceiling(request, args.origin, 11)
     await wait_for(lambda: volume.days_absent(DAYS[2:3]), "the held day's names to be removed")
     await wait_for(lambda: "Filesystem pruning paused" in container_log(args.container), "the no-effect pause")
     held = (await get_ceiling(request, args.origin))["filesystem_used_percent"]
@@ -233,7 +237,7 @@ async def main_phase(args, page, context, report):
     await post_ceiling(request, args.origin, 10)
     await stays(lambda: volume.days_present(DAYS[3:]), "days while pruning is paused")
     await asyncio.to_thread(volume.release)
-    await post_ceiling(request, args.origin, 10)
+    await post_ceiling(request, args.origin, 11)
     await wait_for(lambda: volume.days_absent(DAYS[3:4]), "pruning to resume after space was freed")
     assert "Filesystem pruning resumed" in container_log(args.container)
     checks.append("no-effect-guard-pauses-and-resumes-with-hard-link-stand-in-for-a-snapshot")
@@ -250,7 +254,7 @@ async def main_phase(args, page, context, report):
     checks.append("partial-failure-continues-logs-and-keeps-events-of-that-day")
 
     await asyncio.to_thread(sudo, "chattr", "-i", str(immutable))
-    await post_ceiling(request, args.origin, 10)
+    await post_ceiling(request, args.origin, 11)
     await wait_for(lambda: volume.days_absent(DAYS), "every prunable day to be gone")
     await wait_for(lambda: volume.events() == [("Live", "2020-01-01")], "all pruned days' events to be gone")
     assert await asyncio.to_thread(volume.digests) == protected
