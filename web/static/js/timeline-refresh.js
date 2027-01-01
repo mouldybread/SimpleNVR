@@ -84,7 +84,8 @@ function timelineRefreshSameEvents(next) {
   return known.length === next.length && known.every((event, index) => event && next[index] && event.id === next[index].id);
 }
 async function timelineRefreshEvents() {
-  if (timelineRefreshEventsBusy || typeof loadTimelineEvents !== 'function' || !timelineRefreshWanted()) return false;
+  if (timelineRefreshEventsBusy || typeof loadTimelineEvents !== 'function' || typeof acceptEventList !== 'function' || eventListLoading || !timelineRefreshWanted()) return false;
+  const eventVersion = eventRequestVersion;
   const version = timelineRequestVersion, day = localDateKey(currentDate);
   const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), TIMELINE_REFRESH_TIMEOUT_MS);
   timelineRefreshEventsBusy = true;
@@ -94,11 +95,7 @@ async function timelineRefreshEvents() {
     const events = await response.json();
     if (!Array.isArray(events) || timelineRefreshSameEvents(events)) return false;
     if (version !== timelineRequestVersion || day !== localDateKey(currentDate)) return false;
-    allEvents = events;
-    if (typeof window === 'object' && window) window.allEvents = events;
-    loadTimelineEvents(day);
-    renderTimeline();
-    return true;
+    return acceptEventList(events, eventVersion);
   } catch (error) {
     return false;
   } finally {

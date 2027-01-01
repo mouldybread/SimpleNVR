@@ -13,7 +13,7 @@ function harness() {
   let nextTimer = 0, renders = 0;
   const state = { visibility: 'visible', responder: () => reply(200, []) };
   const context = vm.createContext({
-    console, AbortController,
+    console, AbortController, window: {},
     document: {
       readyState: 'complete',
       get visibilityState() { return state.visibility; },
@@ -25,6 +25,9 @@ function harness() {
     renderTimeline() { renders++; },
     loadTimelineEvents(day) { eventLoads.push(day); }
   });
+  context.document.readyState = 'loading';
+  vm.runInContext(read('web/static/js/events.js'), context);
+  context.document.readyState = 'complete';
   for (const file of ['web/static/js/playback-state.js', 'web/static/js/timeline-refresh.js']) vm.runInContext(read(file), context, { filename: file });
   const run = code => vm.runInContext(code, context);
   run('selectedCameras = ["a"]; currentDate = new Date();');

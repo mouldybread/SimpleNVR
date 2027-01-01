@@ -32,7 +32,8 @@ function page(ids = ['a', 'b', 'c']) {
         fetch: (url, init) => new Promise((resolve, reject) => requests.push({ url, body: JSON.parse(init.body), reject, reply: (ok = true) => resolve({ ok, status: ok ? 200 : 409, text: async () => 'html' }) })),
         setCameraLists() { list.rows = list.rows.map(old => row(old.dataset.cameraId)); context.showCameraSelection(); }
     });
-    for (const file of ['cameras', 'camera-select']) vm.runInContext(read(`web/static/js/${file}.js`), context);
+    context.window = context;
+    for (const file of ['cameras', 'camera-select', 'retention-days']) vm.runInContext(read(`web/static/js/${file}.js`), context);
     const fire = (type, target) => listeners[type].forEach(fn => fn({ target }));
     context.showCameraSelection();
     return { context, list, elements, requests, messages, notices, menu, fire, last: () => notices.at(-1),
@@ -81,6 +82,39 @@ test('a camera that fails does not stop the others and is named', async () => {
     p.requests[0].reply(); await settle(); p.requests[1].reply(false); await settle();
     assert.equal(p.row('b').parts['.btn-start, .btn-stop'].disabled, false); p.requests[2].reject(new Error('offline')); await settle();
     assert.deepEqual([p.last().level, p.last().title, p.last().detail], ['error', 'Failed to start recording for 2 of 3 cameras', 'Cam b: HTTP 409. Cam c: offline']);
+});
+test('a conflicting stop sends nothing, but a disjoint change can proceed', async () => {
+    const p = page(); p.select('a'); p.select('b');
+    p.context.startRecording(...p.context.selectedCameraIds());
+    p.requests[0].reply(); await settle();
+    p.context.stopRecording(...p.context.selectedCameraIds());
+    assert.deepEqual(p.requests.map(r => r.body.id), ['a', 'b']);
+    assert.equal(p.messages.at(-1)?.[0], 'error');
+    assert.deepEqual([...p.context.selectedCameraIds()], ['a', 'b']);
+    p.context.stopRecording('c');
+    assert.deepEqual(p.requests[2].body, { id: 'c' });
+    p.requests[2].reply(); p.requests[1].reply(); await settle();
+    p.context.stopRecording(...p.context.selectedCameraIds());
+    assert.equal(p.requests[3].body.id, 'a'); p.requests[3].reply(false); await settle();
+    assert.equal(p.requests[4].body.id, 'b'); p.requests[4].reply(); await settle();
+    assert.match(p.last().detail, /Cam a: HTTP 409/);
+});
+test('all-pending mode and retention report conflicts and keep edits', async () => {
+    const p = page(['a', 'b']); p.all(true);
+    let changed = true;
+    const input = p.elements['bulk-retention'] = { value: '17', closest: () => ({ classList: { remove() { changed = false; } } }) };
+    p.context.startRecording('a', 'b');
+    p.choices(p.menu(null))[1].onclick();
+    p.context.updateSelectedRetention();
+    assert.equal(input.value, '17'); assert.equal(changed, true);
+    assert.deepEqual(p.messages.map(m => m[0]), ['error', 'error']);
+    assert.deepEqual([...p.context.selectedCameraIds()], ['a', 'b']);
+    assert.equal(p.requests.length, 1);
+    p.requests[0].reply(); await settle(); p.requests[1].reply(); await settle();
+    p.context.updateSelectedRetention();
+    assert.equal(input.value, ''); assert.equal(changed, false);
+    assert.deepEqual(p.requests[2].body, { id: 'a', retention_days: 17 });
+    p.requests[2].reply(); await settle(); p.requests[3].reply(); await settle();
 });
 test('days to keep go to every selected camera', async () => {
     const p = page(); p.context.changeRetention(0, 'a', 'c'); p.requests[0].reply(); await settle(); p.requests[1].reply(); await settle();

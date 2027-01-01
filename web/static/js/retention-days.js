@@ -38,10 +38,9 @@
 
     window.updateSelectedRetention = function () {
         const input = document.getElementById('bulk-retention'), days = readDays(input);
-        if (days === null) return;
+        if (days === null || changeRetention(days, ...selectedCameraIds()) === false) return;
         input.value = '';
         input.closest('.camera-retention').classList.remove('changed');
-        changeRetention(days, ...selectedCameraIds());
     };
 
     // Save shows once the number differs from the saved one, which is the input's default value.
