@@ -95,7 +95,7 @@ func ceilingTestDeps(saveErr error,saves *int) filesystemCeilingDeps {
  return filesystemCeilingDeps{
   setting:recordingFilesystemCeiling,
   read:func(string) (filesystemUsage,error) {return filesystemUsage{UsedPercent:61.26,ObservedAt:time.Date(2026,11,29,12,0,0,0,time.UTC)},nil},
-  save:func() error {*saves++;return saveErr},
+  save:func(percent int) error {*saves++;if saveErr==nil {recordingFilesystemCeiling.set(percent)};return saveErr},
  }
 }
 
@@ -168,6 +168,98 @@ func TestFilesystemCeilingPostRestoresValueWhenSaveFails(t *testing.T) {
  if w.Code!=500 || saves!=1 {t.Fatalf("status %d saves %d",w.Code,saves)}
  if got:=recordingFilesystemCeiling.get();got!=80 {t.Fatalf("ceiling = %d after failed save; want 80",got)}
  if strings.Contains(w.Body.String(),"disk failure") {t.Fatal("internal error text returned to client")}
+}
+
+func TestFilesystemCeilingPassOnlyOnChange(t *testing.T) {
+ resetFilesystemCeiling(t,80)
+ saves,passes:=0,0
+ deps:=ceilingTestDeps(nil,&saves)
+ deps.onChange=func(){passes++}
+ for i,value:=range []int{80,60,60} {
+  w:=doCeilingRequest(deps,http.MethodPost,fmt.Sprintf(`{"max_filesystem_used_percent":%d}`,value))
+  if w.Code!=200 || saves!=i+1 || passes!=[]int{0,1,1}[i] {t.Fatalf("value=%d status=%d saves=%d passes=%d",value,w.Code,saves,passes)}
+ }
+}
+
+func TestFilesystemCeilingWriteFailures(t *testing.T) {
+ for _,suffix:=range []string{".bak",""} {
+  resetFilesystemCeiling(t,80)
+  path:=filepath.Join(t.TempDir(),"cameras.json")
+  n:=newCeilingNVR()
+  if err:=n.saveAt(path);err!=nil {t.Fatal(err)}
+  original,err:=os.ReadFile(path)
+  if err!=nil {t.Fatal(err)}
+  failure:=errors.New("write failed")
+  passes:=0
+  deps:=filesystemCeilingDeps{setting:recordingFilesystemCeiling,onChange:func(){passes++},save:func(percent int) error {
+   return n.saveAtWithCeiling(path,func(target string,raw []byte) error {
+    if target==path+suffix {return failure}
+    return atomicWrite(target,raw)
+   },&percent)
+  }}
+  w:=doCeilingRequest(deps,http.MethodPost,`{"max_filesystem_used_percent":60}`)
+  if w.Code!=500 || passes!=0 || recordingFilesystemCeiling.get()!=80 {t.Fatalf("failed write %q: status=%d passes=%d",suffix,w.Code,passes)}
+  for _,target:=range []string{path,path+".bak"} {
+   raw,err:=os.ReadFile(target)
+   if suffix==".bak" && target!=path && os.IsNotExist(err) {continue}
+   if err!=nil || string(raw)!=string(original) {t.Fatalf("unexpected contents of %s: %v",target,err)}
+  }
+ }
+}
+
+func TestFilesystemCeilingSerializedPublication(t *testing.T) {
+ for _,failSync:=range []bool{false,true} {
+  resetFilesystemCeiling(t,80)
+  path:=filepath.Join(t.TempDir(),"cameras.json")
+  n:=newCeilingNVR()
+  if err:=n.saveAt(path);err!=nil {t.Fatal(err)}
+  entered,release:=make(chan struct{}),make(chan struct{})
+  write:=func(target string,raw []byte) error {
+   if target!=path {return atomicWrite(target,raw)}
+   ops:=realPersistenceWriteOps()
+   ops.dirSync=func(dir *os.File) error {
+    close(entered)
+    <-release
+    if failSync {return errors.New("directory sync failed")}
+    return dir.Sync()
+   }
+   return atomicWriteWithOps(target,raw,ops)
+  }
+  proposed:=60
+  result,other:=make(chan error,1),make(chan error,1)
+  go func(){result<-n.saveAtWithCeiling(path,write,&proposed)}()
+  select {
+  case err:=<-result:t.Fatalf("save ended before directory sync: %v",err)
+  case <-entered:
+  }
+  pending:=recordingFilesystemCeiling.get()
+  go func(){other<-n.saveAt(path)}()
+  close(release)
+  err,otherErr:=<-result,<-other
+  want:=60
+  if failSync {want=80}
+  if pending!=80 || (err!=nil)!=failSync || otherErr!=nil || recordingFilesystemCeiling.get()!=want {
+   t.Fatalf("pending=%d save=%v other=%v final=%d",pending,err,otherErr,recordingFilesystemCeiling.get())
+  }
+  for target,expected:=range map[string]int{path:want,path+".bak":60} {
+   raw,err:=os.ReadFile(target)
+   if err!=nil {t.Fatal(err)}
+   if got,err:=storedFilesystemCeiling(raw);err!=nil || got!=expected {t.Fatalf("%s: ceiling=%d err=%v want=%d",target,got,err,expected)}
+  }
+ }
+}
+
+func TestFilesystemComposeShutdownGrace(t *testing.T) {
+ raw,err:=os.ReadFile("docs/compose/compose.yaml")
+ if err!=nil {t.Fatal(err)}
+ for _,line:=range strings.Split(string(raw),"\n") {
+  if value,ok:=strings.CutPrefix(strings.TrimSpace(line),"stop_grace_period:");ok {
+   grace,err:=time.ParseDuration(strings.TrimSpace(value))
+   if err!=nil || grace<applicationShutdownGrace+15*time.Second {t.Fatalf("Compose grace %q must cover shutdown and 15s cleanup",value)}
+   return
+  }
+ }
+ t.Fatal("missing stop_grace_period")
 }
 
 func TestFilesystemCeilingRefusesOtherMethods(t *testing.T) {

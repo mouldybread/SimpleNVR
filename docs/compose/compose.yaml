@@ -7,7 +7,7 @@ services:
     image: ghcr.io/mouldybread/simplenvr:v0.3.0
     restart: unless-stopped   # keep this: saving session timeouts restarts the app
     init: true
-    stop_grace_period: 30s
+    stop_grace_period: 75s
 
     # Run as a normal user, not root.
     user: "1000:1000"

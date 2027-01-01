@@ -35,8 +35,7 @@ func (s *filesystemCeilingSetting) set(percent int) {s.mu.Lock();s.percent=perce
 
 var recordingFilesystemCeiling=&filesystemCeilingSetting{percent:defaultMaxFilesystemUsedPercent}
 
-// filesystemCeilingUpdateMu serializes updates so a failed save restores the value
-// that was current before that update.
+// Serialize the comparison with other ceiling updates, not with readers.
 var filesystemCeilingUpdateMu sync.Mutex
 
 func validateFilesystemCeiling(percent int) error {
@@ -83,7 +82,8 @@ type filesystemCeilingResponse struct {
 type filesystemCeilingDeps struct {
  setting *filesystemCeilingSetting
  read func(string) (filesystemUsage,error)
- save func() error
+ // save commits the proposed value to setting only on success.
+ save func(int) error
  // onChange, when set, runs after a successful save so a changed ceiling can be
  // acted on without waiting for the next scheduled pass.
  onChange func()
@@ -118,16 +118,15 @@ func updateFilesystemCeiling(w http.ResponseWriter,r *http.Request,deps filesyst
  percent,err:=parseFilesystemCeilingValue(req.Value)
  if err!=nil {http.Error(w,err.Error(),400);return}
  filesystemCeilingUpdateMu.Lock()
- defer filesystemCeilingUpdateMu.Unlock()
  previous:=deps.setting.get()
- deps.setting.set(percent)
- if err=deps.save();err!=nil {
-  deps.setting.set(previous)
+ err=deps.save(percent)
+ filesystemCeilingUpdateMu.Unlock()
+ if err!=nil {
   log.Printf("Saving filesystem usage ceiling failed: %v",err)
   http.Error(w,"Failed to save filesystem usage ceiling",500)
   return
  }
- if deps.onChange!=nil {deps.onChange()}
+ if percent!=previous && deps.onChange!=nil {deps.onChange()}
  writeFilesystemCeiling(w,deps)
 }
 
@@ -145,5 +144,9 @@ func serveFilesystemCeiling(w http.ResponseWriter,r *http.Request,deps filesyste
 }
 
 func filesystemCeilingHandler(w http.ResponseWriter,r *http.Request) {
- serveFilesystemCeiling(w,r,filesystemCeilingDeps{setting:recordingFilesystemCeiling,read:readFilesystemUsage,save:nvr.save,onChange:recordingFilesystemPruner.requestPass})
+ serveFilesystemCeiling(w,r,filesystemCeilingDeps{
+  setting:recordingFilesystemCeiling,read:readFilesystemUsage,
+  save:func(percent int) error {return nvr.saveAtWithCeiling(configFile,atomicWrite,&percent)},
+  onChange:recordingFilesystemPruner.requestPass,
+ })
 }

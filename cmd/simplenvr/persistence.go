@@ -78,10 +78,18 @@ func (n *NVR) saveAt(path string) error {
 }
 
 func (n *NVR) saveAtWithWriter(path string,write func(string,[]byte)error) error {
+ return n.saveAtWithCeiling(path,write,nil)
+}
+
+// A proposed ceiling belongs only to this write. Publish it before releasing
+// persistenceMu so the next ordinary save sees the committed policy.
+func (n *NVR) saveAtWithCeiling(path string,write func(string,[]byte)error,proposed *int) error {
  persistenceMu.Lock()
  defer persistenceMu.Unlock()
+ ceiling:=recordingFilesystemCeiling.get()
+ if proposed!=nil {ceiling=*proposed}
  n.mu.RLock()
- raw, err := json.MarshalIndent(persistedDocumentFile{persistedDocument{persistedState{n.cameras, n.cameraOrder, n.events}, recordingFilesystemCeiling.get()}, esphomeEnabled.get()}, "", "  ")
+ raw, err := json.MarshalIndent(persistedDocumentFile{persistedDocument{persistedState{n.cameras, n.cameraOrder, n.events}, ceiling}, esphomeEnabled.get()}, "", "  ")
  n.mu.RUnlock()
  if err != nil { return err }
  raw = append(raw, '\n')
@@ -97,7 +105,9 @@ func (n *NVR) saveAtWithWriter(path string,write func(string,[]byte)error) error
   // Do not create a fresh primary over a missing-config recovery situation.
   if _, backupErr := os.Lstat(path+".bak"); backupErr == nil { return fmt.Errorf("refusing to create configuration while backup exists at %s.bak; restore explicitly", path) } else if !os.IsNotExist(backupErr) { return backupErr }
  }
- return write(path, raw)
+ if err=write(path,raw);err!=nil {return err}
+ if proposed!=nil {recordingFilesystemCeiling.set(ceiling)}
+ return nil
 }
 
 func (n *NVR) loadAt(path string) error {

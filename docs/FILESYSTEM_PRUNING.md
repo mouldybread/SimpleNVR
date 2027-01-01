@@ -11,7 +11,17 @@ Settings and measurement are described in [FILESYSTEM_USAGE.md](FILESYSTEM_USAGE
 - Every 5 minutes, starting 5 minutes after startup. This is a separate job from
   retention cleanup.
 - Soon after the ceiling is changed and saved, so lowering it below current usage
-  prunes without waiting for the next tick. Opening settings never prunes.
+  prunes without waiting for the next tick. Opening settings or saving the same
+  ceiling does not request a pass.
+
+Until a save succeeds, readers and pruning use the previous ceiling. A pass
+rechecks the ceiling after acquiring each camera's media lease and stops if it
+changed. A failed save leaves the running policy unchanged. If the configuration
+was renamed into place but syncing its directory failed, the new value may still
+be present on restart. Check `cameras.json` before restarting after such an error.
+
+The example Compose file allows 75 seconds to stop: 60 seconds for application
+shutdown, including joining the pruner and saving state, plus 15 seconds for cleanup.
 
 A pass does nothing unless usage is at or above the trigger level, which is the
 ceiling minus 2 percentage points (78% for the default ceiling of 80%). A pass
