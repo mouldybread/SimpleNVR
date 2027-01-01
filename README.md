@@ -28,7 +28,9 @@ It is deliberately lean. It leaves live viewing and sharing camera feeds to go2r
 
 ## Install
 
-You need Docker with Compose.
+You need Docker with Compose running Linux containers. The example uses `ghcr.io/mouldybread/simplenvr:latest`, which follows the [Latest stable release](https://github.com/mouldybread/SimpleNVR/releases/latest), not pre-releases or the development branch.
+
+For a repeatable install, replace `latest` with a specific stable release tag and use the Compose file and documentation from that tag. This checkout may describe features that have not shipped yet.
 
 1. Make a folder and copy [docs/compose/compose.yaml](docs/compose/compose.yaml) into it as `compose.yaml`.
 2. Create the data folders and give the container user access:

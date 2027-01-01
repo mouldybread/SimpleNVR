@@ -4,7 +4,9 @@ Notes for people building, testing or changing SimpleNVR. Users do not need this
 
 ## Run from source
 
-Run from the repository root. Templates and static files are found relative to the working directory.
+Native builds and tests require Linux. Recording publication uses `renameat2` with no-replace semantics, and media tools reopen pinned descriptors through `/proc/self/fd`. On macOS or Windows, develop inside a Linux container or VM, or use WSL 2 on Windows. Run the commands inside Linux from the repository root so the server can find its templates and static files.
+
+Use Go 1.26, FFmpeg (including `ffmpeg` and `ffprobe` with libx264 and AAC support for the media fixtures) and Node.js (CI uses 22 for frontend tests). Put the tools on `PATH` in the development environment.
 
 ```sh
 go run ./cmd/simplenvr
@@ -17,9 +19,7 @@ TZ=UTC node tests/frontend/<name>.cjs
 
 Python acceptance helper tests: `python3 -m unittest discover -s tests/acceptance`
 
-Go 1.26 is required.
-
-The `cmd/simplenvr` package uses `golang.org/x/sys/unix`, so it builds on Linux and macOS only. On Windows, run the Go tests in WSL, a container or CI. `GOOS=linux go vet ./cmd/simplenvr` checks that the code compiles from Windows but runs nothing.
+Browser acceptance runs are separate from the Node tests. They require Python 3, Playwright and the browser selected by the workflow. For example, safety CI uses `python3 -m pip install 'playwright==1.56.0'` and `python3 -m playwright install --with-deps chrome`. The Firefox workflow uses `firefox` instead. Runtime container checks also require Docker.
 
 ## Build an image
 
@@ -30,6 +30,8 @@ docker build -t simplenvr .
 ```
 
 The image keeps the web files in `/app/web/templates` and `/app/web/static`, with `WORKDIR /app`. `Dockerfile.dev` uses `air` to rebuild on change (see `.air.toml`).
+
+To test unreleased code, point a development copy of the Compose file at the local `simplenvr` image built above and use separate scratch directories. The example defaults to the registry's stable `latest` image. The [release workflow](../.github/workflows/docker-publish.yml) moves that tag only when the version matches GitHub's Latest release. A tag push alone does not make a pre-release stable.
 
 ## Layout
 

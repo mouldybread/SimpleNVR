@@ -4,7 +4,8 @@
 
 services:
   simplenvr:
-    image: ghcr.io/mouldybread/simplenvr:v0.3.0
+    # Stable channel. For a fixed version, replace latest with a released stable tag.
+    image: ghcr.io/mouldybread/simplenvr:latest
     restart: unless-stopped   # keep this: saving session timeouts restarts the app
     init: true
     stop_grace_period: 75s
