@@ -34,6 +34,7 @@ type eventRecoveryManifest struct {
  Inputs []eventRecoveryInput `json:"prebuffer_inputs"`
  PinnedCount int `json:"pinned_count"`
  CaptureName string `json:"capture_name"`
+ JoinPlan string `json:"join_plan,omitempty"`
  OutputTemporary string `json:"output_temporary,omitempty"`
  OutputPublished string `json:"output_published,omitempty"`
  Partial bool `json:"partial"`
@@ -87,6 +88,14 @@ func (job *bufferEvent) recoveryCheckpoint(state,code string) error {
  if state!="retained" {job.recovery.State=state}
  if code!="" {job.recovery.FailureCode=code}
  job.recovery.PinnedCount=len(job.preFiles)
+ if state=="assembling" {
+  m:=job.recovery
+  plan,err:=eventConcatPlan(m.inputNames(),m.CaptureName,job.join)
+  if err!=nil {return err}
+  m.JoinPlan=plan
+ } else if state=="pinning" || state=="pin_failed" || state=="pinned" || state=="capturing" || state=="captured" || state=="capture_failed" {
+  job.recovery.JoinPlan=""
+ }
  // Retention preserves processing evidence, including absent/older assessment.
  // A stopped manager must not downgrade the last stored processing snapshot.
  if state!="retained" {job.recovery.Coverage=snapshotEventCoverage(job)}

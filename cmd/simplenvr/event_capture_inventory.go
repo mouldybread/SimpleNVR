@@ -97,7 +97,16 @@ func (job *bufferEvent) writeEventConcat(ctx context.Context,eventFile string) (
  if job.inventory!=nil {
   return job.withOwnedStagingCreator(ctx,"concat.txt",write)
  }
- list,err:=os.Create(filepath.Join(job.dir,"concat.txt"));if err!=nil {return err}
+ path:=filepath.Join(job.dir,"concat.txt")
+ if job.recovery!=nil && job.recovery.JoinPlan!="" {
+  if prior,err:=readEventPlan(path);err==nil && prior==job.recovery.JoinPlan {return nil}
+  path=filepath.Join(job.dir,"recovery-concat.txt")
+  if prior,err:=readEventPlan(path);err==nil {
+   if prior!=job.recovery.JoinPlan {return errRecoveryInspection}
+   return nil
+  } else if !os.IsNotExist(err) {return err}
+ }
+ list,err:=os.OpenFile(path,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600);if err!=nil {return err}
  defer func(){result=errors.Join(result,list.Close())}()
  return write(list)
 }

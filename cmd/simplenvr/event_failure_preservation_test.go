@@ -52,6 +52,12 @@ func TestQueueRefusalPreservesPinnedInputs(t *testing.T) {
  if info,err:=os.Stat(pinned);err!=nil || info.Size()!=2048 {t.Fatalf("pin lost after pruning: %v",err)}
 }
 
+const eventDurationStub=`#!/bin/sh
+case "$*" in
+ *stream=codec_type,duration*) echo '{"streams":[{"codec_type":"video","duration":"30"}]}'; exit 0;;
+esac
+`
+
 // These executables deliberately do not produce or validate media. They test
 // real process/publication/cleanup control flow, not FFmpeg correctness.
 func installEventFailureTools(t *testing.T,exitCode int,probeFails bool) {
@@ -60,6 +66,7 @@ func installEventFailureTools(t *testing.T,exitCode int,probeFails bool) {
  ffmpeg:=fmt.Sprintf("#!/bin/sh\nfor last do :; done\nprintf 'synthetic output' > \"$last\"\nexit %d\n",exitCode)
  probe:="#!/bin/sh\nprintf 'synthetic-probe-result\\n'\n"
  if probeFails {probe="#!/bin/sh\nexit 1\n"}
+ probe=eventDurationStub+probe
  for name,body:=range map[string]string{"ffmpeg":ffmpeg,"ffprobe":probe} {
   if err:=os.WriteFile(filepath.Join(bin,name),[]byte(body),0700);err!=nil {t.Fatal(err)}
  }

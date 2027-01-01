@@ -22,7 +22,11 @@ import (
 // media lease for long.
 const eventStagingExpiryLimit = 50
 
-var eventStagingFileName = regexp.MustCompile(`^(pre_\d{3}\.mp4|event\.mp4|concat\.txt|recovery\.json|recovery-(owned-[0-9a-f]+|\d+)\.json\.tmp)$`)
+// Expiry scans names, not retained descriptors. Allow the four assembly
+// artifacts in addition to a full inventory without increasing the pin limit.
+const expiryEntryLimit = ownedStagingEntryLimit + 4
+
+var eventStagingFileName = regexp.MustCompile(`^(pre_\d{3}\.mp4|event\.mp4|concat\.txt|recovery\.json|recovery-(owned-[0-9a-f]+|\d+)\.json\.tmp|assembly\.part|recovery(-retry)?\.part|recovery-concat\.txt)$`)
 
 func deleteEventStagingBefore(ctx context.Context, lease *mediaMutationLease, camera string, cutoff time.Time, guard func() error) (deleted leftoverResult, failed error) {
 	if guard == nil {
@@ -69,11 +73,11 @@ func deleteEventStagingSet(ctx context.Context, lease *mediaMutationLease, dir s
 		return 0, false, err
 	}
 	defer func() { result = errors.Join(result, set.Close()) }()
-	names, err := set.root.Readdirnames(ownedStagingEntryLimit + 1)
+	names, err := set.root.Readdirnames(expiryEntryLimit + 1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return 0, false, err
 	}
-	if len(names) > ownedStagingEntryLimit {
+	if len(names) > expiryEntryLimit {
 		return 0, false, nil
 	}
 	// The age is that of the footage. Deleting a file changes the folder's own

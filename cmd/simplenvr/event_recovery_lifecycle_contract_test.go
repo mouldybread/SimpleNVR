@@ -28,6 +28,8 @@ esac
 `,captureExit,assemblyExit)
  probe:="#!/bin/sh\nprintf 'synthetic-probe-result\\n'\n"
  if probeFails {probe="#!/bin/sh\nexit 1\n"}
+ probe=eventDurationStub+probe
+ if captureExit!=0 {probe="#!/bin/sh\nexit 1\n"} // neither synthetic pins nor failed capture contain usable media
  for name,body:=range map[string]string{"ffmpeg":script,"ffprobe":probe} {
   if err:=os.WriteFile(filepath.Join(bin,name),[]byte(body),0700);err!=nil {t.Fatal(err)}
  }
@@ -95,7 +97,7 @@ func TestRecoveryContractProductionLifecycleAndPersistenceFailures(t *testing.T)
   if err:=bm.TriggerEvent(event);err!=nil {t.Fatal(err)};job:=<-bm.eventChan
   t.Cleanup(func(){if len(bm.slots)!=0 {bm.releaseJob(job)}})
   if initial:=recoveryContractReadback(t,bm,job.dir);initial.State!="pinned" || initial.Coverage!=nil {t.Fatal("setup invented processing coverage")}
-  expected,err:=stampedFinalPath(bm.camera.RecordDir,job.preStart,event.StartTime.Add(time.Duration(event.Duration)*time.Second),sanitizeFilename(event.Label)+"_"+sanitizeFilename(event.ID),tc.assemblyExit!=0)
+  expected,err:=stampedFinalPath(bm.camera.RecordDir,job.preStart,job.preStart.Add(30*time.Second),sanitizeFilename(event.Label)+"_"+sanitizeFilename(event.ID),tc.assemblyExit!=0)
   if err!=nil {t.Fatal(err)}
   if tc.collision {
    if err:=os.MkdirAll(filepath.Dir(expected),0700);err!=nil {t.Fatal(err)}

@@ -196,7 +196,7 @@ func TestActiveEventAssemblyCancellationRetainsOriginalInputs(t *testing.T) {
  joined:=false
  defer func(){bm.cancel();if !joined {select {case <-done:case <-time.After(25*time.Second):t.Error("assembly cleanup did not join")}}}()
  go func(){final:=bm.concatenateEventRecording(job,capture);bm.releaseJob(job);done<-final}()
- awaitActiveRecorder(t,"assembly never wrote temporary output",func()bool{return activeRecorderWriting(filepath.Join(bm.camera.RecordDir,"*.tmp"))})
+ awaitActiveRecorder(t,"assembly never wrote temporary output",func()bool{return activeRecorderWriting(filepath.Join(job.dir,"assembly.part"))})
  pids:=activeRecorderPIDs(t,pidsDir,real,1)
  bm.cancel()
  var final string

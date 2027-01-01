@@ -16,6 +16,16 @@ func (bm *BufferManager) publishEventRecording(ctx,captureCtx context.Context,jo
  return bm.publishEventRecordingWith(ctx,captureCtx,job,temporary,final,incomplete,func(ctx context.Context,lease *mediaMutationLease,from,to string)error{
   if !eventPublishedPathInCamera(bm.camera.RecordDir,to) {return errPublicationOwnership}
   if stamp,err:=parseStampedName(filepath.Base(to));err==nil {
+   if filepath.Dir(from)==job.dir {
+    // Startup uses mtime as the end. Expose only the measured, rounded end,
+    // after publication intent is durable and under the publication lease.
+    if err:=os.Chtimes(from,stamp.End,stamp.End);err!=nil {return err}
+    info,err:=os.Lstat(from)
+    if err!=nil || !info.Mode().IsRegular() || !info.ModTime().Equal(stamp.End) {return errRecordingMetadata}
+    temp:=filepath.Join(bm.camera.RecordDir,job.recovery.OutputTemporary)
+    if err:=renameRecordingNoReplace(from,temp);err!=nil {return err}
+    from=temp
+   }
    if err:=ensureStampedDayDirLeased(ctx,lease,bm.camera.RecordDir,stampedDayName(stamp.Start));err!=nil {return err}
   }
   return publishRecordingObservedLeased(ctx,lease,from,to,func(file,directory *os.File)error{

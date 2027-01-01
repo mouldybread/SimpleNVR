@@ -236,30 +236,50 @@ func (bm *BufferManager) recordEventDuration(job *bufferEvent) string {
 }
 
 func (bm *BufferManager) concatenateEventRecording(job *bufferEvent,eventFile string) string {
- return bm.assembleEventRecording(bm.ctx,job,eventFile,job.clipEnd(),false)
+ return bm.assembleEventRecording(bm.ctx,job,eventFile,false)
 }
 
 // An interrupted event is always published as a partial clip, and parent then also
 // limits the publication.
-func (bm *BufferManager) assembleEventRecording(parent context.Context,job *bufferEvent,eventFile string,end time.Time,interrupted bool) string {
+func (bm *BufferManager) assembleEventRecording(parent context.Context,job *bufferEvent,eventFile string,interrupted bool) string {
  job.keepStaging=true
  // An earlier attempt can have left its outcome in the manifest.
  if m:=job.recovery;m!=nil {m.FailureCode,m.OutputTemporary,m.OutputPublished,m.Partial="","","",false}
  if err:=job.recoveryCheckpoint("assembling","");err!=nil {return ""}
  if err:=job.writeEventConcat(parent,eventFile);err!=nil {return ""}
+ // Root .mp4.tmp files are startup recovery candidates. Keep unmeasured
+ // bytes private, with a bounded, exclusive retry slot after a crash.
+ list,output:="concat.txt","assembly.part"
+ if job.inventory==nil {
+  output="recovery.part"
+  if prior,err:=readEventPlan(filepath.Join(job.dir,list));err!=nil || prior!=job.recovery.JoinPlan {list="recovery-concat.txt"}
+  if prior,err:=readEventPlan(filepath.Join(job.dir,list));err!=nil || prior!=job.recovery.JoinPlan {return ""}
+ }
+ assembled:=filepath.Join(job.dir,output)
+ f,err:=os.OpenFile(assembled,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+ if job.inventory==nil && os.IsExist(err) {
+  assembled=filepath.Join(job.dir,"recovery-retry.part")
+  f,err=os.OpenFile(assembled,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+ }
+ if err!=nil || f.Close()!=nil {return ""}
+ ctx,cancel:=context.WithTimeout(parent,2*time.Minute);defer cancel()
+ cmd:=ffmpegCommand(ctx,"-hide_banner","-loglevel","error","-nostats","-f","concat","-safe","1","-i",list,"-c","copy","-f","mp4","-movflags","faststart","-y",assembled)
+ cmd.Dir=job.dir
+ runErr:=cmd.Run()
+ finalizeCtx:=parent
+ if !interrupted {var finalizeCancel context.CancelFunc;finalizeCtx,finalizeCancel=publicationContext(parent);defer finalizeCancel()}
+ length:=recordingFileDuration(finalizeCtx,assembled)
+ if length<=0 {return ""}
+ end:=job.preStart.Add(length)
  label:=sanitizeFilename(job.event.Label)
  if len(label)>79 {label=label[:79]}
  final,err:=stampedFinalPath(bm.camera.RecordDir,job.preStart,end,label+"_"+sanitizeFilename(job.event.ID),false)
  if err!=nil {log.Printf("Event output name unavailable for camera %s; staging retained",bm.camera.ID);return ""}
  temp:=filepath.Join(bm.camera.RecordDir,filepath.Base(final)+".tmp")
- ctx,cancel:=context.WithTimeout(parent,2*time.Minute);defer cancel()
- cmd:=ffmpegCommand(ctx,"-hide_banner","-loglevel","error","-nostats","-f","concat","-safe","1","-i","concat.txt","-c","copy","-f","mp4","-movflags","faststart","-y",temp)
- cmd.Dir=job.dir
- runErr:=cmd.Run()
  incomplete:=interrupted || runErr!=nil || ctx.Err()!=nil
  if incomplete {final=partialRecordingName(final)} else if job.inventory!=nil {
   // The assembled file is renamed, not rewritten, when it is published.
-  err:=checkEventClipComplete(parent,job.preFiles,job.join,eventFile,temp)
+  err:=checkEventClipComplete(parent,job.preFiles,job.join,eventFile,assembled)
   job.clipComplete=err==nil
   if err!=nil {log.Printf("Working files are kept for camera %s event %s: %v",bm.camera.ID,job.event.ID,err)}
  }
@@ -267,9 +287,7 @@ func (bm *BufferManager) assembleEventRecording(parent context.Context,job *buff
  job.recovery.OutputPublished=filepath.Base(final)
  job.recovery.Partial=incomplete
  if err:=job.recoveryCheckpoint("publishing","");err!=nil {return ""}
- finalizeCtx:=parent
- if !interrupted {var finalizeCancel context.CancelFunc;finalizeCtx,finalizeCancel=publicationContext(parent);defer finalizeCancel()}
- if err:=bm.publishEventRecording(finalizeCtx,ctx,job,temp,final,incomplete);err!=nil {_=job.recoveryCheckpoint("publication_failed","validation_or_publication_failed");removeEmptyRecording(temp);log.Printf("Event assembly for camera %s event %s retained for inspection",bm.camera.ID,job.event.ID);return ""}
+ if err:=bm.publishEventRecording(finalizeCtx,ctx,job,assembled,final,incomplete);err!=nil {_=job.recoveryCheckpoint("publication_failed","validation_or_publication_failed");log.Printf("Event assembly for camera %s event %s retained for inspection",bm.camera.ID,job.event.ID);return ""}
  return final
 }
 

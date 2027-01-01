@@ -24,6 +24,14 @@ func recoverStampedTemporary(ctx context.Context,cameraDir,path string,validate 
  defer lease.release()
  info,err:=os.Lstat(path);if err!=nil {return "",err}
  if !info.Mode().IsRegular() || info.Size()==0 {return "",errRecordingMetadata}
+ // A failed no-replace publication can leave the stamped temporary alongside
+ // its normal destination. Do not turn that collision into a second clip.
+ normal:=strings.TrimSuffix(name,".tmp")
+ if _,err:=parseStampedName(normal);err==nil {
+  for _,dir:=range []string{cameraDir,filepath.Join(cameraDir,stampedDayName(start))} {
+   if _,err:=os.Lstat(filepath.Join(dir,normal));err==nil {return "",os.ErrExist} else if !os.IsNotExist(err) {return "",err}
+  }
+ }
  end:=info.ModTime().UTC()
  if !end.After(start) {end=start.Add(time.Second)}
  return publishStampedLeasedWith(ctx,lease,path,cameraDir,start,end,label,true,validate)
