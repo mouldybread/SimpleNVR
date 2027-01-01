@@ -45,6 +45,23 @@ function harness() {
 }
 
 async function main() {
+  // Eight full batches exceed the engine's function argument limit.
+  {
+    const h = harness();
+    h.run(`
+      globalThis.original = timelineSegments;
+      globalThis.kept = { file_path:'p0' };
+      globalThis.openEntry = { file_path:'open', in_progress:true };
+      timelineSegments.push(kept,openEntry);
+      globalThis.large = Array.from({length:160000}, (_,i) => ({file_path:'p'+i}));
+    `);
+    assert.equal(h.run('mergeRefreshedTimelineSegments(large)'),true);
+    assert.equal(h.run('timelineSegments === original && timelineSegments.length === 160001 && timelineSegments[0] === kept && timelineSegments[159999] === large[159999] && timelineSegments[160000] === openEntry'),true);
+    assert.equal(h.run('mergeRefreshedTimelineSegments(large)'),false);
+    assert.equal(h.run('mergeRefreshedTimelineSegments([large[0]])'),true);
+    assert.equal(h.run('timelineSegments === original && timelineSegments.length === 2 && timelineSegments[0] === kept && timelineSegments[1] === openEntry && large.length === 160000 && large[0] !== kept'),true);
+    assert.equal(h.renders(),2);
+  }
   {
     const h = harness();
     h.state.responder = () => reply(200, [event('same')], '"first"');

@@ -37,7 +37,9 @@ function mergeRefreshedTimelineSegments(next) {
   const open = timelineSegments.filter(segment => segment.in_progress);
   const merged = next.map(segment => known.get(segment.file_path) || segment).concat(open);
   if (merged.length === timelineSegments.length && merged.every((segment, index) => segment === timelineSegments[index])) return false;
-  timelineSegments.splice(0, timelineSegments.length, ...merged);
+  // Split responses can exceed the engine's argument limit for splice.
+  timelineSegments.length = merged.length;
+  for (let i = 0; i < merged.length; i++) timelineSegments[i] = merged[i];
   if (typeof invalidateCellIntervals === 'function') invalidateCellIntervals();
   renderTimeline();
   return true;
