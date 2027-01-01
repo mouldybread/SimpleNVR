@@ -1,4 +1,4 @@
-# Filesystem ceiling acceptance (issue #14, CP6)
+# Filesystem ceiling acceptance
 
 This describes what the CI acceptance proves, what it cannot, and the steps the owner
 runs on a real ZFS volume.
@@ -64,5 +64,4 @@ deleted footage is not recoverable. Do not point this at your real recordings.**
    the recorders (if any are active) kept recording.
 
 Record what you saw: the log lines, `df` and `zfs list` before and after, and anything that
-differed from the expectations above. CP6 is not complete without this, or without an
-explicit owner waiver.
+differed from the expectations above.
