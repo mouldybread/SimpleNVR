@@ -107,13 +107,38 @@ func copyOutpoint(index copyFrameIndex,part exportPlanPart)float64{
  }
  return index.origin+part.Out.Seconds()
 }
-func planKeyframeCopy(ctx context.Context,pins *pinnedExport,requested exportPlan)(exportPlan,[]copyFrameIndex,error){
+// The planner owns these pins exclusively. Keep the profiles with their original
+// descriptors; only the resulting plan and frame indices may escape to rendering.
+type inspectedPlanningInputs struct {
+ pins *pinnedExport
+ files []*os.File
+ profiles []preparedMediaProfile
+}
+func inspectPlanningInputs(ctx context.Context,pins *pinnedExport)(*inspectedPlanningInputs,error){
+ if len(pins.files)==0 || len(pins.files)!=len(pins.identities){return nil,errExportPlanInvalid}
+ if err:=pins.validate(ctx);err!=nil{return nil,err}
+ inputs:=&inspectedPlanningInputs{pins:pins,files:append([]*os.File(nil),pins.files...),profiles:make([]preparedMediaProfile,len(pins.files))}
+ for i,file:=range inputs.files{
+  profile,err:=inspectPreparedMediaProfile(ctx,file);if err!=nil{return nil,err}
+  inputs.profiles[i]=profile
+ }
+ if err:=pins.validate(ctx);err!=nil{return nil,err}
+ return inputs,nil
+}
+func (inputs *inspectedPlanningInputs) planKeyframeCopy(ctx context.Context,requested exportPlan)(exportPlan,[]copyFrameIndex,error){
+ pins:=inputs.pins
+ n:=len(requested.Parts)
+ if n==0 || n!=len(inputs.profiles) || n!=len(inputs.files) || n!=len(pins.files) || n!=len(pins.identities){return exportPlan{},nil,errExportPlanInvalid}
  if err:=pins.validate(ctx);err!=nil{return exportPlan{},nil,err}
+ for i,part:=range requested.Parts{
+  if inputs.files[i]!=pins.files[i] || part.Clip.identity==nil || !sameMediaFile(part.Clip.identity,pins.identities[i]){return exportPlan{},nil,errRecordingChanged}
+  if len(inputs.profiles[i].Streams)==0{return exportPlan{},nil,errPreparedMediaProfile}
+ }
  indices:=make([]copyFrameIndex,len(requested.Parts));parts:=requested.clips()
  start,end:=requested.Start,requested.End
  for i,part:=range requested.Parts{
   index,err:=inspectCopyFrames(ctx,pins.files[i]);if err!=nil{return exportPlan{},nil,err}
-  profile,err:=inspectPreparedMediaProfile(ctx,pins.files[i]);if err!=nil{return exportPlan{},nil,err}
+  profile:=inputs.profiles[i]
   if len(profile.Streams)==2{rate,err:=preparedMediaSeconds(profile.Streams[1].SampleRate);if err!=nil || rate<=0{return exportPlan{},nil,errPreparedMediaProfile};index.audioAllowance=time.Duration(math.Ceil(1024/rate*float64(time.Second)))}
   duration:=part.Clip.End.Sub(part.Clip.Start)
   in,err:=copyBoundary(index.keys,part.In,duration,false);if err!=nil{return exportPlan{},nil,err}

@@ -10,6 +10,10 @@ import (
  "testing"
  "time"
 )
+func planKeyframeCopy(ctx context.Context,pins *pinnedExport,requested exportPlan)(exportPlan,[]copyFrameIndex,error){
+ inputs,err:=inspectPlanningInputs(ctx,pins);if err!=nil{return exportPlan{},nil,err}
+ return inputs.planKeyframeCopy(ctx,requested)
+}
 func TestCopyKeyframeBoundaries(t *testing.T){
  keys:=[]time.Duration{0,time.Second,2*time.Second,3*time.Second}
  for _,tc:=range []struct{target time.Duration;later bool;want time.Duration}{{1500*time.Millisecond,false,time.Second},{1500*time.Millisecond,true,2*time.Second},{time.Second,false,time.Second},{3500*time.Millisecond,true,4*time.Second},{4*time.Second,true,4*time.Second}}{got,err:=copyBoundary(keys,tc.target,4*time.Second,tc.later);if err!=nil || got!=tc.want{t.Fatalf("%+v: %v %v",tc,got,err)}}
