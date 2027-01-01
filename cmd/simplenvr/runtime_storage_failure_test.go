@@ -61,6 +61,7 @@ func TestStorageFailureMountNamespaceRuntimeWrites(t *testing.T) {
    job,err=bm.pinBuffer(bufferTestEvent("runtime-"+mode));if err!=nil {t.Fatal(err)}
    bm.slots<-struct{}{}
    if mode=="capture" {outputPattern=filepath.Join(job.dir,"event.mp4")} else {
+    outputPattern=filepath.Join(job.dir,"assembly.part")
     if err:=os.WriteFile(filepath.Join(job.dir,"event.mp4"),original,0600);err!=nil {t.Fatal(err)}
     t.Setenv("SIMPLENVR_ASSEMBLY_FIXTURE","1")
    }
@@ -98,9 +99,10 @@ func TestStorageFailureMountNamespaceRuntimeWrites(t *testing.T) {
    } else {
     data,err=os.ReadFile(filepath.Join(job.dir,"event.mp4"));if err!=nil || !bytes.Equal(data,original) {t.Fatal("original assembly capture changed",err)}
     if _,err:=os.Stat(filepath.Join(job.dir,"concat.txt"));err!=nil {t.Fatal("assembly concat evidence lost",err)}
+    if !activeRecorderWriting(outputPattern) {t.Fatal("nonempty private assembly evidence lost")}
    }
   }
-  if mode!="capture" {
+  if mode=="continuous" {
    // A failed output may remain unpublished or be minimally readable/published.
    // Neither outcome permits losing all observed nonempty output evidence.
    retained:=false

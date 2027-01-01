@@ -269,7 +269,12 @@ func (bm *BufferManager) assembleEventRecording(parent context.Context,job *buff
  finalizeCtx:=parent
  if !interrupted {var finalizeCancel context.CancelFunc;finalizeCtx,finalizeCancel=publicationContext(parent);defer finalizeCancel()}
  length:=recordingFileDuration(finalizeCtx,assembled)
- if length<=0 {return ""}
+ if length<=0 {
+  // Keep the assembling state and exact join. If storage is full, latch
+  // the failed retention write before release can attempt another checkpoint.
+  _=job.recoveryCheckpoint("retained","")
+  return ""
+ }
  end:=job.preStart.Add(length)
  label:=sanitizeFilename(job.event.Label)
  if len(label)>79 {label=label[:79]}

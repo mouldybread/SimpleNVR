@@ -1,10 +1,12 @@
 package main
 
 import (
+ "bytes"
  "fmt"
  "os"
  "path/filepath"
  "strings"
+ "syscall"
  "testing"
  "time"
 )
@@ -71,6 +73,51 @@ func installEventFailureTools(t *testing.T,exitCode int,probeFails bool) {
   if err:=os.WriteFile(filepath.Join(bin,name),[]byte(body),0700);err!=nil {t.Fatal(err)}
  }
  t.Setenv("PATH",bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestEventAssemblyUnmeasurableCheckpointFailure(t *testing.T) {
+ bin:=t.TempDir()
+ for name,body:=range map[string]string{
+  "ffmpeg":"#!/bin/sh\nfor last do :; done\nprintf '%02048d' 0 > \"$last\"\nexit 1\n",
+  "ffprobe":"#!/bin/sh\nexit 1\n",
+ } {
+  if err:=os.WriteFile(filepath.Join(bin,name),[]byte(body),0700);err!=nil {t.Fatal(err)}
+ }
+ t.Setenv("PATH",bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+ bm:=bufferFixture(t)
+ seed:=filepath.Join(bm.camera.RecordDir,"seed.mp4")
+ pinned:=bytes.Repeat([]byte("p"),2048)
+ if err:=os.WriteFile(seed,pinned,0600);err!=nil {t.Fatal(err)}
+ now:=time.Now().UTC();bm.registerCompleted(seed,now.Add(-2*time.Second),now)
+ job,err:=bm.pinBuffer(bufferTestEvent("assembly-full"));if err!=nil {t.Fatal(err)}
+ bm.slots<-struct{}{}
+ if len(job.preFiles)!=1 {bm.releaseJob(job);t.Fatal("expected one pinned segment")}
+ capture:=filepath.Join(job.dir,"event.mp4")
+ if err:=os.WriteFile(capture,[]byte("original capture"),0600);err!=nil {t.Fatal(err)}
+ write:=job.recoveryWriter
+ var checkpoint []byte
+ calls:=0
+ job.recoveryWriter=func(dir string,data []byte)error{
+  calls++
+  if calls==1 {
+   if err:=write(dir,data);err!=nil {return err}
+   checkpoint=bytes.Clone(data)
+   return nil
+  }
+  return syscall.ENOSPC
+ }
+ output:=bm.concatenateEventRecording(job,capture)
+ latched:=job.keepStaging && job.recoveryFailed
+ bm.releaseJob(job)
+ if output!="" || !latched || !job.recoveryFailed || calls!=2 || len(bm.slots)!=0 {t.Fatalf("output=%q latched=%t writes=%d slots=%d",output,latched,calls,len(bm.slots))}
+ m:=readRecoveryTest(t,job.dir)
+ if m.State!="assembling" || m.JoinPlan=="" || m.PinnedCount!=1 {t.Fatal("missing assembly checkpoint or pin")}
+ for name,want:=range map[string][]byte{
+  "recovery.json":checkpoint,"concat.txt":[]byte(m.JoinPlan),"pre_000.mp4":pinned,
+  "event.mp4":[]byte("original capture"),"assembly.part":bytes.Repeat([]byte("0"),2048),
+ } {
+  got,err:=os.ReadFile(filepath.Join(job.dir,name));if err!=nil || !bytes.Equal(got,want) {t.Fatalf("%s changed: %v",name,err)}
+ }
 }
 
 func TestAssemblyFailurePublicationPreservesStaging(t *testing.T) {
