@@ -59,8 +59,15 @@ func TestESPHomeSettingRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"esphome_enabled": true`) || !strings.Contains(string(raw), "max_filesystem_used_percent") {
-		t.Fatalf("both keys expected: %s", raw)
+	var saved struct {
+		Enabled *bool `json:"esphome_enabled"`
+		Ceiling *int  `json:"max_filesystem_used_percent"`
+	}
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Enabled == nil || !*saved.Enabled || saved.Ceiling == nil || *saved.Ceiling != recordingFilesystemCeiling.get() {
+		t.Fatalf("expected enabled ESPHome and current ceiling: %s", raw)
 	}
 	esphomeEnabled.set(false)
 	if err := esphomeTestNVR().loadAt(path); err != nil {

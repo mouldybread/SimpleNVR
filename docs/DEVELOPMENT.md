@@ -64,6 +64,20 @@ Versions are pinned in `go.mod` and `go.sum`. CI and the Docker build use `GOFLA
 - `/recordings/mqtt.json`: MQTT settings (mode 0600, password never shown)
 - `/certs/cert.pem` and `/certs/key.pem`: TLS certificate, created on first start if missing. At startup a certificate that SimpleNVR made itself is renewed with the same key once it has less than 30 days left (`renewOwnCertificate` in `tls_certificate.go`). If that fails, the old one stays in use and the log says so.
 
+### Event history save costs
+
+SimpleNVR writes compact JSON with a trailing newline to `cameras.json`. Older indented files still load. Saves remain synchronous and serialized: the writer validates both the new document and the existing primary, then backs up the previous primary byte for byte before replacing it. The first backup after an upgrade can therefore still be indented. Format a copy for manual inspection rather than editing the live file.
+
+Run `go test ./cmd/simplenvr -run ^$ -bench BenchmarkEventPersistence -benchmem -benchtime=3x -count=2` from the repository root. Each case seeds a temporary primary with the same synthetic history used for every timed save. The write metric adds the primary and backup payload lengths, not filesystem overhead. These Linux/amd64 results compare indented and compact saves across two runs:
+
+| Events | Written bytes/save, indented | Written bytes/save, compact | Allocated MB/save, indented | Allocated MB/save, compact |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 45,594 | 33,954 | 0.33 to 0.35 | 0.27 to 0.30 |
+| 1,000 | 454,194 | 338,154 | 3.38 | 2.80 to 2.98 |
+| 10,000 | 4,540,194 | 3,380,154 | 41.90 | 28.70 |
+
+The fixture writes about 26% fewer bytes, but allocation counts barely change (about 80,200 at 10,000 events). Saves still process the entire history. At 10,000 events the observed time fell from 283 to 296 ms per save to 227 to 266 ms; smaller cases had overlapping timings. Storage latency and host load vary, so use bytes and allocations rather than a fixed latency target.
+
 ## How recordings are found
 
 Recordings are stored as `/recordings/<camera>/<YYYYMMDD>/<start>_E<end>_<label>.mp4`. The folder and file name use UTC. A recording cut short ends in `_partial.mp4`. A recording that crosses midnight stays in the folder of its start day. See [recording layout](RECORDING_LAYOUT.md).

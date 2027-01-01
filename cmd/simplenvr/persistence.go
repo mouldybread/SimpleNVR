@@ -89,7 +89,7 @@ func (n *NVR) saveAtWithCeiling(path string,write func(string,[]byte)error,propo
  ceiling:=recordingFilesystemCeiling.get()
  if proposed!=nil {ceiling=*proposed}
  n.mu.RLock()
- raw, err := json.MarshalIndent(persistedDocumentFile{persistedDocument{persistedState{n.cameras, n.cameraOrder, n.events}, ceiling}, esphomeEnabled.get()}, "", "  ")
+ raw, err := json.Marshal(persistedDocumentFile{persistedDocument{persistedState{n.cameras, n.cameraOrder, n.events}, ceiling}, esphomeEnabled.get()})
  n.mu.RUnlock()
  if err != nil { return err }
  raw = append(raw, '\n')
