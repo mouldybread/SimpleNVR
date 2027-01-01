@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ "errors"
  "os"
  "os/exec"
  "path/filepath"
@@ -17,6 +18,39 @@ func shortMediaSource(t *testing.T,ctx context.Context,name string,seconds int)s
  raw,err:=exec.CommandContext(ctx,"ffmpeg","-hide_banner","-loglevel","error","-nostdin","-f","lavfi","-i","testsrc2=size=256x144:rate=10","-t",strconv.Itoa(seconds),"-c:v","libx264","-preset","veryfast","-g","10","-keyint_min","10","-sc_threshold","0","-bf","0","-pix_fmt","yuv420p","-an","-movflags","+faststart","-y",path).CombinedOutput()
  if err!=nil {t.Fatalf("fixture generation: %v %s",err,raw)}
  return path
+}
+
+func TestCopyRoundedJoinDuration(t *testing.T) {
+ requireFFmpeg(t)
+ ctx,cancel:=context.WithTimeout(context.Background(),90*time.Second);defer cancel()
+ base:=time.Date(2026,11,22,0,0,0,0,time.UTC)
+ var clips []recordingInterval
+ for i:=0;i<4;i++ {
+  path:=shortMediaSource(t,ctx,strconv.Itoa(i)+".mp4",10)
+  info,err:=os.Stat(path);if err!=nil {t.Fatal(err)}
+  start:=base.Add(time.Duration(i)*10*time.Second)
+  clips=append(clips,recordingInterval{CameraID:"camera",Path:path,Start:start,End:start.Add(11*time.Second),Size:info.Size(),identity:info})
+ }
+ omitted:=clips[1];omitted.Path+=".contained";omitted.End=omitted.Start.Add(5*time.Second);omitted.Start=omitted.Start.Add(time.Second)
+ requested,err:=buildExportPlan(append(clips,omitted),timelineWindow{Start:base.Add(time.Second),End:base.Add(39*time.Second)})
+ if err!=nil {t.Fatal(err)}
+ pool:=newExportInputPool(1,128);pool.tempDir=t.TempDir()
+ pins,err:=pool.prepare(ctx,requested.clips());if err!=nil {t.Fatal(err)}
+ defer pins.Close()
+ actual,indices,err:=planKeyframeCopy(ctx,pins,requested);if err!=nil {t.Fatal(err)}
+ if len(actual.Parts)!=4 || actual.expectedDuration()!=38*time.Second {t.Fatal(actual)}
+ if len(actual.Notes)!=1 || actual.Notes[0].Kind!="contained" {t.Errorf("lost omission: %v",actual.Notes)}
+ output:=preparedMediaOutput(t)
+ if err:=renderKeyframeCopy(ctx,pins,actual,indices,output,16<<20);err!=nil {t.Errorf("valid rounded join: %v",err)}
+ duration,err:=probeVideoDuration(ctx,output)
+ if err!=nil || duration!=38*time.Second {t.Fatalf("duration=%v err=%v, want 38s",duration,err)}
+ if raw,err:=exec.CommandContext(ctx,"ffmpeg","-v","error","-nostdin","-xerror","-i",output.Name(),"-f","null","-").CombinedOutput();err!=nil {t.Fatalf("decode: %v %s",err,raw)}
+ // Simulate a bad decode-time outpoint. A 35s candidate is outside multi-part slack.
+ last:=indices[3]
+ for i,key:=range last.keys {if key==actual.Parts[3].Out {last.ends[i]-=3*time.Second}}
+ short:=preparedMediaOutput(t)
+ if err:=renderKeyframeCopy(ctx,pins,actual,indices,short,16<<20);!errors.Is(err,errCopyUnsafeCut) {t.Errorf("bad cut: %v",err)}
+ if got,err:=probeVideoDuration(ctx,short);err!=nil || got!=35*time.Second {t.Fatalf("negative fixture=%v err=%v",got,err)}
 }
 
 // The first recording is named for 6 s but holds 5 s of media. The join must follow the media, so the

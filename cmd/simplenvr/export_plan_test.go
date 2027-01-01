@@ -71,6 +71,27 @@ func TestExportPlanJoinsGapsAndOverlapsAndNotesThem(t *testing.T) {
  plan,err:=buildExportPlan([]recordingInterval{planClip(base,"a",0,4*s),planClip(base,"b",5*s,10*s)},window)
  if err!=nil || plan.Notes[0].Length!=s || !plan.Notes[0].At.Equal(base.Add(4*s)) {t.Fatal("gap note must give where and how long",plan.Notes,err)}
 }
+func TestExportPlanContainmentOrder(t *testing.T) {
+ base:=time.Date(2026,11,10,0,0,0,0,time.UTC)
+ s:=time.Second
+ window:=timelineWindow{Start:base,End:base.Add(10*s)}
+ for _,tc:=range []struct{name string;a,b recordingInterval;paths,kind string;duration time.Duration}{
+  {"same start",planClip(base,"a",0,5*s),planClip(base,"b",0,10*s),"b","contained",10*s},
+  {"clipped start",planClip(base,"a",-s,6*s),planClip(base,"b",-2*s,10*s),"b","contained",10*s},
+  {"clipped tie",planClip(base,"a",-s,11*s),planClip(base,"b",-2*s,12*s),"b","contained",10*s},
+  {"exact tie",planClip(base,"a",0,10*s),planClip(base,"b",0,10*s),"a","contained",10*s},
+  {"partial overlap",planClip(base,"a",0,8*s),planClip(base,"b",5*s,10*s),"a,b","overlap",13*s},
+  {"gap",planClip(base,"a",0,4*s),planClip(base,"b",6*s,10*s),"a,b","gap",8*s},
+ } {t.Run(tc.name,func(t *testing.T){
+  for _,clips:=range [][]recordingInterval{{tc.a,tc.b},{tc.b,tc.a}} {
+   plan,err:=buildExportPlan(clips,window);if err!=nil {t.Fatal(err)}
+   var paths []string
+   for _,part:=range plan.Parts {paths=append(paths,part.Clip.Path)}
+   if strings.Join(paths,",")!=tc.paths || len(plan.Notes)!=1 || plan.Notes[0].Kind!=tc.kind || plan.expectedDuration()!=tc.duration {t.Fatalf("paths=%v notes=%v duration=%v",paths,plan.Notes,plan.expectedDuration())}
+  }
+ })}
+}
+
 func TestExportPlanRejectsBeforePinningOrVideoHeaders(t *testing.T) {
  t.Run("uncovered-end",func(t *testing.T){
   dir:=t.TempDir();base:=time.Date(2026,11,10,0,0,0,0,time.UTC)
