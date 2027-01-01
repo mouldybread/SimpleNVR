@@ -124,7 +124,10 @@ function openRecApply(results) {
     timelineSegments.push(segment);
     changed = true;
   });
-  if (changed) renderTimeline();
+  if (changed) {
+    if (typeof invalidateCellIntervals === 'function') invalidateCellIntervals();
+    renderTimeline();
+  }
   return changed;
 }
 // The muxer closed the file this entry stands for (or the session ended). A viewer who was playing it, even
@@ -204,7 +207,10 @@ function openRecClosingStep() {
     }
     return true;
   });
-  if (removed) renderTimeline();
+  if (removed) {
+    if (typeof invalidateCellIntervals === 'function') invalidateCellIntervals();
+    renderTimeline();
+  }
 }
 // A seek into the open block of the only selected camera that lands in the last OPEN_REC_LAG_S of the snapshot
 // is moved back to OPEN_REC_LAG_S before its end, before anything is loaded.

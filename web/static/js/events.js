@@ -6,12 +6,18 @@ let eventsPerPage = 25;
 const COMMON_EVENT_TYPES = ['Motion Detected','Person Detected','Vehicle Detected','Intrusion','Loitering','Object Removed','Object Left Behind','Sound Alert','Line Crossing','Tamper Alert'];
 
 let eventRequestVersion = 0, eventListLoading = false;
+let eventListTag = null, eventTaggedList = null;
+function eventListHeaders() {
+  return eventListTag && eventTaggedList === allEvents ? { 'If-None-Match': eventListTag } : {};
+}
 
 // Event responses cover all days. Use the date on screen at completion, not
 // the date when the request began. Redraw markers without touching playback.
-function acceptEventList(events, version) {
+function acceptEventList(events, version, tag = null) {
   if (version !== eventRequestVersion || !Array.isArray(events)) return false;
   allEvents = events;
+  eventListTag = tag;
+  eventTaggedList = events;
   window.allEvents = events;
   if (typeof loadTimelineEvents === 'function' && typeof renderTimeline === 'function' && typeof currentDate !== 'undefined') {
     loadTimelineEvents(localDateKey(currentDate));
@@ -23,11 +29,18 @@ async function requestEventList(showList) {
   const version = ++eventRequestVersion;
   eventListLoading = true;
   try {
-    const response = await fetch('/api/events/list');
-    if (!response.ok) throw new Error('Event request failed');
-    const events = await response.json();
-    if (!Array.isArray(events)) throw new Error('Invalid event list');
-    if (acceptEventList(events, version) && showList) {
+    const headers = eventListHeaders();
+    const response = await fetch('/api/events/list', { headers, cache: 'no-store' });
+    if (version !== eventRequestVersion) return;
+    if (response.status === 304) {
+      if (!headers['If-None-Match'] || headers['If-None-Match'] !== eventListHeaders()['If-None-Match']) throw new Error('Missing event snapshot');
+    } else {
+      if (!response.ok) throw new Error('Event request failed');
+      const events = await response.json();
+      if (!Array.isArray(events)) throw new Error('Invalid event list');
+      if (!acceptEventList(events, version, response.headers?.get('ETag'))) return;
+    }
+    if (showList) {
       populateFilterDropdowns();
       applyFilters();
     }

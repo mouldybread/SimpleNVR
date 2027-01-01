@@ -128,6 +128,7 @@ func (n *NVR) loadAt(path string) error {
  enabled, _ := storedESPHomeEnabled(raw)
  n.mu.Lock()
  n.cameras, n.cameraOrder, n.events = s.Cameras, s.CameraOrder, s.Events
+ n.eventRevision++
  n.mu.Unlock()
  recordingFilesystemCeiling.set(ceiling)
  esphomeEnabled.set(enabled)

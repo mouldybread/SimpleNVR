@@ -45,6 +45,36 @@ function harness() {
 }
 
 async function main() {
+  {
+    const h = harness();
+    h.state.responder = () => reply(200, [event('same')], '"first"');
+    await h.run('preloadEventsForTimeline()');
+    h.state.responder = () => reply(304);
+    assert.equal(await h.refreshEvents(), false);
+    assert.equal(h.calls.at(-1).init.headers['If-None-Match'], '"first"');
+    assert.equal(h.renders(), 1);
+    h.state.responder = () => reply(200, [{...event('same'), label:'Changed'}], '"second"');
+    assert.equal(await h.refreshEvents(), true);
+    assert.equal(h.run('allEvents[0].label'), 'Changed');
+    h.run('globalThis.populateFilterDropdowns = () => {}; globalThis.applyFilters = () => { globalThis.filtered = true; }');
+    h.state.responder = () => reply(304);
+    await h.run('loadEventsList()');
+    assert.equal(h.calls.at(-1).init.headers['If-None-Match'], '"second"');
+    assert.equal(h.run('filtered'), true);
+    assert.equal(h.renders(), 2);
+  }
+  {
+    const h = harness();
+    h.state.responder = () => reply(200,[seg('a','1')],'"t"');
+    await h.refresh();
+    h.run('timelineRefreshFailures=2');
+    h.state.responder = () => { h.run('selectedCameras=["b"]'); return reply(304); };
+    await h.refresh();
+    assert.equal(h.run('timelineRefreshFailures'),2);
+    h.state.responder = () => reply(200,[seg('b','2')]);
+    await h.refresh();
+    assert.equal(h.calls.at(-1).init.headers['If-None-Match'],undefined);
+  }
   // Polling is scheduled when the script loads.
   assert.deepEqual(harness().delays(), [15000]);
 

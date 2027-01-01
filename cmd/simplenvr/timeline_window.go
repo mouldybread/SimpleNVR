@@ -98,7 +98,10 @@ func serveTimelineRecordings(w http.ResponseWriter,r *http.Request,n *NVR) {
  if issueETag && etagMatches(r.Header.Get("If-None-Match"),etag) {w.Header().Set("ETag",etag);w.WriteHeader(http.StatusNotModified);return}
  ctx,cancel:=context.WithTimeout(r.Context(),recordingMetadataBudget);defer cancel()
  scan,err:=collectTimelineIntervals(ctx,cameras,window)
- if err!=nil {writeRecordingIntervalError(w,r,err);return}
+ if err!=nil {
+  if errors.Is(err,errRecordingScanLimit) {w.Header().Set("X-Timeline-Scan-Limit","1")}
+  writeRecordingIntervalError(w,r,err);return
+ }
  w.Header().Set("X-Timeline-Unparseable-Count",strconv.Itoa(scan.Unparseable))
  w.Header().Set("X-Timeline-Unreadable-Count",strconv.Itoa(scan.Unreadable))
  segments:=make([]TimelineSegment,0,len(scan.Intervals))

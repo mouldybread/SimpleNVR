@@ -1,8 +1,10 @@
 package main
 
 import (
+ "crypto/sha256"
  "encoding/json"
  "errors"
+ "fmt"
  "io"
  "net/http"
  "sort"
@@ -60,7 +62,7 @@ func triggerEventHandlerWithState(w http.ResponseWriter,r *http.Request,n *NVR,p
    case dispFollowDropped:followOn="dropped"
    }
   }
-  n.mu.Lock();n.events=append(n.events,event);n.mu.Unlock()
+  n.mu.Lock();n.events=append(n.events,event);n.eventRevision++;n.mu.Unlock()
  }()
  if storageErr!=nil {recordingError(w,storageErr);return}
  if status!=0 {
@@ -74,9 +76,20 @@ func triggerEventHandlerWithState(w http.ResponseWriter,r *http.Request,n *NVR,p
  json.NewEncoder(w).Encode(response)
 }
 
+// A fresh process must never validate a browser's pre-restart snapshot.
+var eventEpoch=generateID("events",time.Now())
+
 func listEventsHandler(w http.ResponseWriter,r *http.Request) {
  name:=r.URL.Query().Get("camera_name")
  nvr.mu.RLock()
+ tag:=fmt.Sprintf(`"%s-%d-%x"`,eventEpoch,nvr.eventRevision,sha256.Sum256([]byte(name)))
+ w.Header().Set("ETag",tag)
+ w.Header().Set("Cache-Control","private, no-cache")
+ if (r.Method==http.MethodGet || r.Method==http.MethodHead) && etagMatches(r.Header.Get("If-None-Match"),tag) {
+  nvr.mu.RUnlock()
+  w.WriteHeader(http.StatusNotModified)
+  return
+ }
  events:=make([]Event,0)
  for _,event:=range nvr.events {if name=="" || event.CameraName==name {events=append(events,event)}}
  nvr.mu.RUnlock()
@@ -86,7 +99,7 @@ func listEventsHandler(w http.ResponseWriter,r *http.Request) {
 
 func clearAllEventsHandler(w http.ResponseWriter,r *http.Request) {
  if r.Method!=http.MethodPost {http.Error(w,"Method not allowed",405);return}
- nvr.mu.Lock();count:=len(nvr.events);nvr.events=[]Event{};nvr.mu.Unlock()
+ nvr.mu.Lock();count:=len(nvr.events);nvr.events=[]Event{};if count>0 {nvr.eventRevision++};nvr.mu.Unlock()
  if err:=nvr.save();err!=nil {http.Error(w,"Event state changed but could not be persisted",500);return}
  w.Header().Set("Content-Type","application/json");json.NewEncoder(w).Encode(map[string]interface{}{"success":true,"count":count})
 }
@@ -97,7 +110,7 @@ func clearCameraEventsHandler(w http.ResponseWriter,r *http.Request) {
  if err:=json.NewDecoder(r.Body).Decode(&req);err!=nil || req.CameraName=="" {http.Error(w,"camera_name required",400);return}
  nvr.mu.Lock();kept:=make([]Event,0,len(nvr.events));count:=0
  for _,event:=range nvr.events {if event.CameraName==req.CameraName {count++} else {kept=append(kept,event)}}
- nvr.events=kept;nvr.mu.Unlock()
+ nvr.events=kept;if count>0 {nvr.eventRevision++};nvr.mu.Unlock()
  if err:=nvr.save();err!=nil {http.Error(w,"Event state changed but could not be persisted",500);return}
  w.Header().Set("Content-Type","application/json");json.NewEncoder(w).Encode(map[string]interface{}{"success":true,"count":count})
 }

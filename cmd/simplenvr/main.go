@@ -49,6 +49,7 @@ type NVR struct {
  cameras map[string]*Camera
  cameraOrder []string
  events []Event
+ eventRevision uint64 // guarded by mu; not persisted across process epochs
  mu sync.RWMutex
  shuttingDown atomic.Bool
 }

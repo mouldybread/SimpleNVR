@@ -276,7 +276,7 @@ func (p *filesystemPruner) removePrunedEvents(results []pruneDayResult) {
   kept=append(kept,event)
  }
  removed:=len(p.n.events)-len(kept)
- if removed>0 {p.n.events=kept}
+ if removed>0 {p.n.events=kept;p.n.eventRevision++}
  p.n.mu.Unlock()
  if removed==0 {return}
  log.Printf("Filesystem pruning removed %d event record(s) for pruned days",removed)

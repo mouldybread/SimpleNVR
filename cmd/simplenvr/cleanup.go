@@ -55,6 +55,7 @@ func cleanupEventsForWithSave(ctx context.Context,n *NVR,persist func() error) {
  }
  eventsChanged:=len(validEvents)!=len(n.events)
  n.events=validEvents
+ if eventsChanged {n.eventRevision++}
  n.mu.Unlock()
  if eventsChanged {
   log.Printf("Cleaned up %d old/orphaned events from memory",deletedCount)

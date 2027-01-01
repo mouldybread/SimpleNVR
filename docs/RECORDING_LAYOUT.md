@@ -66,8 +66,15 @@ Duplicates are deduplicated, an unknown ID returns 404, and an empty ID returns
 400. Omitting `camera_id` scans all registered cameras. The playback page sends one
 `camera_id` for each camera selected for playback and makes no request when none is
 selected, so a problem in one camera's files does not affect another camera's view.
-It does this from `web/static/js/timeline-camera-filter.js`, a small script that wraps
-the page's timeline request, because `playback.js` itself is unchanged.
+The timeline alone marks scan-limit failures with `X-Timeline-Scan-Limit: 1` on
+the 503 response. The playback page can then halve the selected camera group,
+keeping the same absolute window (including 23- and 25-hour days). It makes at
+most three splits along any branch, up to 15 requests during discovery and eight
+groups thereafter. The current query remembers rejected groups and revalidates
+successful batches separately. Only a complete ordered result and its combined
+unreadable count replace the view. A single oversized camera or another error
+still fails the load; polling keeps the last good view. No scan limit changes,
+and downloads and exports never use this fallback.
 
 A recording overlaps the window exactly when `start < windowEnd` and
 `end > windowStart`. Touching edges do not overlap. The scanner opens only UTC
